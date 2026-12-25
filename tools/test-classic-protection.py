@@ -150,11 +150,30 @@ sources = {
             TournamentStateService.locked = false;
             check(ClassicGate.damage(cow,hit),"ordinary hit after exit");
             p.watching = true; check(!ClassicGate.allows(p),"spectator"); p.watching = false;
-            com.necro.raid.dens.common.raids.helpers.RaidJoinHelper.queued = true;
-            check(!ClassicGate.allows(p),"raid queue");
-            com.necro.raid.dens.common.raids.helpers.RaidJoinHelper.queued = false;
-            level.world = "raid:instance"; check(!ClassicGate.allows(p),"raid dimension");
-            level.world = "minecraft:overworld";
+            for (String raid : java.util.List.of("0.14.6+1.21.1", "0.14.7+1.21.1")) {
+                versions.put("cobblemonraiddens", raid);
+                ClassicGate.start(server, cfg, versions::get);
+                check(ClassicGate.damage(cow,hit),"ordinary hit with Raid Dens " + raid);
+                com.necro.raid.dens.common.raids.helpers.RaidJoinHelper.queued = true;
+                check(!ClassicGate.allows(p),"raid queue");
+                com.necro.raid.dens.common.raids.helpers.RaidJoinHelper.queued = false;
+                com.necro.raid.dens.common.raids.helpers.RaidJoinHelper.participating = true;
+                check(!ClassicGate.allows(p),"raid participant");
+                com.necro.raid.dens.common.raids.helpers.RaidJoinHelper.participating = false;
+                level.world = "raid:instance"; check(!ClassicGate.allows(p),"raid dimension");
+                level.world = "minecraft:overworld";
+                check(ClassicGate.damage(cow,hit),"raid exit");
+            }
+            Files.writeString(cfg,"required=cobblemonraiddens\n");
+            versions.remove("cobblemonraiddens");
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.allows(p),"missing required Raid Dens");
+            Files.delete(cfg);
+            versions.put("cobblemonraiddens","0.14.8+1.21.1");
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.allows(p),"unverified Raid Dens");
+            versions.put("cobblemonraiddens","0.14.7+1.21.1");
+            ClassicGate.start(server, cfg, versions::get);
             com.cobblemon.mod.common.battles.BattleRegistry.active = true;
             check(!ClassicGate.allows(p),"RCT battle");
             com.cobblemon.mod.common.battles.BattleRegistry.active = false;

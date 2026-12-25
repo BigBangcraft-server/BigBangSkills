@@ -56,7 +56,9 @@ public final class ClassicGate {
             boolean regions = id.equals("bigbangregions");
             if (regions && scope.regions().isEmpty() && !scope.required().contains(id)) return;
             if (actual == null && !scope.required().contains(id) && !regions) return;
-            if (!expected.equals(actual) || (regions && scope.regions().isEmpty()))
+            // Both verified Fabric builds expose the same RaidJoinHelper and ModDimensions.
+            boolean raid146 = id.equals("cobblemonraiddens") && "0.14.6+1.21.1".equals(actual);
+            if ((!expected.equals(actual) && !raid146) || (regions && scope.regions().isEmpty()))
                 throw new IllegalStateException("Check provider, version and scope: " + id + " " + actual);
             present.add(id);
         });
