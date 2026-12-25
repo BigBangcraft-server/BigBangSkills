@@ -30,6 +30,8 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.EnumMap;
 import java.util.Set;
 import java.util.UUID;
@@ -46,7 +48,7 @@ public final class Cobblemon184 implements PokemonUi {
     private record Encounter(UUID pokemon, String species, String biome) {}
     private record CaptureAttempt(ServerPlayer player, Pokemon pokemon, Encounter encounter, long tick) {}
     private record WildBattle(PlayerBattleActor player, PokemonBattleActor opponent, Encounter encounter,
-                              int opponentLevel) {}
+                              int opponentLevel, Map<UUID, Integer> levels) {}
     private final MinecraftServer server;
     private final PokemonConfig config;
     private final PokemonLedger ledger;
@@ -164,8 +166,17 @@ public final class Cobblemon184 implements PokemonUi {
         if (actors != 2 || opponent == null || opponent.getEntity() == null
                 || opponent.getEntity().level() != player.level()) return;
         var encounter = currentEncounter(opponent.getEntity());
-        if (encounter != null) battles.putIfAbsent(battle, new WildBattle(actor, opponent, encounter,
-                opponent.getPokemon().getOriginalPokemon().getLevel()));
+        if (encounter == null) return;
+        var party = Cobblemon.INSTANCE.getStorage().getParty(player);
+        Map<UUID, Integer> levels = new HashMap<>();
+        for (var entry : actor.getPokemonList()) {
+            var original = entry.getOriginalPokemon();
+            if (party.get(entry.getUuid()) == original && player.getUUID().equals(original.getOwnerUUID())) {
+                levels.put(entry.getUuid(), original.getLevel());
+            }
+        }
+        battles.putIfAbsent(battle, new WildBattle(actor, opponent, encounter,
+                opponent.getPokemon().getOriginalPokemon().getLevel(), Map.copyOf(levels)));
     }
 
     private void battle(BattleEndedEvent event) {
@@ -174,20 +185,35 @@ public final class Cobblemon184 implements PokemonUi {
         if (!event.getWasVictory() || !event.isPvW() || event.getWasCapture()
                 || event.getWasForfeit() || event.getWasFled() || event.getWasStopped()) return;
         observed(PokemonSkill.TRAINER);
-        if (proof == null || battle.getTurn() < 1 || !battle.getWinners().contains(proof.player())
-                || !battle.getLosers().contains(proof.opponent())) return;
+        if (!config.trainerCredit()) return;
+        if (proof == null) {
+            LOG.info("Pokémon trainer pilot rejected victory: no original natural encounter");
+            return;
+        }
+        if (battle.getTurn() < 1 || !battle.getWinners().contains(proof.player())
+                || !battle.getLosers().contains(proof.opponent())) {
+            LOG.info("Pokémon trainer pilot rejected victory: incomplete outcome");
+            return;
+        }
         var player = proof.player().getEntity();
         if (player == null || !eligible(player, PokemonSkill.TRAINER)) return;
         var opponent = proof.opponent().getPokemon();
-        if (opponent.getHealth() > 0 || !proof.encounter().pokemon().equals(opponent.getUuid())) return;
+        if (opponent.getHealth() > 0 || !proof.encounter().pokemon().equals(opponent.getUuid())) {
+            LOG.info("Pokémon trainer pilot rejected victory: opponent identity or faint");
+            return;
+        }
         var party = Cobblemon.INSTANCE.getStorage().getParty(player);
         int highest = proof.player().getPokemonList().stream()
                 .filter(entry -> entry.getFacedOpponents().contains(opponent))
                 .filter(entry -> party.get(entry.getUuid()) == entry.getOriginalPokemon()
                         && player.getUUID().equals(entry.getOriginalPokemon().getOwnerUUID()))
-                .mapToInt(entry -> entry.getOriginalPokemon().getLevel()).max().orElse(0);
-        if (highest == 0 || proof.opponentLevel() * 5 < highest * 3
-                || !performedMove(battle, proof.player().getShowdownId())) return;
+                .mapToInt(entry -> proof.levels().getOrDefault(entry.getUuid(), 0)).max().orElse(0);
+        boolean move = performedMove(battle, proof.player().getShowdownId());
+        if (highest == 0 || proof.opponentLevel() * 5 < highest * 3 || !move) {
+            LOG.info("Pokémon trainer pilot rejected victory: participating level={}, opponent level={}, move={}",
+                    highest, proof.opponentLevel(), move);
+            return;
+        }
         submit(PokemonSkill.TRAINER, "battle/" + battle.getBattleId() + "/" + player.getUUID(),
                 player, proof.encounter(), "Vitória de campo registrada.");
     }

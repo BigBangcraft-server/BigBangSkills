@@ -290,6 +290,8 @@ def wild_battle(server, client, setup, verify, inp, nearby, balances, until_rece
         inp.controlled_input(client, xvfb, lab, game, xenv, verify, button=1, position=(x,y))
         time.sleep(6)
         if any(skill == "trainer" for skill, _, _ in balances()): break
+        if "Pokémon observed first trainer signal" in (lab / "minimal/server.log").read_text(errors="replace"):
+            break
     until_receipt("trainer", 10)
     print("Native wild battle victory produced exactly ten skill XP", flush=True)
 
