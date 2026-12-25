@@ -352,7 +352,7 @@ public final class FabricBootstrap implements ModInitializer {
         }
     }
 
-    public static boolean processBlastExplosion(net.minecraft.world.level.Explosion explosion) {
+    public static boolean processBlastExplosion(net.minecraft.world.level.Level eventLevel, net.minecraft.world.level.Explosion explosion) {
         var instance = INSTANCE;
         var player = instance == null ? null : blastMiningOwner(explosion.getDirectSourceEntity());
         if (instance == null || player == null || instance.progress == null
@@ -368,7 +368,10 @@ public final class FabricBootstrap implements ModInitializer {
         var rank = ability.rankForLevel(state.level());
         var engine = instance.blastMining;
         var bonusMultiplier = engine.bonusDropMultiplier(rank, instance.formulas.value("mining.blast_bonus_drops_enabled") > 0);
-        var level = player.serverLevel();
+        // An owner may have changed dimensions since priming. Never project the event into their new world.
+        if (!(eventLevel instanceof net.minecraft.server.level.ServerLevel level)
+                || !(explosion.getDirectSourceEntity() instanceof net.minecraft.world.entity.item.PrimedTnt tnt)
+                || tnt.level() != level || player.serverLevel() != level) return false;
         var xp = BigDecimal.ZERO;
         for (var pos : new java.util.ArrayList<>(explosion.getToBlow())) {
             var blockState = level.getBlockState(pos);
@@ -483,7 +486,7 @@ public final class FabricBootstrap implements ModInitializer {
             var profile = instance.progress.progress(player.getUUID()).orElse(null);
             if (profile != null && source.is(net.minecraft.tags.DamageTypeTags.IS_FALL)) return instance.modifyFallDamage(player, reduced, profile);
             var blastOwner = blastMiningOwner(source);
-            if (blastOwner != null
+            if (source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION) && blastOwner != null
                     && instance.abilities.isActive(blastOwner.getUUID(), "bigbangskills:mining.blast_mining", Instant.now())) {
                 if (blastOwner != player) return Math.min(reduced, 24.0F);
                 var skill = SkillId.parse("bigbangskills:mining");

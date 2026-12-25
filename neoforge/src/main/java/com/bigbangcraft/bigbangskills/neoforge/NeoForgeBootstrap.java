@@ -557,12 +557,12 @@ public final class NeoForgeBootstrap {
 
     private void onExplosionDetonate(ExplosionEvent.Detonate event) {
         var explosion = event.getExplosion();
-        var blastMining = processBlastExplosion(explosion);
+        var blastMining = processBlastExplosion(event.getLevel(), explosion);
         clearExplosionProvenance(event.getLevel(), explosion);
         if (blastMining) event.getAffectedBlocks().clear();
     }
 
-    private boolean processBlastExplosion(net.minecraft.world.level.Explosion explosion) {
+    private boolean processBlastExplosion(net.minecraft.world.level.Level eventLevel, net.minecraft.world.level.Explosion explosion) {
         var player = blastMiningOwner(explosion.getDirectSourceEntity());
         if (player == null || progress == null
                 || !abilities.isActive(player.getUUID(), "bigbangskills:mining.blast_mining", Instant.now())) return false;
@@ -577,7 +577,10 @@ public final class NeoForgeBootstrap {
         var rank = ability.rankForLevel(state.level());
         var engine = blastMining;
         var bonusMultiplier = engine.bonusDropMultiplier(rank, formulas.value("mining.blast_bonus_drops_enabled") > 0);
-        var level = player.serverLevel();
+        // An owner may have changed dimensions since priming. Never project the event into their new world.
+        if (!(eventLevel instanceof net.minecraft.server.level.ServerLevel level)
+                || !(explosion.getDirectSourceEntity() instanceof net.minecraft.world.entity.item.PrimedTnt tnt)
+                || tnt.level() != level || player.serverLevel() != level) return false;
         var xp = BigDecimal.ZERO;
         for (var pos : new java.util.ArrayList<>(explosion.getToBlow())) {
             var blockState = level.getBlockState(pos);
@@ -620,7 +623,7 @@ public final class NeoForgeBootstrap {
             var profile = progress.progress(victim.getUUID()).orElse(null);
             if (profile != null) {
                 var blastOwner = blastMiningOwner(event.getSource());
-                if (blastOwner != null
+                if (event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION) && blastOwner != null
                         && abilities.isActive(blastOwner.getUUID(), "bigbangskills:mining.blast_mining", Instant.now())) {
                     if (blastOwner != victim) {
                         event.setAmount(Math.min(event.getAmount(), 24.0F));
