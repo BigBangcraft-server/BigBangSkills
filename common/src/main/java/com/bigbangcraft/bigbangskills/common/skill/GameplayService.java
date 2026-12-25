@@ -126,7 +126,7 @@ public final class GameplayService {
         return new Outcome(result.accepted(), skill, result.amount(), result.reason(), result.accepted() ? request.requestId() : null, scope, beforeLevel, result.after() == null ? 0 : result.after().level(), result.accepted() ? blockEffect(skill, action, beforeLevel) : BlockBreakEffect.none());
     }
 
-    private static SkillId skillFor(BlockBreakAction action) {
+    public static SkillId skillFor(BlockBreakAction action) {
         return action.miningBlock() ? MINING : action.woodcuttingBlock() ? WOODCUTTING : action.excavationBlock() ? EXCAVATION : action.herbalismBlock() ? HERBALISM : null;
     }
 

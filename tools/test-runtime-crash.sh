@@ -14,8 +14,7 @@ for mode in before reject committed; do
     exitcode=0
     probe "$work/$mode" 0 "$mode" || exitcode=$?
     test "$exitcode" = 72
-    expected=0
-    if [ "$mode" = committed ]; then expected=900; fi
+    expected=900
     probe "$work/$mode" 34 inspect false "$expected" || failed=1
     probe "$work/$mode" 240 inspect true "$expected" || failed=1
 done

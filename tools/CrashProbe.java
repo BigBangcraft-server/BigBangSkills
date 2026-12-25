@@ -9,24 +9,39 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Run only in its own test JVM through tools/test-runtime-crash.sh. Synthetic SQLite and world. */
+/** Run only in its own test JVM through tools/test-runtime-crash.sh. Disposable databases and world only. */
 class CrashProbe {
     public static void main(String[] args) throws Exception {
         Path dir = Path.of(args[0]);
         var clock = Clock.fixed(Instant.EPOCH.plusSeconds(Long.parseLong(args[1])), ZoneOffset.UTC);
-        var actor = new UUID(1, 7);
+        var actor = UUID.nameUUIDFromBytes(dir.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         var skill = SkillId.parse("bigbangskills:mining");
         var scope = ProgressionScope.server("crash-test");
         var definition = new AbilityDefinition("mining.super_breaker", skill, AbilityType.ACTIVE, 5,
                 Duration.ofSeconds(240), Duration.ofSeconds(3));
         var abilities = AbilityService.persistent(clock, dir.resolve("cooldowns.dat"));
-        var repository = new JdbcProgressRepository(new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("probe.db")), "lab");
+        var url = System.getenv("BBS_CRASH_PROBE_PRIVATE_MYSQL");
+        boolean mysql = url != null;
+        if (mysql && (!"1".equals(System.getenv("SKILLS_DISPOSABLE"))
+                || !url.matches("jdbc:mysql://127[.]0[.]0[.]1:[0-9]+/bbs_hml7")
+                || java.net.NetworkInterface.networkInterfaces().anyMatch(n -> !n.getName().equals("lo"))))
+            throw new IllegalStateException("Only the private loopback test namespace is allowed");
+        var ds = mysql ? new DriverManagerDataSource(url).property("user", "root")
+                : new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("probe.db"));
+        var repository = new JdbcProgressRepository(ds, "lab");
         repository.initialize();
         var main = new LinkedBlockingQueue<Runnable>();
         var registry = DefaultSkills.registry();
         var service = new PlayerProgressService(repository, registry, new GameplayService(registry),
                 new RuntimePersistenceConfig(600, 2, 8, 8, List.of(Duration.ofMinutes(5))),
                 main::add, Executors.newSingleThreadScheduledExecutor(), System.err::println);
+        if (args[2].equals("inspect")) {
+            // Model recovery of a temporarily unavailable database.
+            try (var c = ds.getConnection(); var s = c.createStatement()) {
+                s.execute("DROP TRIGGER IF EXISTS bbs_probe_reject");
+            }
+        }
+        service.enableRecovery(dir.resolve("pending"), "lab");
         service.start(() -> CompletableFuture.completedFuture(null));
         main.poll(5, TimeUnit.SECONDS).run();
         service.load(actor, scope);
@@ -37,7 +52,8 @@ class CrashProbe {
             int xp = row.map(value -> value.totalXp().intValueExact()).orElse(0);
             System.out.println("time=" + args[1] + " activated=" + activated + " XP=" + xp + " revision=" + row.map(value -> value.revision()).orElse(0L));
             service.shutdown().toCompletableFuture().get();
-            if (activated != Boolean.parseBoolean(args[3]) || xp != Integer.parseInt(args[4])) System.exit(1);
+            if (activated != Boolean.parseBoolean(args[3]) || xp != Integer.parseInt(args[4])
+                    || row.orElseThrow().revision() != 1L) System.exit(1);
             return;
         }
         if (!activated) throw new AssertionError("first activation");
@@ -45,8 +61,10 @@ class CrashProbe {
         var outcome = service.blockBreak(ore);
         if (!outcome.accepted() || outcome.amount().intValueExact() != 900) throw new AssertionError(outcome);
         if (args[2].equals("reject")) {
-            try (var c = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dir.resolve("probe.db")); var s = c.createStatement()) {
-                s.execute("CREATE TRIGGER reject BEFORE INSERT ON xp_ledger BEGIN SELECT RAISE(ABORT,'blocked'); END");
+            try (var c = ds.getConnection(); var s = c.createStatement()) {
+                s.execute("CREATE TRIGGER bbs_probe_reject BEFORE INSERT ON xp_ledger " + (mysql
+                        ? "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='blocked'"
+                        : "BEGIN SELECT RAISE(ABORT,'blocked'); END"));
             }
             service.flush();
             main.poll(5, TimeUnit.SECONDS).run();

@@ -36,7 +36,7 @@ public final class PlayerProgressService implements AutoCloseable {
     public enum State { LOADING, READY, DIRTY, SAVING, FAILED, UNLOADING }
     public record AdminResult(boolean accepted, UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, BigDecimal oldXp, BigDecimal newXp, int oldLevel, int newLevel, String reason) {}
     private record PendingAction(BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp, SkillAwardAction award) {}
-    private record PendingSave(UUID eventId, UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, ProgressionScope scope, BigDecimal amount, XpSource source, String reason) {}
+    record PendingSave(UUID eventId, UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, ProgressionScope scope, BigDecimal amount, XpSource source, String reason) {}
     private record LeaderboardCache(List<LeaderboardRow> rows, Instant refreshedAt) {}
     private static final class Entry {
         private final UUID playerId;
@@ -78,6 +78,13 @@ public final class PlayerProgressService implements AutoCloseable {
     private volatile String lastFailedFlush = "none";
     private volatile long lastDatabaseLatencyMillis;
     private ScheduledFuture<?> periodicFlush;
+    private PendingXpLog recovery;
+
+    /** Bind before start. Both game loaders use a world-local log tied to the server and database. */
+    public void enableRecovery(java.nio.file.Path directory, String partition) {
+        if (periodicFlush != null || recovery != null) throw new IllegalStateException("Already started");
+        recovery = new PendingXpLog(directory, partition);
+    }
 
     public PlayerProgressService(ProgressRepository repository, SkillRegistry registry, GameplayService gameplay, RuntimePersistenceConfig config, Executor mainExecutor, ScheduledExecutorService scheduler, Consumer<String> log) {
         this(repository, registry, gameplay, config, mainExecutor, scheduler, log, Clock.systemUTC());
@@ -103,6 +110,7 @@ public final class PlayerProgressService implements AutoCloseable {
         if (!accepting) return;
         CompletionStage<Void> result;
         try { result = initializer.get(); } catch (Throwable failure) { result = CompletableFuture.failedFuture(failure); }
+        if (recovery != null) result = result.thenRunAsync(() -> recovery.recover(repository), scheduler);
         result.whenComplete((ignored, failure) -> mainExecutor.execute(() -> {
             if (!accepting) return;
             if (failure == null) {
@@ -213,6 +221,30 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     private GameplayService.Outcome processAction(Entry entry, PendingAction pending) {
+        if (recovery == null) return evaluate(entry, pending);
+        int count = entry.saves.size();
+        var previousState = entry.state;
+        var skill = pending.award() == null ? GameplayService.skillFor(pending.action()) : pending.award().skillId();
+        if (skill == null) return rejected("block_not_configured");
+        // Copy the affected state only, not the entire profile on every gathering event.
+        var before = entry.progress.get(skill);
+        var parents = SkillRelationships.isChild(skill) ? SkillRelationships.parents(skill).stream()
+                .map(entry.progress::get).toList() : List.<SkillProgress>of();
+        var result = evaluate(entry, pending);
+        if (!result.accepted()) return result;
+        var events = new java.util.ArrayList<PendingSave>(2);
+        var iterator = entry.saves.descendingIterator();
+        for (int i = count; i < entry.saves.size(); i++) events.addFirst(iterator.next());
+        if (recovery.append(events)) return result;
+        // Every registry skill is initialized at load.
+        if (before != null) entry.progress.put(before);
+        for (var parent : parents) if (parent != null) entry.progress.put(parent);
+        while (entry.saves.size() > count) entry.saves.removeLast();
+        entry.state = previousState;
+        return rejected("recovery_unavailable");
+    }
+
+    private GameplayService.Outcome evaluate(Entry entry, PendingAction pending) {
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
         if (pending.award() != null && !entry.scope.equals(pending.award().scope())) return rejected("scope_mismatch");
         if (pending.award() != null && SkillRelationships.isChild(pending.award().skillId())) return processChildAward(entry, pending.award());
@@ -307,6 +339,7 @@ public final class PlayerProgressService implements AutoCloseable {
 
     private CompletionStage<AdminResult> offlineAdmin(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId,
             BigDecimal value, ProgressionScope scope, String reason, boolean relative) {
+        if (recovery != null && !initialized) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "recovery_pending"));
         if (SkillRelationships.isChild(skillId)) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "derived_skill"));
         var definition = registry.get(skillId).orElse(null);
         if (definition == null) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "unknown_skill"));
@@ -349,9 +382,11 @@ public final class PlayerProgressService implements AutoCloseable {
         var newLevel = definition.curve().levelAt(totalXp, definition.maxLevel());
         if (oldXp.compareTo(totalXp) == 0) return new AdminResult(true, entry.playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "unchanged");
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return adminRejected(entry.playerId, skillId, "persistence_queue_full");
+        var event = new PendingSave(UUID.randomUUID(), entry.playerId, skillId, entry.scope, totalXp.subtract(oldXp), XpSource.ADMIN, reason);
+        if (recovery != null && !recovery.append(List.of(event))) return adminRejected(entry.playerId, skillId, "recovery_unavailable");
         entry.progress.put(new SkillProgress(skillId, totalXp, newLevel, current == null ? 1 : current.revision() + 1));
         entry.progress.refreshDerived();
-        entry.saves.addLast(new PendingSave(UUID.randomUUID(), entry.playerId, skillId, entry.scope, totalXp.subtract(oldXp), XpSource.ADMIN, reason));
+        entry.saves.addLast(event);
         leaderboardCache.remove(skillId + "|" + entry.scope);
         entry.state = State.DIRTY;
         return new AdminResult(true, entry.playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "accepted");
@@ -397,6 +432,7 @@ public final class PlayerProgressService implements AutoCloseable {
         }
         var ids = batch.stream().map(PendingSave::eventId).collect(java.util.stream.Collectors.toSet());
         entry.saves.removeIf(event -> ids.contains(event.eventId()));
+        if (recovery != null) recovery.acknowledge(batch);
         saves.addAndGet(batch.size());
         entry.retryAttempt = 0;
         entry.retryAt = Instant.MIN;
@@ -442,6 +478,7 @@ public final class PlayerProgressService implements AutoCloseable {
                 repository.close();
             } finally {
                 scheduler.shutdown();
+                if (recovery != null) recovery.close();
             }
         });
     }

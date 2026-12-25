@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import socket
+import sys
 import subprocess as sp
 import tempfile
 import time
@@ -42,6 +43,10 @@ with tempfile.TemporaryDirectory(prefix="bbs-pokemon-mysql-") as folder:
         env = {**os.environ, "BIGBANGSKILLS_MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/bbs_hml7",
                "BIGBANGSKILLS_MYSQL_USER": "root", "BIGBANGSKILLS_MYSQL_PASSWORD": "",
                "SKILLS_DISPOSABLE": "1"}
+        if sys.argv[1:] == ["--runtime-crash-only"]:
+            env["BBS_CRASH_PROBE_PRIVATE_MYSQL"] = env["BIGBANGSKILLS_MYSQL_JDBC_URL"]
+            sp.run(["bash", "tools/test-runtime-crash.sh"], env=env, check=True)
+            sys.exit(0)
         sp.run(["./gradlew", "--offline", "--no-daemon", "--max-workers=2",
                 "-Pfabric_loader_version=0.20.1", "-Pfabric_api_version=0.116.19+1.21.1",
                 ":persistence-sql:test", "--rerun"], env=env, check=True)

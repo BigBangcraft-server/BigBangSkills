@@ -1133,6 +1133,8 @@ public final class FabricBootstrap implements ModInitializer {
             var repository = new JdbcProgressRepository(dataSource, serverId());
             var scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> { var thread = new Thread(runnable, "bigbangskills-runtime"); thread.setDaemon(true); return thread; });
             progress = new PlayerProgressService(repository, skills, gameplay, RuntimePersistenceConfig.loadOrCreate(Path.of("config", "bigbangskills", "runtime.properties")), server::execute, scheduler, LOGGER::warn);
+            progress.enableRecovery(server.getWorldPath(LevelResource.ROOT).resolve("data/bigbangskills-pending"),
+                    serverId() + "|" + config.safeDescription());
             progress.setDatabaseDriver(config.type().name());
             progress.start(repository::initializeAsync);
             LOGGER.info("BigBangSkills database: {}", config.safeDescription());

@@ -73,6 +73,39 @@ class PlayerProgressServiceTest {
         }
     }
 
+    @Test void failedLocalAppendDoesNotMutateProfileOrAllowGameplayEffects(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var repository = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var main = new java.util.concurrent.LinkedBlockingQueue<Runnable>();
+        var service = new PlayerProgressService(repository, registry, new GameplayService(registry), config(),
+                main::add, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        var pending = dir.resolve("pending");
+        service.enableRecovery(pending, "test");
+        try {
+            service.start(() -> CompletableFuture.completedFuture(null));
+            main.poll(5, java.util.concurrent.TimeUnit.SECONDS).run();
+            var player = UUID.randomUUID();
+            service.load(player, SCOPE);
+            repository.load.complete(Optional.empty());
+            main.poll(5, java.util.concurrent.TimeUnit.SECONDS).run();
+            java.nio.file.Files.delete(pending);
+            java.nio.file.Files.writeString(pending, "not a directory");
+            var ore = new BlockBreakAction(player, "minecraft:iron_ore", "overworld", true, false, true, false, false, true);
+            assertEquals("recovery_unavailable", service.blockBreak(ore).reason());
+            var child = new com.bigbangcraft.bigbangskills.common.skill.SkillAwardAction(player,
+                    SkillId.parse("bigbangskills:smelting"), BigDecimal.valueOf(500), XpSource.INTEGRATION,
+                    "smelt", SCOPE, true, false, false, true);
+            assertEquals("recovery_unavailable", service.award(child).reason());
+            assertEquals(0, service.progress(player).orElseThrow().get(SkillId.parse("bigbangskills:repair")).totalXp().signum());
+            assertEquals(0, service.progress(player).orElseThrow().get(MINING).totalXp().signum());
+            assertFalse(service.adminSet(player, MINING, BigDecimal.TEN, SCOPE, "admin").toCompletableFuture().join().accepted());
+            assertEquals(0, service.status().pendingOperations());
+        } finally {
+            service.shutdown().toCompletableFuture().join();
+        }
+    }
+
     @Test void shutdownMustReportAnUnflushedBatch() {
         var repository = new ControlledRepository();
         var registry = DefaultSkills.registry();

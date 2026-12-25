@@ -479,6 +479,8 @@ public final class NeoForgeBootstrap {
             var repository = new JdbcProgressRepository(dataSource, serverId());
             var scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> { var thread = new Thread(runnable, "bigbangskills-runtime"); thread.setDaemon(true); return thread; });
             progress = new PlayerProgressService(repository, skills, gameplay, RuntimePersistenceConfig.loadOrCreate(Path.of("config", "bigbangskills", "runtime.properties")), event.getServer()::execute, scheduler, message -> System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, message));
+            progress.enableRecovery(event.getServer().getWorldPath(LevelResource.ROOT).resolve("data/bigbangskills-pending"),
+                    serverId() + "|" + config.safeDescription());
             progress.setDatabaseDriver(config.type().name());
             progress.start(repository::initializeAsync);
             System.getLogger("BigBangSkills").log(System.Logger.Level.INFO, "BigBangSkills database: " + config.safeDescription());
