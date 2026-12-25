@@ -113,6 +113,47 @@ class PokemonLedgerTest {
         }
     }
 
+    @Test void routeRequiresFieldReceiptAndPersistsCooldown() {
+        var file = temp.resolve("effects.sqlite");
+        UUID player = UUID.randomUUID();
+        var delay = java.time.Duration.ofMinutes(5);
+        try (var ledger = new PokemonLedger(file)) {
+            assertEquals(PokemonLedger.Use.INELIGIBLE,
+                    ledger.reserveEffect(PokemonLedger.Effect.ROUTE, player, "first", TIME, delay).join());
+            ledger.submit(scan(player, UUID.randomUUID(), "plains", TIME)).join();
+            assertEquals(PokemonLedger.Use.RESERVED,
+                    ledger.reserveEffect(PokemonLedger.Effect.ROUTE, player, "first", TIME, delay).join());
+        }
+        try (var ledger = new PokemonLedger(file)) {
+            assertEquals(PokemonLedger.Use.REPLAY,
+                    ledger.reserveEffect(PokemonLedger.Effect.ROUTE, player, "first", TIME.plusSeconds(400), delay).join());
+            assertEquals(PokemonLedger.Use.COOLDOWN,
+                    ledger.reserveEffect(PokemonLedger.Effect.ROUTE, player, "second", TIME.plusSeconds(299), delay).join());
+            for (int i = 1; i <= 10; i++) {
+                assertEquals(i == 10 ? PokemonLedger.Use.LIMIT : PokemonLedger.Use.RESERVED,
+                        ledger.reserveEffect(PokemonLedger.Effect.ROUTE, player, "hint/" + i,
+                                TIME.plusSeconds(i * 300L), delay).join());
+            }
+        }
+    }
+
+    @Test void campRequiresOwnVictoryAndAllowsOnlyOneReservationAcrossWriters() {
+        var file = temp.resolve("camp.sqlite");
+        UUID owner = UUID.randomUUID();
+        var root = "battle/receipt/" + owner;
+        var delay = java.time.Duration.ofMinutes(15);
+        try (var first = new PokemonLedger(file); var second = new PokemonLedger(file)) {
+            first.submit(new PokemonLedger.Action(root, PokemonSkill.TRAINER, owner, UUID.randomUUID(),
+                    "cobblemon:bidoof", "minecraft:plains", TIME)).join();
+            assertEquals(PokemonLedger.Use.INELIGIBLE,
+                    second.reserveEffect(PokemonLedger.Effect.CAMP, UUID.randomUUID(), root, TIME, delay).join());
+            var a = first.reserveEffect(PokemonLedger.Effect.CAMP, owner, root, TIME, delay);
+            var b = second.reserveEffect(PokemonLedger.Effect.CAMP, owner, root, TIME, delay);
+            assertEquals(java.util.Set.of(PokemonLedger.Use.RESERVED, PokemonLedger.Use.REPLAY),
+                    java.util.Set.of(a.join(), b.join()));
+        }
+    }
+
     private static PokemonLedger.Action scan(UUID player, UUID pokemon, String biome, Instant when) {
         return new PokemonLedger.Action("scan/" + player + "/" + pokemon, PokemonSkill.RESEARCHER,
                 player, pokemon, "cobblemon:wooper", "minecraft:" + biome, when);

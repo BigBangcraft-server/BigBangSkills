@@ -25,13 +25,16 @@ parser.add_argument("--capture-only", action="store_true")
 parser.add_argument("--natural", action="store_true")
 parser.add_argument("--battle", action="store_true", help="Enable and exercise experimental wild battle XP")
 parser.add_argument("--battle-only", action="store_true")
+parser.add_argument("--benefits", action="store_true")
+parser.add_argument("--pulse", action="store_true")
+parser.add_argument("--effects-only", action="store_true")
 parser.add_argument("--display-base", type=int, default=641)
 args = parser.parse_args()
 assert 600 <= args.display_base <= 900
 assert not args.battle_only or args.battle and args.natural
 sys.dont_write_bytecode = True
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
-lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml8-"))
+lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml9-"))
 print("Lab", lab, flush=True)
 env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "LANG") if key in os.environ}
 env.update(HOME=str(lab))
@@ -227,7 +230,7 @@ def natural_fixture(server, server_log, client, setup, verify):
         if not db.is_file(): return []
         with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
             if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='pokemon_action'").fetchone(): return []
-            return conn.execute("SELECT skill,subject,xp FROM pokemon_action ORDER BY skill").fetchall()
+            return conn.execute("SELECT skill,subject,xp FROM pokemon_action WHERE root NOT LIKE 'fixture/level/%' ORDER BY skill").fetchall()
     def until_receipt(skill, amount):
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
@@ -246,11 +249,63 @@ def natural_fixture(server, server_log, client, setup, verify):
     inp.throw_ball(client, xvfb, lab, game, xenv, verify, hold=5)
     wait_log(server, server_log, "Pokémon observed first researcher signal", 15)
     until_receipt("researcher", 18)
+    if args.benefits:
+        command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:mew")
+        client_log = lab / "SkillLabA-1.log"
+        wait_log(client, client_log, "Espécie fora do catálogo público de campo.", 8)
+        command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:bidoof")
+        wait_log(client, client_log, "Rota de campo · cobblemon:bidoof · catálogo ativo", 10)
+        wait_log(client, client_log, "minecraft:plains", 8)
+        command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:bidoof")
+        wait_log(client, client_log, "Efeito em recarga.", 8)
+        print("Runtime catalogue selected plains, excluded mythical and persisted route cooldown", flush=True)
     inp.throw_ball(client, xvfb, lab, game, xenv, verify, hold=5)
     time.sleep(1)
     assert len(balances()) == 1
+    if args.pulse:
+        # Seed the test profile at level 10. The actual impact, rate calculation and capture are native.
+        import hashlib
+        raw = bytearray(hashlib.md5(b"OfflinePlayer:SkillLabA").digest())
+        raw[6] = raw[6] & 15 | 48
+        raw[8] = raw[8] & 63 | 128
+        owner = str(__import__("uuid").UUID(bytes=bytes(raw)))
+        with sqlite3.connect(db) as conn:
+            for i in range(35):
+                conn.execute("INSERT INTO pokemon_action VALUES(?,?,?,?,?,?,?,?,?,?)",
+                             (f"fixture/level/{i}", owner, "hunter", f"fixture-{i}", "cobblemon:pidgey",
+                              "minecraft:plains", "2000-01-01", "1999-12-27", 946684800000, 12))
+        command(server, "execute as SkillLabA run skills pokemon hunter pulso")
+        client_log = lab / "SkillLabA-1.log"
+        wait_log(client, client_log, "Pulso ativo por 117 s", 10)
+        command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:poke_ball 4")
+        for _ in range(3):
+            command(server, aim)
+            time.sleep(.5)
+            inp.throw_ball(client, xvfb, lab, game, xenv, verify)
+            try:
+                wait_log(client, client_log, "Pulso · taxa da bola", 6)
+                break
+            except TimeoutError:
+                continue
+        else:
+            raise AssertionError("No boosted rate on a native basic ball impact")
+        time.sleep(6)
+        print("Native basic ball used a boosted rate on the natural target", flush=True)
+        previous = (lab / "SkillLabA-1.log").read_text().count("Efeito em recarga.")
+        command(server, "execute as SkillLabA run skills pokemon hunter pulso")
+        for _ in range(25):
+            if (lab / "SkillLabA-1.log").read_text().count("Efeito em recarga.") > previous: break
+            time.sleep(.2)
+        else:
+            raise AssertionError("Pulse recarga did not prevent a second activation")
+    if args.effects_only:
+        if args.battle:
+            wild_battle(server, client, setup, verify, inp, nearby.replace("sort=nearest", "tag=!hml8_target,sort=nearest"),
+                        balances, until_receipt)
+        return
     command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:master_ball 3")
     for attempt in range(3):
+        if any(skill == "hunter" for skill, _, _ in balances()): break
         command(server, aim)
         time.sleep(.5)
         inp.throw_ball(client, xvfb, lab, game, xenv, verify)
@@ -298,6 +353,16 @@ def wild_battle(server, client, setup, verify, inp, nearby, balances, until_rece
             break
     until_receipt("trainer", 10)
     print("Native wild battle victory produced exactly ten skill XP", flush=True)
+    if args.benefits:
+        command(server, "execute as SkillLabA run skills pokemon trainer acampar 6")
+        client_log = lab / "SkillLabA-1.log"
+        wait_log(client, client_log, "Escolha um participante próprio, vivo e ferido.", 8)
+        command(server, "execute as SkillLabA run skills pokemon trainer acampar 1")
+        wait_log(client, client_log, "Acampamento iniciado.", 8)
+        wait_log(client, client_log, "Acampamento · HP ", 25)
+        command(server, "execute as SkillLabA run skills pokemon trainer acampar 1")
+        wait_log(client, client_log, "Acampe em até 60 segundos", 8)
+        print("Actual injured participant healed after 15-second rest; replay refused", flush=True)
 
 def spawn_pack(root):
     pack = root / "world/datapacks/field-profile"
@@ -307,7 +372,7 @@ def spawn_pack(root):
     (species / "0399_bidoof.json").write_text(json.dumps({
         "enabled": True, "spawns": [{"id":"hml8-bidoof","pokemon":"bidoof","type":"pokemon",
             "spawnablePositionType":"grounded","bucket":"common","level":"3","weight":100000.0,
-            "presets":["natural"],"condition":{"canSeeSky":True}}]
+            "presets":["natural"],"condition":{"canSeeSky":True,"biomes":["minecraft:plains"]}}]
     }))
 
 def run_case(name, mods, use_clients=False):
@@ -334,7 +399,9 @@ spawn-protection=0
 """)
     (root / "config/bigbangskills").mkdir(parents=True)
     (root / "config/bigbangskills/pokemon.properties").write_text("mode=active\nclues=true\ncompare-ivs=true\n"
-            + ("trainer-credit=true\n" if args.battle else ""))
+            + ("trainer-credit=true\n" if args.battle else "")
+            + ("field-route=true\nacampamento=true\n" if args.benefits else "")
+            + ("pulso=true\n" if args.pulse else ""))
     if args.natural and name == "minimal":
         spawn_pack(root)
     log = root / "server.log"
@@ -372,9 +439,18 @@ spawn-protection=0
     if args.natural and name == "minimal" and use_clients:
         db = root / "world/bigbangskills-pokemon.sqlite"
         with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
-            expected = [] if args.battle_only else [("hunter", 12), ("researcher", 18)]
+            expected = [] if args.battle_only else [("researcher", 18)]
+            if not args.battle_only and not args.effects_only: expected.insert(0, ("hunter", 12))
             if args.battle: expected.append(("trainer", 10))
-            assert conn.execute("SELECT skill,sum(xp) FROM pokemon_action GROUP BY skill ORDER BY skill").fetchall() == expected
+            rows = conn.execute("SELECT skill,sum(xp) FROM pokemon_action WHERE root NOT LIKE 'fixture/level/%' GROUP BY skill ORDER BY skill").fetchall()
+            if args.effects_only:
+                rows = [row for row in rows if row[0] != "hunter"]
+            assert rows == expected
+            if args.benefits:
+                wanted = ([] if args.battle_only else [("route", 1)]) + ([("camp", 1)] if args.battle else [])
+                if args.pulse: wanted.append(("pulse", 1))
+                assert conn.execute("SELECT effect,count(*) FROM pokemon_effect GROUP BY effect ORDER BY effect").fetchall() == sorted(wanted)
+                print("Effect quotas survived server stop and readonly SQLite reopen", flush=True)
         print("Capture and field receipts persisted across server stop and SQLite reopen", flush=True)
 
 failed = []
