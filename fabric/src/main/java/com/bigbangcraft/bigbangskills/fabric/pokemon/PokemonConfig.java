@@ -1,8 +1,5 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +23,7 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         };
     }
 
-    static PokemonConfig load(Path file) throws IOException {
+    static PokemonConfig load(Path file, boolean minimal) throws IOException {
         var props = new Properties();
         if (Files.exists(file)) {
             try (var reader = Files.newBufferedReader(file)) { props.load(reader); }
@@ -34,26 +31,15 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         for (String effect : new String[]{"reembolso", "incubacao", "bonus-xp", "eclosao-xp"}) {
             if (flag(props, effect, false)) throw new IllegalArgumentException("Efeito ainda não homologado: " + effect);
         }
-        // An installed activity requires a certified area/queue provider before active mode.
-        // The active allowlist is intentionally limited to the minimal test stack.
-        boolean minimal = FabricLoader.getInstance().getAllMods().stream()
-                .allMatch(PokemonConfig::minimalMod);
-        return new PokemonConfig(Mode.valueOf(props.getProperty("mode", "observe").trim().toUpperCase(Locale.ROOT)),
-                flag(props, "hunter", true), flag(props, "breeder", true), flag(props, "trainer", true),
+        var mode = Mode.valueOf(props.getProperty("mode", "off").trim().toUpperCase(Locale.ROOT));
+        // In-memory party/PC membership does not prove durable ownership. Legacy flags cannot opt in.
+        boolean hunter = flag(props, "hunter", true);
+        boolean capture = flag(props, "experimental-capture", false) && hunter && minimal && mode == Mode.ACTIVE;
+        boolean pulse = flag(props, "pulso", false) && capture;
+        return new PokemonConfig(mode, capture, flag(props, "breeder", true), flag(props, "trainer", true),
                 flag(props, "researcher", true), flag(props, "clues", false), flag(props, "compare-ivs", false),
                 flag(props, "trainer-credit", false), flag(props, "field-route", false),
-                flag(props, "acampamento", false), flag(props, "pulso", false), minimal);
-    }
-
-    private static boolean minimalMod(ModContainer mod) {
-        if (ActivityContexts.ACTIVITY_MODS.contains(mod.getMetadata().getId())) return false;
-        var parent = mod.getContainingMod();
-        if (parent.isPresent()) return minimalMod(parent.orElseThrow());
-        return switch (mod.getMetadata().getId()) {
-            case "java", "minecraft", "fabricloader", "fabric-api", "fabric-language-kotlin",
-                 "cobblemon", "bigbangskills" -> true;
-            default -> false;
-        };
+                flag(props, "acampamento", false), pulse, minimal);
     }
 
     private static boolean flag(Properties props, String name, boolean fallback) {

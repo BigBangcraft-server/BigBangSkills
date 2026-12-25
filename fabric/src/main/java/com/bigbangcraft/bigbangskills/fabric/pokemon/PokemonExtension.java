@@ -3,6 +3,7 @@ package com.bigbangcraft.bigbangskills.fabric.pokemon;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -37,10 +38,23 @@ public final class PokemonExtension {
         }
     }
 
+    private static boolean minimalMod(ModContainer mod) {
+        if (ActivityContexts.ACTIVITY_MODS.contains(mod.getMetadata().getId())) return false;
+        var parent = mod.getContainingMod();
+        if (parent.isPresent()) return minimalMod(parent.orElseThrow());
+        return switch (mod.getMetadata().getId()) {
+            case "java", "minecraft", "fabricloader", "fabric-api", "fabric-language-kotlin",
+                 "cobblemon", "bigbangskills" -> true;
+            default -> false;
+        };
+    }
+
     private void start(MinecraftServer server) {
         try {
-            var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"));
+            boolean minimal = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::minimalMod);
+            var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal);
             if (loaded.mode() == PokemonConfig.Mode.OFF) return;
+            if (loaded.hunter()) LOG.warn("Experimental capture XP enabled for testing. Player storage and XP can diverge after a crash.");
             var type = Class.forName(ADAPTER);
             ledger = new PokemonLedger(server.getWorldPath(LevelResource.ROOT).resolve("bigbangskills-pokemon.sqlite"));
             adapter = (PokemonUi) type.getConstructor(MinecraftServer.class, PokemonConfig.class, PokemonLedger.class)

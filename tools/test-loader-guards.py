@@ -56,6 +56,13 @@ for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
     check(name + " persistence wired", ordered(code, "AbilityService.persistent(", "bigbangskills-cooldowns.dat",
           "progress.enableRecovery(", "progress.start(repository::initializeAsync)"))
 pokemon = read("Cobblemon184")
+check("optional adapter disabled before linkage or storage", ordered(read("PokemonExtension"),
+      "if (loaded.mode() == PokemonConfig.Mode.OFF) return;", "Class.forName(ADAPTER)", "new PokemonLedger("))
+check("guard all capture subscriptions", ordered(pokemon, "if (config.hunter()) {",
+      "THROWN_POKEBALL_HIT", "if (config.pulse())", "POKEMON_CATCH_RATE", "POKEMON_CAPTURED",
+      "BATTLE_STARTED_POST") and pokemon.count("POKEMON_CAPTURED") == 1)
+check("unknown cannot authorize a field effect", ordered(pokemon, "boolean activityAllows(",
+      "config.activeContext() && !watching(player)", "ActivityProbe.allows("))
 check("session bound and spectator veto", ordered(pokemon, "spectators.started(battle)", "spectators.ended(battle)",
       "player != proof.session()", "!disabled && config.activeContext()", "!watching(player)", "PokemonBattle::getSpectators"))
 check("pending activity invalidation", ordered(pokemon, "void tick()", "battles.values().removeIf(",

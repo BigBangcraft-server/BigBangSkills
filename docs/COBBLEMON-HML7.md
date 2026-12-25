@@ -2,6 +2,8 @@
 
 Base HML6 `3cf90455155d2571f7ffeeb7a216eb1c68dd7dad`. Esta revisão é um candidato parcial de laboratório para Fabric 1.21.1 e Java 21. A compilação NeoForge verifica o núcleo existente e não inclui o adaptador Pokémon.
 
+> Atualização do candidato pós-HML11. O padrão sem configuração agora é `mode=off`. Para o piloto clássico use `mode=off` também nos arquivos existentes. A descrição de HML7 abaixo é histórica. Captura e Pulso ficam suspensos mesmo com `hunter=true` e `pulso=true`. Apenas um laboratório descartável com pilha mínima, `mode=active`, `hunter=true` e autorização explícita `experimental-capture=true` pode reproduzir a captura. Pulso ainda depende de sua própria opção e de todas as verificações de campo. Uma queda pode preservar o XP e reverter a posse do Pokémon. Não há sincronização de gravação entre o mundo, a equipe, o PC e o SQLite. Não remova recibos antigos nem recrie Pokémon com base na ausência na equipe.
+
 ## Usar a montagem de laboratório
 
 Compile com Gradle offline e com dois caminhos absolutos explícitos apontando para os JARs locais de Cobblemon Fabric 1.8.4+1.21.1 e Kotlin stdlib 2.2.20. Esses JARs são apenas dependências de compilação. A montagem sem as duas propriedades omite `Cobblemon184` e conserva o núcleo Fabric.

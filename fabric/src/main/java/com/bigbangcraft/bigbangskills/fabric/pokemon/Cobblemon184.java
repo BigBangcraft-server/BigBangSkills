@@ -81,10 +81,12 @@ public final class Cobblemon184 implements PokemonUi {
         try {
             listen(CobblemonEvents.POKEMON_ENTITY_SPAWN, this::spawn);
             listen(CobblemonEvents.POKEMON_SCANNED, this::scan);
-            listen(CobblemonEvents.THROWN_POKEBALL_HIT, this::hit);
-            if (config.pulse()) listen(CobblemonEvents.POKEMON_CATCH_RATE, this::applyPulse);
+            if (config.hunter()) {
+                listen(CobblemonEvents.THROWN_POKEBALL_HIT, this::hit);
+                if (config.pulse()) listen(CobblemonEvents.POKEMON_CATCH_RATE, this::applyPulse);
+                listen(CobblemonEvents.POKEMON_CAPTURED, this::capture);
+            }
             listen(CobblemonEvents.BATTLE_STARTED_POST, this::battleStart);
-            listen(CobblemonEvents.POKEMON_CAPTURED, this::capture);
             listen(CobblemonEvents.BATTLE_ENDED, this::battle);
             listen(CobblemonEvents.HATCH_EGG_POST, this::hatch);
         } catch (RuntimeException | LinkageError failure) {
