@@ -242,7 +242,7 @@ sources = {
     }"""
 }
 with TemporaryDirectory(prefix="bbs-gate-") as tmp:
-    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate", "PilotAccess")]
+    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate", "PilotAccess", "EssentialsSpawn")]
     files.append(bounds)
     for key, source in sources.items():
         package, _, name = key.rpartition(".")

@@ -30,6 +30,7 @@ public final class ClassicGate {
     private final Map<String, Method> methods = new HashMap<>();
     private final boolean tournament, raid, safari, gym, dungeon, battle, temporaryInventory;
     private final InstanceActivity instances;
+    private final EssentialsSpawn essentialsSpawn;
     private boolean warned;
 
     public static void start(MinecraftServer server, Path file, Function<String, String> version) {
@@ -62,6 +63,10 @@ public final class ClassicGate {
                 "bigbangsafari", "0.1.0", "bigbanggyms", "0.4.0", "bigbangdungeon", "1.6.3",
                 "bigbang_instances", "1.0.0", "rctapi", "0.16.2-beta", "rctmod", "0.19.2-beta",
                 "bigminecraftaddons", "0.4.3", "bigbangregions", "1.2.0");
+        var essentials = version.apply("bigbangessentials");
+        if (essentials != null && !"1.0.2.6+build.1625".equals(essentials))
+            throw new IllegalStateException("Unsupported Essentials version");
+        essentialsSpawn = essentials == null ? null : new EssentialsSpawn(getClass().getClassLoader());
         if (!providers.keySet().containsAll(scope.required())) throw new IllegalArgumentException("Unknown required provider");
         var present = new HashSet<String>();
         providers.forEach((id, expected) -> {
@@ -128,6 +133,7 @@ public final class ClassicGate {
                 if (!access.admits(player.getUUID()) || server.getPlayerList().getPlayer(player.getUUID()) != player || player.isSpectator()
                         || player.isCreative() || player.getClass() != ServerPlayer.class || inActivity(player)) return false;
             }
+            if (essentialsSpawn != null && essentialsSpawn.protects(level.dimension().location(), pos.getX(), pos.getZ())) return false;
             if (instances != null && instances.protects(level, pos, entity)) return false;
             if (raid && Objects.requireNonNull(Class.forName("com.necro.raid.dens.common.dimensions.ModDimensions")
                     .getField("RAID_DIMENSION").get(null)).equals(level.dimension())) return false;
