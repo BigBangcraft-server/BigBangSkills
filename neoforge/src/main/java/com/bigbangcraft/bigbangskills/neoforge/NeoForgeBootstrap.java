@@ -27,6 +27,7 @@ import com.bigbangcraft.bigbangskills.common.skill.SkillMessageFormatter;
 import com.bigbangcraft.bigbangskills.common.skill.SkillMessages;
 import com.bigbangcraft.bigbangskills.common.skill.SkillRegistry;
 import com.bigbangcraft.bigbangskills.common.skill.CombatAction;
+import com.bigbangcraft.bigbangskills.common.skill.CombatReceipt;
 import com.bigbangcraft.bigbangskills.common.skill.CombatResolution;
 import com.bigbangcraft.bigbangskills.common.skill.CombatSkillEngine;
 import com.bigbangcraft.bigbangskills.common.skill.AcrobaticsEngine;
@@ -452,7 +453,7 @@ public final class NeoForgeBootstrap {
     private record FurnaceOutput(String item, int count) {}
     private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force) {}
     private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source,
-                                 BigDecimal baseXp, CombatResolution resolution) {}
+                                 CombatReceipt receipt) {}
 
     private String brewingKey(net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos) {
         return world.dimension().location() + ":" + pos.asLong();
@@ -695,7 +696,8 @@ public final class NeoForgeBootstrap {
             }
         }
         var attacker = attacker(event.getSource());
-        if (attacker == null || progress == null || event.getEntity() == attacker) return;
+        if (attacker == null || progress == null || event.getEntity() == attacker || COMBAT_AREA.get()
+                || attacker.isCreative() || attacker.isSpectator() || attacker instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
         var skill = combatSkill(event.getSource(), attacker);
         if (skill == null) return;
         var profile = progress.progress(attacker.getUUID()).orElse(null);
@@ -713,7 +715,8 @@ public final class NeoForgeBootstrap {
         CombatResolution resolution = combat.resolve(profile, action);
         var effect = resolution.effect();
         event.setAmount((event.getAmount() + (float) effect.bonusDamage()) * (float) effect.damageMultiplier());
-        PENDING_COMBAT.get().addLast(new PendingCombat(attacker, target, event.getSource(), baseXp, resolution));
+        PENDING_COMBAT.get().addLast(new PendingCombat(attacker, target, event.getSource(),
+                new CombatReceipt(resolution, baseXp, target.getHealth())));
     }
 
     private void onDamagePost(LivingDamageEvent.Post event) {
@@ -722,11 +725,14 @@ public final class NeoForgeBootstrap {
                 .findFirst().orElse(null);
         if (pending == null || progress == null) return;
         PENDING_COMBAT.get().removeLastOccurrence(pending);
-        if (!(event.getNewDamage() > 0)) return;
-        var result = progress.award(pending.resolution().withAwardAmount(combat.xpForDamage(pending.baseXp(), event.getNewDamage())).award());
-        if (!result.accepted()) return;
         var attacker = pending.attacker();
-        applyCombatEffect(attacker, pending.target(), pending.resolution().effect(), event.getSource(),
+        if (attacker.isSpectator() || attacker.isCreative() || attacker.level() != pending.target().level()
+                || attacker.serverLevel().getServer().getPlayerList().getPlayer(attacker.getUUID()) != attacker) return;
+        var resolution = pending.receipt().settle(combat, false, event.getNewDamage(), pending.target().getHealth());
+        if (resolution == null) return;
+        var result = progress.award(resolution.award());
+        if (!result.accepted()) return;
+        if (pending.target().isAlive()) applyCombatEffect(attacker, pending.target(), resolution.effect(), event.getSource(),
                 event.getNewDamage(), skillConfig.rule(result.skillId()).pvp());
         notifications.recordXp(attacker.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(attacker, feedback));
     }
