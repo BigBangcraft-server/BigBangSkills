@@ -31,6 +31,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.damagesource.DamageSource;
 """
 sources = {
+    "net.minecraft.world.phys.Vec3": """class Vec3 {
+        public static Vec3 atCenterOf(net.minecraft.core.BlockPos p){return new Vec3();}
+    }""",
     "net.minecraft.core.BlockPos": "record BlockPos(int getX, int getY, int getZ) {}",
     "net.minecraft.world.level.Level": "class Level {}",
     "net.minecraft.server.level.ServerLevel": """class ServerLevel extends Level {
@@ -134,8 +137,12 @@ sources = {
             check(!ClassicGate.damage(cow,hit) && !ClassicGate.access().admits(p.getUUID()), "invalid roster");
             Files.delete(roster);
             versions.remove("bigbangskills");
-            for (var v : Map.of("bigbangsafari","0.1.2", "bigbanggyms","0.5.4",
-                    "bigbangdungeon","1.7.4+pesca.1","bigminecraftaddons","0.8.17+porto.3").entrySet()) {
+            Files.writeString(cfg,"required=bigbangessentials\n");
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.allows(p), "required Essentials missing");
+            Files.delete(cfg);
+            for (var v : Map.of("bigbangsafari","0.1.3", "bigbanggyms","0.5.5",
+                    "bigbangdungeon","1.7.5","bigminecraftaddons","0.8.18").entrySet()) {
                 versions.put(v.getKey(),v.getValue());
                 ClassicGate.start(server, cfg, versions::get);
                 check(!ClassicGate.damage(cow,hit), "unverified classic coverage " + v.getKey());
@@ -242,7 +249,7 @@ sources = {
     }"""
 }
 with TemporaryDirectory(prefix="bbs-gate-") as tmp:
-    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate", "PilotAccess", "EssentialsSpawn")]
+    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate", "PilotAccess", "EssentialsSpawn", "ProductionActivity")]
     files.append(bounds)
     for key, source in sources.items():
         package, _, name = key.rpartition(".")

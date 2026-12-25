@@ -31,6 +31,7 @@ public final class ClassicGate {
     private final boolean tournament, raid, safari, gym, dungeon, battle, temporaryInventory;
     private final InstanceActivity instances;
     private final EssentialsSpawn essentialsSpawn;
+    private final ProductionActivity productionActivity;
     private boolean warned;
 
     public static void start(MinecraftServer server, Path file, Function<String, String> version) {
@@ -64,11 +65,17 @@ public final class ClassicGate {
                 "bigbang_instances", "1.0.0", "rctapi", "0.16.2-beta", "rctmod", "0.19.2-beta",
                 "bigminecraftaddons", "0.4.3", "bigbangregions", "1.2.0");
         var essentials = version.apply("bigbangessentials");
+        if (essentials == null && scope.required().contains("bigbangessentials"))
+            throw new IllegalStateException("Required Essentials is missing");
         if (essentials != null && !"1.0.2.6+build.1625".equals(essentials))
             throw new IllegalStateException("Unsupported Essentials version");
         essentialsSpawn = essentials == null ? null : new EssentialsSpawn(getClass().getClassLoader());
-        if (!providers.keySet().containsAll(scope.required())) throw new IllegalArgumentException("Unknown required provider");
+        var known = new HashSet<>(providers.keySet());
+        known.add("bigbangessentials");
+        if (!known.containsAll(scope.required())) throw new IllegalArgumentException("Unknown required provider");
         var present = new HashSet<String>();
+        var exact = Map.of("bigbangsafari", "0.1.2", "bigbanggyms", "0.5.4",
+                "bigbangdungeon", "1.7.4+pesca.1", "bigminecraftaddons", "0.8.17+porto.3");
         providers.forEach((id, expected) -> {
             var actual = version.apply(id);
             boolean regions = id.equals("bigbangregions");
@@ -76,10 +83,15 @@ public final class ClassicGate {
             if (actual == null && !scope.required().contains(id) && !regions) return;
             // Both verified Fabric builds expose the same RaidJoinHelper and ModDimensions.
             boolean raid146 = id.equals("cobblemonraiddens") && "0.14.6+1.21.1".equals(actual);
-            if ((!expected.equals(actual) && !raid146) || (regions && scope.regions().isEmpty()))
+            boolean verified = exact.containsKey(id) && exact.get(id).equals(actual);
+            if ((!expected.equals(actual) && !raid146 && !verified) || (regions && scope.regions().isEmpty()))
                 throw new IllegalStateException("Check provider, version and scope: " + id + " " + actual);
             present.add(id);
         });
+        productionActivity = new ProductionActivity(server, getClass().getClassLoader(),
+                "0.1.2".equals(version.apply("bigbangsafari")),
+                "0.5.4".equals(version.apply("bigbanggyms")),
+                "1.7.4+pesca.1".equals(version.apply("bigbangdungeon")));
         tournament = present.contains("bigbang_tournaments");
         raid = present.contains("cobblemonraiddens");
         safari = present.contains("bigbangsafari");
@@ -134,6 +146,7 @@ public final class ClassicGate {
                         || player.isCreative() || player.getClass() != ServerPlayer.class || inActivity(player)) return false;
             }
             if (essentialsSpawn != null && essentialsSpawn.protects(level.dimension().location(), pos.getX(), pos.getZ())) return false;
+            if (productionActivity.protects(level, pos, entity instanceof ServerPlayer p ? p : null)) return false;
             if (instances != null && instances.protects(level, pos, entity)) return false;
             if (raid && Objects.requireNonNull(Class.forName("com.necro.raid.dens.common.dimensions.ModDimensions")
                     .getField("RAID_DIMENSION").get(null)).equals(level.dimension())) return false;
