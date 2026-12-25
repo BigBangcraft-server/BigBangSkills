@@ -178,4 +178,44 @@ class RecoveryStopTest {
             scheduler.shutdownNow();
         }
     }
+
+    @Test void retryOfFailedProfileDoesNotFlushOtherPlayers() throws Exception {
+        var repo = new Repo();
+        var scheduler = Executors.newSingleThreadScheduledExecutor();
+        var registry = DefaultSkills.registry();
+        var main = new java.util.concurrent.LinkedBlockingQueue<Runnable>();
+        var service = new PlayerProgressService(repo, registry, new GameplayService(registry),
+                new RuntimePersistenceConfig(60, 2, 1, 3, List.of(Duration.ofMillis(100))),
+                main::add, scheduler, logs::add);
+        try {
+            var other = UUID.randomUUID();
+            service.enableRecovery(root.resolve("xp"), "db");
+            service.start(() -> CompletableFuture.completedFuture(null));
+            main.poll(5, java.util.concurrent.TimeUnit.SECONDS).run();
+            for (var id : List.of(player, other)) {
+                service.load(id, scope);
+                main.poll(5, java.util.concurrent.TimeUnit.SECONDS).run();
+            }
+            var first = service.blockBreak(new BlockBreakAction(player, "minecraft:stone", "overworld",
+                    true, false, true, false, false, true));
+            assertTrue(first.accepted());
+            repo.limit = 0;
+            service.flush();
+            main.poll(5, java.util.concurrent.TimeUnit.SECONDS).run();
+            assertEquals(PlayerProgressService.State.FAILED, service.state(player));
+            var second = service.blockBreak(new BlockBreakAction(other, "minecraft:stone", "overworld",
+                    true, false, true, false, false, true));
+            assertTrue(second.accepted());
+            repo.limit = 2;
+            main.poll(5, java.util.concurrent.TimeUnit.SECONDS).run(); // targeted retry
+            main.poll(5, java.util.concurrent.TimeUnit.SECONDS).run(); // confirmation
+            assertEquals(java.util.Set.of(first.requestId()), repo.ledger.keySet());
+            assertEquals(PlayerProgressService.State.DIRTY, service.state(other));
+            assertEquals(1, service.status().pendingOperations());
+            service.shutdown().toCompletableFuture().get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(java.util.Set.of(first.requestId(), second.requestId()), repo.ledger.keySet());
+        } finally {
+            scheduler.shutdownNow();
+        }
+    }
 }

@@ -33,9 +33,9 @@ class CrashProbe {
         var main = new LinkedBlockingQueue<Runnable>();
         var registry = DefaultSkills.registry();
         var service = new PlayerProgressService(repository, registry, new GameplayService(registry),
-                new RuntimePersistenceConfig(600, 2, 8, 8, List.of(Duration.ofMinutes(5))),
+                new RuntimePersistenceConfig(600, 2, 8, args[2].startsWith("volume") ? 64 : 8, List.of(Duration.ofMinutes(5))),
                 main::add, Executors.newSingleThreadScheduledExecutor(), System.err::println);
-        if (args[2].equals("inspect")) {
+        if (args[2].equals("inspect") || args[2].endsWith("-check")) {
             // Model recovery of a temporarily unavailable database.
             try (var c = ds.getConnection(); var s = c.createStatement()) {
                 s.execute("DROP TRIGGER IF EXISTS bbs_probe_reject");
@@ -44,6 +44,10 @@ class CrashProbe {
         service.enableRecovery(dir.resolve("pending"), "lab");
         service.start(() -> CompletableFuture.completedFuture(null));
         main.poll(5, TimeUnit.SECONDS).run();
+        if (args[2].startsWith("volume") || args[2].startsWith("ordered")) {
+            verifyQueues(dir, args[2], ds, mysql, service, main, scope, skill);
+            return;
+        }
         service.load(actor, scope);
         main.poll(5, TimeUnit.SECONDS).run();
         boolean activated = abilities.activate(actor, definition, 5, clock.instant());
@@ -61,11 +65,7 @@ class CrashProbe {
         var outcome = service.blockBreak(ore);
         if (!outcome.accepted() || outcome.amount().intValueExact() != 900) throw new AssertionError(outcome);
         if (args[2].equals("reject")) {
-            try (var c = ds.getConnection(); var s = c.createStatement()) {
-                s.execute("CREATE TRIGGER bbs_probe_reject BEFORE INSERT ON xp_ledger " + (mysql
-                        ? "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='blocked'"
-                        : "BEGIN SELECT RAISE(ABORT,'blocked'); END"));
-            }
+            rejectWrites(ds, mysql);
             service.flush();
             main.poll(5, TimeUnit.SECONDS).run();
             if (service.status().saveFailures() != 1) throw new AssertionError("expected rejected flush");
@@ -78,5 +78,101 @@ class CrashProbe {
         System.out.println(args[2] + " accepted=900 pending=" + service.status().pendingOperations());
         System.out.flush();
         Runtime.getRuntime().halt(72);
+    }
+
+    private static void rejectWrites(javax.sql.DataSource ds, boolean mysql) throws Exception {
+        try (var c = ds.getConnection(); var s = c.createStatement()) {
+            s.execute("CREATE TRIGGER bbs_probe_reject BEFORE INSERT ON xp_ledger " + (mysql
+                    ? "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='blocked'"
+                    : "BEGIN SELECT RAISE(ABORT,'blocked'); END"));
+        }
+    }
+
+    private static void tick(BlockingQueue<Runnable> main) throws Exception {
+        var task = main.poll(10, TimeUnit.SECONDS);
+        if (task == null) throw new AssertionError("missing server callback");
+        task.run();
+    }
+
+    private static void verifyQueues(Path dir, String mode, javax.sql.DataSource ds, boolean mysql,
+            PlayerProgressService service, BlockingQueue<Runnable> main, ProgressionScope scope, SkillId skill) throws Exception {
+        boolean volume = mode.startsWith("volume");
+        var actors = new ArrayList<UUID>();
+        for (int i = 0; i < 4; i++) actors.add(UUID.nameUUIDFromBytes((dir + "/" + i).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var receipts = dir.resolve("expected.txt");
+        var expected = new HashSet<String>();
+        int perActor = volume ? 84 : 8;
+        if (mode.endsWith("-check")) {
+            expected.addAll(Files.readAllLines(receipts));
+            var actual = new HashSet<String>();
+            for (var actor : actors) {
+                service.load(actor, scope);
+                tick(main);
+                var row = service.progress(actor).orElseThrow().get(skill);
+                if (row.revision() != perActor || row.totalXp().intValueExact() != 15 * perActor)
+                    throw new AssertionError(row);
+                try (var c = ds.getConnection(); var q = c.prepareStatement(
+                        "SELECT event_id,delta_xp,skill_id,source,reason FROM xp_ledger WHERE player_uuid=?")) {
+                    q.setString(1, actor.toString());
+                    try (var r = q.executeQuery()) {
+                        while (r.next()) {
+                            if (r.getBigDecimal(2).intValueExact() != 15 || !skill.toString().equals(r.getString(3))
+                                    || !"BLOCK_BREAK".equals(r.getString(4)) || !"minecraft:stone".equals(r.getString(5))
+                                    || !actual.add(actor + "/" + r.getString(1))) throw new AssertionError("bad receipt");
+                        }
+                    }
+                }
+            }
+            if (actual.size() != perActor * 4 || !actual.equals(expected)) throw new AssertionError("different receipt set");
+            service.shutdown().toCompletableFuture().join();
+            try (var files = Files.list(dir.resolve("pending"))) {
+                if (files.findAny().isPresent()) throw new AssertionError("journal still pending");
+            }
+            System.out.println(mode + " exact receipts=" + actual.size() + " XP=" + 15 * actual.size());
+            return;
+        }
+        int refused = 0;
+        for (int round = 0; round < (volume ? 2 : 1); round++) {
+            for (var actor : actors) {
+                service.load(actor, scope);
+                tick(main);
+                var action = new BlockBreakAction(actor, "minecraft:stone", round == 0 ? "overworld" : "the_nether",
+                        true, false, true, false, false, true);
+                for (int i = 0; i < (volume ? 42 : 12); i++) {
+                    if (!volume && i == 1) {
+                        if (actor.equals(actors.getFirst())) rejectWrites(ds, mysql);
+                        service.flush();
+                        tick(main);
+                        if (service.state(actor) != PlayerProgressService.State.FAILED) throw new AssertionError("flush not rejected");
+                    }
+                    var result = service.blockBreak(action, java.math.BigDecimal.valueOf(15), java.math.BigDecimal.ZERO);
+                    if (!volume && i >= 8) {
+                        if (result.accepted() || !"persistence_queue_full".equals(result.reason()) || result.requestId() != null
+                                || !BlockBreakEffect.none().equals(result.blockEffect())) throw new AssertionError(result);
+                        refused++;
+                    } else if (!result.accepted() || result.amount().intValueExact() != 15
+                            || !expected.add(actor + "/" + result.requestId())) throw new AssertionError(result);
+                }
+            }
+            if (volume) {
+                for (var actor : actors) {
+                    int prior = service.status().pendingOperations();
+                    var out = service.unload(actor);
+                    tick(main);
+                    if (!out.toCompletableFuture().isDone() || prior - service.status().pendingOperations() != 42
+                            || service.status().saving() != 0) throw new AssertionError("disconnect flushed another profile");
+                }
+            }
+        }
+        if (expected.size() != perActor * 4 || refused != (volume ? 0 : 16)) throw new AssertionError("unexpected queue size");
+        Files.write(receipts, expected);
+        try {
+            service.shutdown().toCompletableFuture().join();
+            if (!volume) throw new AssertionError("SQL outage masked");
+        } catch (CompletionException failed) {
+            if (volume || service.status().pendingOperations() != 32) throw failed;
+        }
+        if (!main.isEmpty()) throw new AssertionError("unexpected game callback");
+        System.out.println(mode + " accepted=" + expected.size() + " refused=" + refused);
     }
 }
