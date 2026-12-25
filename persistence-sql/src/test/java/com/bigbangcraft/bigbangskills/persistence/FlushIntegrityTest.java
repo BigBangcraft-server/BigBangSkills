@@ -42,6 +42,47 @@ class FlushIntegrityTest {
         }
     }
 
+    @Test void retryPartialBatchWithoutDoubleCredit(@TempDir Path dir) throws Exception {
+        var db = new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("partial.db"));
+        try (var scheduler = new ScheduledThreadPoolExecutor(1);
+             var repo = new JdbcProgressRepository(db, "lab")) {
+            scheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+            repo.initialize();
+            var registry = DefaultSkills.registry();
+            var config = new RuntimePersistenceConfig(600, 1, 10, 10, List.of(Duration.ofSeconds(600)));
+            var clock = new java.time.Clock() {
+                java.time.Instant time = java.time.Instant.EPOCH;
+                public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+                public java.time.Clock withZone(java.time.ZoneId zone) { return java.time.Clock.fixed(time, zone); }
+                public java.time.Instant instant() { return time; }
+            };
+            var service = new PlayerProgressService(repo, registry, new GameplayService(registry),
+                    config, main::add, scheduler, ignored -> {}, clock);
+            service.start(() -> CompletableFuture.completedFuture(null));
+            next();
+            service.load(player, scope);
+            next();
+            assertTrue(service.adminSet(player, mining, BigDecimal.TEN, scope, "first").toCompletableFuture().join().accepted());
+            assertTrue(service.adminSet(player, mining, BigDecimal.valueOf(25), scope, "second").toCompletableFuture().join().accepted());
+            try (var c = db.getConnection(); var st = c.createStatement()) {
+                st.execute("CREATE TRIGGER reject BEFORE INSERT ON xp_ledger WHEN NEW.reason='second' BEGIN SELECT RAISE(ABORT,'blocked'); END");
+                service.flush();
+                next();
+                assertEquals(0, repo.load(player, mining, scope).toCompletableFuture().join().orElseThrow().totalXp().compareTo(BigDecimal.TEN));
+                assertEquals(2, service.status().pendingOperations());
+                st.execute("DROP TRIGGER reject");
+            }
+            clock.time = clock.time.plusSeconds(601);
+            service.flush();
+            next();
+            var row = repo.load(player, mining, scope).toCompletableFuture().join().orElseThrow();
+            assertEquals(0, row.totalXp().compareTo(BigDecimal.valueOf(25)));
+            assertEquals(2, row.revision());
+            assertEquals(0, service.status().pendingOperations());
+            assertEquals(2, service.status().saves());
+        }
+    }
+
     @Test void rejectedLedgerInsertIsNotAcknowledged(@TempDir Path dir) throws Exception {
         try (var scheduler = new ScheduledThreadPoolExecutor(1);
              var repo = new JdbcProgressRepository(new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("xp.db")))) {
