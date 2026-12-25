@@ -70,6 +70,8 @@ public final class PlayerProgressService implements AutoCloseable {
     private final AtomicLong saves = new AtomicLong();
     private final AtomicLong saveFailures = new AtomicLong();
     private volatile boolean accepting = true;
+    // A failed operation is a health signal. Only schema initialization gates new profiles.
+    private boolean initialized;
     private volatile boolean databaseHealthy;
     private volatile String databaseDriver = "unknown";
     private volatile Instant lastSuccessfulFlush;
@@ -104,6 +106,7 @@ public final class PlayerProgressService implements AutoCloseable {
         result.whenComplete((ignored, failure) -> mainExecutor.execute(() -> {
             if (!accepting) return;
             if (failure == null) {
+                initialized = true;
                 databaseHealthy = true;
                 entries.values().forEach(this::startLoad);
                 return;
@@ -129,11 +132,11 @@ public final class PlayerProgressService implements AutoCloseable {
             }));
             return;
         }
-        if (databaseHealthy) startLoad(entry);
+        if (initialized) startLoad(entry);
     }
 
     private void startLoad(Entry entry) {
-        if (entry.progress != null || !databaseHealthy || entry.loadStarted || entry.state == State.READY || entry.state == State.DIRTY || entry.state == State.SAVING) return;
+        if (entry.progress != null || !initialized || entry.loadStarted || entry.state == State.READY || entry.state == State.DIRTY || entry.state == State.SAVING) return;
         entry.loadStarted = true;
         entry.state = State.LOADING;
         repository.loadAll(entry.playerId, registry.snapshot().keySet(), entry.scope).whenComplete((rows, failure) -> mainExecutor.execute(() -> finishLoad(entry, rows, failure)));
