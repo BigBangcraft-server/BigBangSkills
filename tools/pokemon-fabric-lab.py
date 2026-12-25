@@ -177,8 +177,14 @@ def private_clients(server, server_log):
         wait_log(server, server_log, "Pokémon observed first researcher signal", 12)
         print("Native scan observed; command-spawned specimen must grant no XP", flush=True)
         import sqlite3
-        with sqlite3.connect(lab / "minimal/world/bigbangskills-pokemon.sqlite") as store:
+        command(server, "execute as SkillLabA run skills pokemon researcher")
+        db = lab / "minimal/world/bigbangskills-pokemon.sqlite"
+        until = time.monotonic() + 8
+        while not db.is_file() and time.monotonic() < until:
+            time.sleep(.2)
+        with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as store:
             assert store.execute("SELECT count(*) FROM pokemon_action").fetchone()[0] == 0
+        print("Confirmed zero receipts after both administrative fixtures", flush=True)
     finally:
         stop_all()
 
