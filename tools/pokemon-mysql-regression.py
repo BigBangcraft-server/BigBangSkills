@@ -46,5 +46,6 @@ with tempfile.TemporaryDirectory(prefix="bbs-pokemon-mysql-") as folder:
                 ":persistence-sql:test", "--rerun"], env=env, check=True)
     finally:
         if proc.poll() is None:
-            proc.terminate()
+            sp.run(["mysqladmin", "--no-defaults", f"--socket={sock}", "-uroot", "shutdown"],
+                   check=True, timeout=20)
             proc.wait(timeout=30)
