@@ -53,19 +53,22 @@ public final class SkillMessageFormatter {
         var locked = abilities.stream().filter(ability -> ability.unlockLevel() > state.level()).map(ability -> abilityName(ability, locale) + " (" + ability.unlockLevel() + ")").toList();
         var cooldowns = abilities.stream().filter(ability -> ability.type() == com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE)
                 .map(ability -> abilityName(ability, locale) + "=" + config.abilityCooldown(ability).getSeconds() + "s").toList();
-        var modes = abilities.stream().map(ability -> abilityName(ability, locale) + "=" + ability.type().name().toLowerCase(Locale.ROOT)
+        var modes = abilities.stream().map(ability -> abilityName(ability, locale) + "=" + SkillMessages.text("skill.mode." + ability.type().name().toLowerCase(Locale.ROOT), locale)
                 + "@" + ability.rankUnlockLevels()).toList();
         var rule = config.rule(id);
         var commands = abilities.stream().filter(a -> a.type() == com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE)
                 .map(a -> "/skills ability " + id.path() + " " + a.id().substring(a.id().indexOf('.') + 1)).toList();
         var activation = commands.isEmpty() ? SkillMessages.text("skill.passive", locale)
                 : String.join(" | ", commands) + (config.abilityOnlyWhenSneaking() ? SkillMessages.text("skill.crouch", locale) : "");
-        var restrictions = (rule.enabled() ? "enabled" : "disabled") + ", PvP=" + rule.pvp() + ", PvE=" + rule.pve()
-                + ", abilities=" + rule.abilitiesEnabled() + ", cap=" + (rule.levelCap() == 0 ? "unlimited" : rule.levelCap())
-                + ", xp multiplier=" + rule.xpMultiplier();
+        var restrictions = SkillMessages.text("skill.settings", locale,
+                toggle(rule.enabled(), locale), toggle(rule.pvp(), locale), toggle(rule.pve(), locale),
+                toggle(rule.abilitiesEnabled(), locale),
+                rule.levelCap() == 0 ? SkillMessages.text("skill.no_cap", locale) : String.valueOf(rule.levelCap()),
+                number(rule.xpMultiplier()));
         var curve = config.experienceCurve().equals("LINEAR")
-                ? "LINEAR(base=" + config.linearBase() + ", multiplier=" + config.linearMultiplier() + ")"
-                : "EXPONENTIAL(base=" + config.exponentialBase() + ", multiplier=" + config.exponentialMultiplier() + ", exponent=" + config.exponentialExponent() + ")";
+                ? SkillMessages.text("skill.linear", locale, String.valueOf(config.linearBase()), String.valueOf(config.linearMultiplier()))
+                : SkillMessages.text("skill.exponential", locale, String.valueOf(config.exponentialBase()),
+                        number(config.exponentialMultiplier()), number(config.exponentialExponent()));
         var lines = new ArrayList<String>();
         lines.add(name(definition, locale));
         lines.add(SkillMessages.text("skill.level", locale, state.level()));
@@ -102,5 +105,9 @@ public final class SkillMessageFormatter {
         return String.join(" + ", SkillRelationships.parents(id).stream()
                 .map(parent -> name(registry.get(parent).orElseThrow(), locale)).toList());
     }
+    private static String toggle(boolean enabled, Locale locale) {
+        return SkillMessages.text(enabled ? "skill.on" : "skill.off", locale);
+    }
+
     private static String number(BigDecimal value) { return value.stripTrailingZeros().toPlainString(); }
 }
