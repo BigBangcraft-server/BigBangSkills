@@ -572,6 +572,9 @@ public final class NeoForgeBootstrap {
         var result = progress == null ? null : progress.blockBreak(action);
         if (result != null && result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(player, feedback));
         else if (result != null && "profile_loading_queued".equals(result.reason())) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.queued", SkillMessages.locale(player.clientInformation().language()))));
+        else if (result != null) notifications.profileWarning(player.getUUID(), result.reason(), Instant.now())
+                .ifPresent(keyName -> player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                        SkillMessages.text(keyName, SkillMessages.locale(player.clientInformation().language())))));
         if (result == null || !result.accepted()) return;
         var effect = result.blockEffect();
         if (effect != null && effect.abilityDurabilityCost()) player.getMainHandItem().hurtAndBreak(1, player, EquipmentSlot.MAINHAND);

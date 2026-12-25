@@ -1069,6 +1069,9 @@ public final class FabricBootstrap implements ModInitializer {
             var result = progress == null ? null : progress.blockBreak(action);
             if (result != null && result.accepted()) notifications.recordXp(serverPlayer.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(serverPlayer, feedback));
             else if (result != null && "profile_loading_queued".equals(result.reason())) serverPlayer.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.queued", SkillMessages.locale(serverPlayer.clientInformation().language()))));
+            else if (result != null) notifications.profileWarning(serverPlayer.getUUID(), result.reason(), Instant.now())
+                    .ifPresent(keyName -> serverPlayer.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                            SkillMessages.text(keyName, SkillMessages.locale(serverPlayer.clientInformation().language())))));
             if (result == null || !result.accepted()) return;
             var effect = result.blockEffect();
             if (effect != null && effect.abilityDurabilityCost()) serverPlayer.getMainHandItem().hurtAndBreak(1, serverPlayer, EquipmentSlot.MAINHAND);

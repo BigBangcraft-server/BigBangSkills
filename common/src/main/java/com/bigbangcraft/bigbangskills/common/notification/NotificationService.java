@@ -44,7 +44,24 @@ public final class NotificationService {
         return List.copyOf(result);
     }
 
-    public synchronized void clear(UUID playerId) { buckets.remove(playerId); }
+    private final HashMap<UUID, Instant> warnAfter = new HashMap<>();
+
+    public synchronized java.util.Optional<String> profileWarning(UUID playerId, String reason, Instant now) {
+        String key = switch (reason) {
+            case "profile_loading_queue_full", "persistence_queue_full" -> "profile.full";
+            case "profile_unloading" -> "profile.busy";
+            case "recovery_unavailable" -> "profile.storage";
+            default -> null;
+        };
+        if (key == null || now.isBefore(warnAfter.getOrDefault(playerId, Instant.MIN))) return java.util.Optional.empty();
+        warnAfter.put(playerId, now.plusSeconds(10));
+        return java.util.Optional.of(key);
+    }
+
+    public synchronized void clear(UUID playerId) {
+        buckets.remove(playerId);
+        warnAfter.remove(playerId);
+    }
 
     private static Feedback feedback(Bucket bucket) { return new Feedback(bucket.playerId(), bucket.skillId(), bucket.amount(), bucket.fromLevel(), bucket.toLevel()); }
 }

@@ -22,4 +22,16 @@ class NotificationServiceTest {
         assertEquals(1, feedback.fromLevel());
         assertEquals(1, feedback.toLevel());
     }
+
+    @Test void profileWarningsOnlyForRejectedActionsAndThrottledPerSession() {
+        var service = new NotificationService(Duration.ofSeconds(1));
+        var player = UUID.randomUUID();
+        var now = Instant.EPOCH;
+        assertTrue(service.profileWarning(player, "profile_loading_queued", now).isEmpty());
+        assertEquals("profile.full", service.profileWarning(player, "persistence_queue_full", now).orElseThrow());
+        assertTrue(service.profileWarning(player, "profile_unloading", now.plusSeconds(9)).isEmpty());
+        assertEquals("profile.busy", service.profileWarning(player, "profile_unloading", now.plusSeconds(10)).orElseThrow());
+        service.clear(player);
+        assertEquals("profile.storage", service.profileWarning(player, "recovery_unavailable", now.plusSeconds(11)).orElseThrow());
+    }
 }

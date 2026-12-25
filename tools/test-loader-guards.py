@@ -49,6 +49,10 @@ check("Fabric lethal receipt", ordered(fabric, "AFTER_DAMAGE.register", "blocked
       "AFTER_DEATH.register", "processCombatXp(entity, source, 0, true)", "recordArrowRetrieval(entity, source)",
       "pending.receipt().settle(", "if (!died && target.isAlive()) applyCombatEffect("))
 for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
+    check(name + " disconnect on server", ordered(code, "server.execute(() -> {", "!server.isSameThread()",
+          "current != null && current != leaving", "notifications.clear(id)", "progress.unload(id)"))
+    check(name + " rejected break has no effects", ordered(code, "progress.blockBreak(action)",
+          "notifications.profileWarning(", "!result.accepted()) return;", "var effect = result.blockEffect();"))
     check(name + " persistence wired", ordered(code, "AbilityService.persistent(", "bigbangskills-cooldowns.dat",
           "progress.enableRecovery(", "progress.start(repository::initializeAsync)"))
 pokemon = read("Cobblemon184")
