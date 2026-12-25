@@ -1,6 +1,6 @@
 # HML8 · recibos de campo do Cobblemon 1.8.4
 
-O suporte continua opcional. O arquivo de configuração e as instruções de compilação da [HML7](COBBLEMON-HML7.md) continuam aplicáveis com `0.1.0-hml.8`. O modo padrão é `observe`. O modo `active` é restrito à montagem mínima e falha fechado com complementos de atividade. A HML8 não publica créditos no Essentials.
+O suporte continua opcional. O arquivo de configuração e as instruções de compilação da [HML7](COBBLEMON-HML7.md) continuam aplicáveis com `0.1.0-hml.8`. O modo padrão é `observe`. O modo `active` é restrito à montagem mínima e falha fechado com complementos de atividade. A HML8 não publica créditos no Essentials. Para a montagem com Cobblemon, forneça os dois JARs de compilação passados em `-PcobblemonJar` e `-PcobblemonKotlinJar`. A automação de build sem esses parâmetros continua verificando a montagem Fabric clássica.
 
 | Trilha / efeito | Identidade e condição |
 |---|---|
