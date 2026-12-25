@@ -8,5 +8,6 @@ interface PokemonUi extends AutoCloseable {
     int pulse(ServerPlayer player);
     int camp(ServerPlayer player, int slot);
     void tick();
+    List<String> context(ServerPlayer player);
     List<String> compare(ServerPlayer player, int first, int second);
 }

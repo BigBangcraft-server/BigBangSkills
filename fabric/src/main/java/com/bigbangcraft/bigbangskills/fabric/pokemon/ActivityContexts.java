@@ -1,0 +1,127 @@
+package com.bigbangcraft.bigbangskills.fabric.pokemon;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import static com.bigbangcraft.bigbangskills.fabric.pokemon.ActivityProbe.State.UNKNOWN;
+
+/** Optional read-only calls. A partial API can veto, but cannot grant a field permit. */
+final class ActivityContexts {
+    private static final Set<String> BASE = Set.of("java", "minecraft", "fabricloader", "fabric-api",
+            "fabric-language-kotlin", "cobblemon", "bigbangskills");
+    private static final String SAFARI = "com.bigbangcraft.safari.BigBangSafari";
+    private static final String GYMS = "com.bigbangcraft.gyms.Hooks";
+    private static final String RCT = "com.gitlab.srcmc.rctapi.api.battle.BattleState";
+    private static final String RAID = "com.necro.raid.dens.common.raids.helpers.RaidJoinHelper";
+    private static final String TOURNAMENT = "com.bigbang_tournaments.service.";
+    private final Map<String, String> installed;
+    private final Map<String, Probe> probes = new LinkedHashMap<>();
+    private final ClassLoader loader = ActivityContexts.class.getClassLoader();
+    private final Class<?> battleClass;
+
+    private interface Probe {
+        ActivityProbe.Result check(ServerPlayer player, Object battle);
+    }
+
+    ActivityContexts(Class<?> battleClass) {
+        this.battleClass = battleClass;
+        var roots = new java.util.TreeMap<String, String>();
+        for (var mod : FabricLoader.getInstance().getAllMods()) {
+            var root = top(mod).getMetadata();
+            if (!BASE.contains(root.getId())) roots.put(root.getId(), root.getVersion().getFriendlyString());
+        }
+        installed = java.util.Collections.unmodifiableMap(roots);
+        install();
+    }
+
+    private static ModContainer top(ModContainer mod) {
+        while (mod.getContainingMod().isPresent()) mod = mod.getContainingMod().orElseThrow();
+        return mod;
+    }
+
+    List<ActivityProbe.Result> inspect(ServerPlayer player, Object battle) {
+        var server = player.getServer();
+        if (server == null || !server.isSameThread() || server.getPlayerList().getPlayer(player.getUUID()) != player) {
+            return List.of(new ActivityProbe.Result("servidor", UNKNOWN, "consulta fora da sessão válida"));
+        }
+        List<ActivityProbe.Result> results = new ArrayList<>();
+        installed.forEach((id, version) -> {
+            var probe = probes.get(id);
+            results.add(probe == null ? new ActivityProbe.Result(id, UNKNOWN, "complemento sem cobertura")
+                    : probe.check(player, battle));
+        });
+        return List.copyOf(results);
+    }
+
+    private void install() {
+        add("bigbangsafari", "0.1.0", "participação/perímetro via restrict; prontidão e alvo externos sem prova", (p, b) ->
+                ActivityProbe.verdict("bigbangsafari", "perímetro/participação; falta prontidão e escopo do alvo", false,
+                        () -> call(SAFARI, "restrict", new Class<?>[]{Player.class}, p)));
+        add("bigbangdungeon", "1.6.3", "participação/recuperação; falta perímetro e visitantes", (p, b) ->
+                ActivityProbe.verdict("bigbangdungeon", "participação/recuperação; falta perímetro e visitantes", false,
+                        () -> call("com.bigbangcraft.dungeon.DungeonApi", "isInExpedition", new Class<?>[]{UUID.class}, p.getUUID())));
+        add("bigbanggyms", "0.4.0", "desafio/viagem; falta prontidão, fila e perímetro", (p, b) ->
+                ActivityProbe.verdict("bigbanggyms", "desafio/viagem; falta prontidão, fila e perímetro", false,
+                        () -> call(GYMS, "locked", new Class<?>[]{ServerPlayer.class}, p),
+                        () -> call(GYMS, "blockedTravel", new Class<?>[]{ServerPlayer.class}, p)));
+        add("bigbang_tournaments", "1.1.0", "partida/equipe; falta perímetro e espectadores", (p, b) ->
+                ActivityProbe.verdict("bigbang_tournaments", "partida/equipe; falta perímetro e espectadores", false,
+                        () -> call(TOURNAMENT + "TournamentBattleService", "isPlayerInBattleSession",
+                                new Class<?>[]{UUID.class}, p.getUUID()),
+                        () -> call(TOURNAMENT + "TournamentStateService", "isPartyLockedForTournament",
+                                new Class<?>[]{MinecraftServer.class, UUID.class}, p.getServer(), p.getUUID())));
+        add("cobblemonraiddens", "0.14.7+1.21.1", "fila/participação; falta área e encerramento reconciliado", (p, b) ->
+                ActivityProbe.verdict("cobblemonraiddens", "fila/participação; falta área e encerramento reconciliado", false,
+                        () -> call(RAID, "isInQueue", new Class<?>[]{Player.class}, p),
+                        () -> call(RAID, "isParticipatingOrInQueue", new Class<?>[]{Player.class, boolean.class}, p, false)));
+        add("rctapi", "0.16.2-beta", "batalha RCT; sem prova de admissão fora da batalha", (p, b) ->
+                ActivityProbe.verdict("rctapi", "batalha RCT; sem prova de admissão fora da batalha", false,
+                        () -> b != null && rctBattle(b)));
+        add("rctmod", "0.19.2-beta", "limite de nível não comprova contexto de batalha", (p, b) ->
+                ActivityProbe.verdict("rctmod", "batalha RCT; clamp e admissão ainda sem prova", false,
+                        () -> "0.16.2-beta".equals(installed.get("rctapi")) && b != null && rctBattle(b)));
+        add("bigminecraftaddons", "0.4.3", "inventário temporário; falta cobertura de atividade", (p, b) ->
+                ActivityProbe.verdict("bigminecraftaddons", "inventário temporário; falta cobertura de atividade", false,
+                        () -> !call("com.pedrodalben.bigminecraftaddons.mission.Missions", "permanentInventoryAvailable",
+                                new Class<?>[]{ServerPlayer.class}, p)));
+    }
+
+    private void add(String id, String version, String coverage, Probe probe) {
+        if (version.equals(installed.get(id))) probes.put(id, probe);
+        else if (installed.containsKey(id)) probes.put(id, (p, b) ->
+                new ActivityProbe.Result(id, UNKNOWN, "versão fora da matriz; " + coverage));
+    }
+
+    // Resolve only public APIs. Unknown signatures are a veto, not a signal that an activity is idle.
+    private final Map<String, Method> methods = new java.util.HashMap<>();
+
+    private Method method(String owner, String name, Class<?> result, Class<?>[] params) throws ReflectiveOperationException {
+        String key = owner + "#" + name;
+        var found = methods.get(key);
+        if (found == null) {
+            found = ActivityProbe.publicStatic(loader, owner, name, result, params);
+            methods.put(key, found);
+        }
+        return found;
+    }
+
+    private boolean call(String owner, String name, Class<?>[] params, Object... args) throws ReflectiveOperationException {
+        return (boolean) method(owner, name, boolean.class, params).invoke(null, args);
+    }
+
+    private boolean rctBattle(Object battle) throws ReflectiveOperationException {
+        Class<?> state = Class.forName(RCT, false, loader);
+        return method(RCT, "findFirst", state, new Class<?>[]{battleClass}).invoke(null, battle) != null;
+    }
+}

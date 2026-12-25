@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -99,6 +100,18 @@ public final class PokemonExtension {
             pokemon.then(command);
         }
         root.then(pokemon);
+    }
+
+    public void addAdminCommands(LiteralArgumentBuilder<CommandSourceStack> root) {
+        if (!compatible) return;
+        root.then(Commands.literal("pokemon").then(Commands.literal("contexto")
+                .then(Commands.argument("jogador", EntityArgument.player()).executes(command -> {
+                    var source = command.getSource();
+                    if (adapter == null) return unavailable(source);
+                    var player = EntityArgument.getPlayer(command, "jogador");
+                    adapter.context(player).forEach(line -> source.sendSystemMessage(Component.literal(line)));
+                    return 1;
+                }))));
     }
 
     private int unavailable(CommandSourceStack source) {
