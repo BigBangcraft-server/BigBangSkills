@@ -929,6 +929,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private boolean salvage(ServerPlayer player, net.minecraft.world.InteractionHand hand, net.minecraft.core.BlockPos pos, net.minecraft.world.level.Level world) {
+        if (!skillConfig.rule(SkillId.parse("bigbangskills:salvage")).enabled()) return false;
         var stack = player.getItemInHand(hand);
         var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         var rule = itemTables.salvageRule(itemId);
@@ -1502,11 +1503,12 @@ public final class FabricBootstrap implements ModInitializer {
                 && runtime.skillConfig.rule(SkillId.parse("bigbangskills:unarmed")).enabled()
                 && runtime.progress.progress(victim.getUUID()).map(runtime.combat::ironGrip).orElse(false);
         if (effect.disarm() && !grip && target instanceof ServerPlayer victim && !victim.getMainHandItem().isEmpty()) {
-            var drop = victim.drop(victim.getMainHandItem(), false);
+            var held = victim.getMainHandItem();
+            var drop = victim.drop(held, false);
             if (drop != null && runtime != null && runtime.formulas.value("combat.unarmed.disarm_anti_theft") > 0) {
                 drop.addTag("bigbangskills_disarm_owner_" + victim.getUUID());
             }
-            victim.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            if (drop != null && victim.getMainHandItem() == held) victim.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         }
         if (ownerOf(source.getEntity()) == attacker && source.getEntity() instanceof LivingEntity pet) {
             if (effect.fastFood() && pet.getHealth() < pet.getMaxHealth())
