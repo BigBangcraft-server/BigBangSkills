@@ -17,6 +17,10 @@ public abstract class ExplosionMixin {
     private void bigbangskills$blastMining(boolean particles, CallbackInfo callback) {
         var explosion = (Explosion) (Object) this;
         FabricBootstrap.processBlastExplosion(level, explosion);
-        FabricBootstrap.clearExplosionProvenance(level, explosion);
+    }
+
+    @Inject(method = "finalizeExplosion", at = @At("RETURN"))
+    private void bigbangskills$afterBlast(boolean particles, CallbackInfo callback) {
+        FabricBootstrap.clearExplosionProvenance(level, (Explosion) (Object) this);
     }
 }

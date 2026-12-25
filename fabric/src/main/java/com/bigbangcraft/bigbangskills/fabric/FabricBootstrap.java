@@ -386,12 +386,9 @@ public final class FabricBootstrap implements ModInitializer {
             var blockId = BuiltInRegistries.BLOCK.getKey(blockState.getBlock()).toString();
             var drops = net.minecraft.world.level.block.Block.getDrops(blockState, level, pos, blockEntity, player, player.getMainHandItem());
             var miningXp = instance.gameplay.xpForBlock(skill, blockId);
-            if (engine.illegalDrop(blockId)) {
-                level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-                continue;
-            }
-            level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-            if (placed) continue;
+            if (!level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3)
+                    || !level.getBlockState(pos).isAir()) continue;
+            if (placed || engine.illegalDrop(blockId)) continue;
             // ponytail: path-based ore check mirrors mcMMO's ore-only bonus without a cross-loader tag dependency.
             var ore = miningXp.signum() > 0 && (blockId.endsWith("_ore") || blockId.endsWith(":ancient_debris"));
             if (ore) {
@@ -929,8 +926,10 @@ public final class FabricBootstrap implements ModInitializer {
     public static void clearExplosionProvenance(net.minecraft.world.level.Level level, net.minecraft.world.level.Explosion explosion) {
         var instance = INSTANCE;
         var tracker = instance == null ? null : instance.provenance;
-        if (tracker == null) return;
-        for (var pos : explosion.getToBlow()) tracker.clear(new BlockKey(worldId(level), pos.getX(), pos.getY(), pos.getZ()));
+        if (tracker == null || !(level instanceof net.minecraft.server.level.ServerLevel)) return;
+        for (var pos : explosion.getToBlow()) {
+            if (level.getBlockState(pos).isAir()) tracker.clear(new BlockKey(worldId(level), pos.getX(), pos.getY(), pos.getZ()));
+        }
     }
 
     private boolean salvage(ServerPlayer player, net.minecraft.world.InteractionHand hand, net.minecraft.core.BlockPos pos, net.minecraft.world.level.Level world) {
@@ -1384,12 +1383,10 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private static ServerPlayer blastMiningOwner(net.minecraft.world.damagesource.DamageSource source) {
-        var owner = blastMiningOwner(source.getEntity());
-        return owner != null ? owner : blastMiningOwner(source.getDirectEntity());
+        return blastMiningOwner(source.getDirectEntity());
     }
 
     private static ServerPlayer blastMiningOwner(net.minecraft.world.entity.Entity source) {
-        if (source instanceof ServerPlayer player) return player;
         if (source instanceof net.minecraft.world.entity.item.PrimedTnt tnt && tnt.getOwner() instanceof ServerPlayer player) return player;
         return null;
     }

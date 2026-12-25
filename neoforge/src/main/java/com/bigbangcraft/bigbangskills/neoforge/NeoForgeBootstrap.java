@@ -572,8 +572,11 @@ public final class NeoForgeBootstrap {
     private void onExplosionDetonate(ExplosionEvent.Detonate event) {
         var explosion = event.getExplosion();
         var blastMining = processBlastExplosion(event.getLevel(), explosion);
-        clearExplosionProvenance(event.getLevel(), explosion);
-        if (blastMining) event.getAffectedBlocks().clear();
+        if (blastMining) {
+            clearExplosionProvenance(event.getLevel(), explosion);
+            event.getAffectedBlocks().clear();
+        }
+        // Detonate precedes vanilla removal. Retain uncertain marks instead of trusting a candidate list.
     }
 
     private boolean processBlastExplosion(net.minecraft.world.level.Level eventLevel, net.minecraft.world.level.Explosion explosion) {
@@ -599,17 +602,14 @@ public final class NeoForgeBootstrap {
         for (var pos : new java.util.ArrayList<>(explosion.getToBlow())) {
             var blockState = level.getBlockState(pos);
             if (blockState.isAir()) continue;
-            var placed = tracker.wasPlaced(new BlockKey(worldId(player), pos.getX(), pos.getY(), pos.getZ()));
+            var placed = tracker.wasPlaced(new BlockKey(worldId(level), pos.getX(), pos.getY(), pos.getZ()));
             var blockEntity = level.getBlockEntity(pos);
             var blockId = BuiltInRegistries.BLOCK.getKey(blockState.getBlock()).toString();
             var drops = net.minecraft.world.level.block.Block.getDrops(blockState, level, pos, blockEntity, player, player.getMainHandItem());
             var miningXp = gameplay.xpForBlock(skill, blockId);
-            if (engine.illegalDrop(blockId)) {
-                level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-                continue;
-            }
-            level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-            if (placed) continue;
+            if (!level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3)
+                    || !level.getBlockState(pos).isAir()) continue;
+            if (placed || engine.illegalDrop(blockId)) continue;
             // ponytail: path-based ore check avoids a loader-specific tag dependency.
             var ore = miningXp.signum() > 0 && (blockId.endsWith("_ore") || blockId.endsWith(":ancient_debris"));
             if (ore) {
@@ -947,8 +947,10 @@ public final class NeoForgeBootstrap {
     }
 
     private void clearExplosionProvenance(net.minecraft.world.level.Level level, net.minecraft.world.level.Explosion explosion) {
-        if (provenance == null) return;
-        for (var pos : explosion.getToBlow()) provenance.clear(new BlockKey(worldId(level), pos.getX(), pos.getY(), pos.getZ()));
+        if (provenance == null || !(level instanceof net.minecraft.server.level.ServerLevel)) return;
+        for (var pos : explosion.getToBlow()) {
+            if (level.getBlockState(pos).isAir()) provenance.clear(new BlockKey(worldId(level), pos.getX(), pos.getY(), pos.getZ()));
+        }
     }
 
     private void onFished(ItemFishedEvent event) {
@@ -1836,12 +1838,10 @@ public final class NeoForgeBootstrap {
     }
 
     private static ServerPlayer blastMiningOwner(net.minecraft.world.damagesource.DamageSource source) {
-        var owner = blastMiningOwner(source.getEntity());
-        return owner != null ? owner : blastMiningOwner(source.getDirectEntity());
+        return blastMiningOwner(source.getDirectEntity());
     }
 
     private static ServerPlayer blastMiningOwner(net.minecraft.world.entity.Entity source) {
-        if (source instanceof ServerPlayer player) return player;
         if (source instanceof net.minecraft.world.entity.item.PrimedTnt tnt && tnt.getOwner() instanceof ServerPlayer player) return player;
         return null;
     }
