@@ -10,8 +10,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin {
-    @Inject(method = "teleportTo", at = @At("HEAD"))
+    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDFF)V", at = @At("HEAD"))
     private void bigbangskills$recordTeleport(ServerLevel level, double x, double y, double z, float yRot, float xRot, CallbackInfo callback) {
+        FabricBootstrap.recordTeleport((ServerPlayer) (Object) this, level, x, y, z);
+    }
+
+    // TeleportCommand uses the boolean overload, including on same-world teleports.
+    @Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z", at = @At("HEAD"))
+    private void bigbangskills$recordCommandTeleport(ServerLevel level, double x, double y, double z,
+            java.util.Set<net.minecraft.world.entity.RelativeMovement> flags, float yRot, float xRot,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> callback) {
         FabricBootstrap.recordTeleport((ServerPlayer) (Object) this, level, x, y, z);
     }
 }

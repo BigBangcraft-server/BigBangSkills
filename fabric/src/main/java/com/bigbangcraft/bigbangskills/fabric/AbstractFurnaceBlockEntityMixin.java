@@ -3,7 +3,6 @@ package com.bigbangcraft.bigbangskills.fabric.mixin;
 import com.bigbangcraft.bigbangskills.fabric.FabricBootstrap;
 
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,8 +25,6 @@ public abstract class AbstractFurnaceBlockEntityMixin {
     @Inject(method = "awardUsedRecipesAndPopExperience", at = @At("HEAD"))
     private void bigbangskills$recordSmelting(ServerPlayer player, CallbackInfo callback) {
         FabricBootstrap.beginSmeltingXp((AbstractFurnaceBlockEntity) (Object) this);
-        var output = ((Container) (Object) this).getItem(2);
-        if (!output.isEmpty()) FabricBootstrap.recordSmelting(player, output);
     }
 
     @Inject(method = "awardUsedRecipesAndPopExperience", at = @At("RETURN"))

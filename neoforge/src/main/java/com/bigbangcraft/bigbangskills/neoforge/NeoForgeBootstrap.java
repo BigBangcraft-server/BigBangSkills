@@ -497,7 +497,6 @@ public final class NeoForgeBootstrap {
     private void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         notifications.clear(event.getEntity().getUUID());
         abilities.clear(event.getEntity().getUUID());
-        fishing.clear(event.getEntity().getUUID());
         acrobaticsTeleportCooldowns.remove(event.getEntity().getUUID());
         if (progress != null) progress.unload(event.getEntity().getUUID());
     }
@@ -530,7 +529,7 @@ public final class NeoForgeBootstrap {
                 && gameplay.hasBlockXp(SkillId.parse("bigbangskills:excavation"), blockId)));
         var herbalism = !wood && !mining && !excavation && (state.is(BlockTags.FLOWERS) || state.is(BlockTags.CROPS)
                 || gameplay.hasBlockXp(SkillId.parse("bigbangskills:herbalism"), blockId)) && herbalismMature(state);
-        var abilityActive = (mining && (abilities.isActive(player.getUUID(), "bigbangskills:mining.super_breaker", Instant.now()) || abilities.isActive(player.getUUID(), "bigbangskills:mining.blast_mining", Instant.now())))
+        var abilityActive = (mining && abilities.isActive(player.getUUID(), "bigbangskills:mining.super_breaker", Instant.now()))
                 || (wood && abilities.isActive(player.getUUID(), "bigbangskills:woodcutting.tree_feller", Instant.now()))
                 || (excavation && abilities.isActive(player.getUUID(), "bigbangskills:excavation.giga_drill_breaker", Instant.now()))
                 || (herbalism && abilities.isActive(player.getUUID(), "bigbangskills:herbalism.green_terra", Instant.now()));
@@ -1727,7 +1726,7 @@ public final class NeoForgeBootstrap {
         var duration = skill == null || skillConfig.rule(skill).abilityDurationSeconds() == 0
                 ? AbilityService.levelDuration(level, (int) formulas.value("abilities.duration_cap_level"), (int) formulas.value("abilities.duration_increase_level"))
                 : Duration.ofSeconds(skillConfig.rule(skill).abilityDurationSeconds());
-        if (definition == null || ability == null || current == null || !skillConfig.rule(skill).enabled() || !skillConfig.rule(skill).abilitiesEnabled() || !abilities.activate(player.getUUID(), ability, level, Instant.now(), skillConfig.abilityCooldown(ability), duration)) {
+        if ((skillConfig.abilityOnlyWhenSneaking() && !player.isCrouching()) || definition == null || ability == null || current == null || !skillConfig.rule(skill).enabled() || !skillConfig.rule(skill).abilitiesEnabled() || !abilities.activate(player.getUUID(), ability, level, Instant.now(), skillConfig.abilityCooldown(ability), duration)) {
             player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("ability.unavailable", SkillMessages.locale(player.getLanguage())))); return 0;
         }
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("ability.activated", SkillMessages.locale(player.getLanguage()), SkillMessages.text("bigbangskills.ability." + ability.id(), SkillMessages.locale(player.getLanguage())))));
@@ -1841,6 +1840,7 @@ public final class NeoForgeBootstrap {
         tickRuptures();
         tickSummonedPets();
         var tick = server.overworld().getGameTime();
+        fishing.expireIdle(tick);
         arrowOrigins.entrySet().removeIf(entry -> entry.getValue().expiresAt() < tick);
         hopperAlchemyTransfers.entrySet().removeIf(entry -> entry.getValue() <= tick);
         notifications.flush(Instant.now()).forEach(feedback -> { var player = server.getPlayerList().getPlayer(feedback.playerId()); if (player != null) sendFeedback(player, feedback); });

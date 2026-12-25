@@ -64,6 +64,7 @@ public final class GameplayService {
     }
 
     public Outcome award(PlayerProgress player, SkillAwardAction action) {
+        if (!player.playerId().equals(action.playerId())) return rejected("player_mismatch");
         var decision = eligibility.check(action.realPlayer(), action.eventCancelled(), false, true);
         if (!decision.accepted()) return rejected(decision.reason());
         var configRejection = configurationRejection(action);
@@ -109,6 +110,7 @@ public final class GameplayService {
         return animals.signum() > 0 ? animals : BigDecimal.ONE;
     }
     public Outcome blockBreak(PlayerProgress player, BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp, com.bigbangcraft.bigbangskills.api.ProgressionScope scope) {
+        if (!player.playerId().equals(action.playerId())) return rejected("player_mismatch");
         var decision = eligibility.check(action.realPlayer(), action.eventCancelled(), action.placed(), action.provenanceKnown());
         if (!decision.accepted()) return rejected(decision.reason());
         var skill = skillFor(action);
@@ -143,12 +145,6 @@ public final class GameplayService {
         if (skill.equals(WOODCUTTING) && action.abilityActive() && unlocked(skill, "tree_feller", level)) {
             return new BlockBreakEffect(0, abilityDurabilityCost, (int) formulas.value("woodcutting.tree_feller_max_blocks"), true, unlocked(skill, "leaf_blower", level));
         }
-        if (skill.equals(MINING) && action.abilityActive() && unlocked(skill, "blast_mining", level)) {
-            return BlockBreakEffect.none();
-        }
-        if (skill.equals(MINING) && action.abilityActive() && unlocked(skill, "super_breaker", level)) {
-            return new BlockBreakEffect(1, abilityDurabilityCost);
-        }
         if (skill.equals(HERBALISM) && action.abilityActive() && unlocked(skill, "green_terra", level)) {
             return new BlockBreakEffect(1, abilityDurabilityCost);
         }
@@ -156,15 +152,16 @@ public final class GameplayService {
             var silkTouchAllowed = formulas.value("mining.double_drops_silk_touch") > 0;
             var doubleDropsEnabled = xpTables.miningBonusDropsEnabled(action.blockId())
                     && unlocked(skill, "double_drops", level) && (!action.silkTouch() || silkTouchAllowed);
+            if (action.abilityActive() && unlocked(skill, "super_breaker", level)) {
+                // Activation cannot override the server's block and Silk Touch policies.
+                return new BlockBreakEffect(doubleDropsEnabled ? 1 : 0, abilityDurabilityCost);
+            }
             var motherLode = doubleDropsEnabled && unlocked(skill, "mother_lode", level)
                     && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("mining.mother_lode_max_level"), formulas.value("mining.mother_lode_max_percent")), randomUnit);
             var doubleDrops = doubleDropsEnabled
                     && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("mining.double_drops_max_level"), formulas.value("mining.double_drops_max_percent")), randomUnit);
             if (motherLode) return new BlockBreakEffect(2, action.abilityActive());
-            if (doubleDrops) {
-                var triple = formulas.value("mining.super_breaker_allow_triple_drops") > 0 && action.abilityActive() && unlocked(skill, "super_breaker", level);
-                return new BlockBreakEffect(triple ? 2 : 1, action.abilityActive());
-            }
+            if (doubleDrops) return new BlockBreakEffect(1, action.abilityActive());
         } else if (skill.equals(WOODCUTTING) && xpTables.woodcuttingBonusDropsEnabled(action.blockId())) {
             if (unlocked(skill, "clean_cuts", level)
                     && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("woodcutting.clean_cuts_max_level"), formulas.value("woodcutting.clean_cuts_max_percent")), randomUnit)) {

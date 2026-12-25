@@ -34,6 +34,11 @@ public final class CombatSkillEngine {
     public CombatSkillEngine(SkillFormulaConfig formulas, SkillConfig skillConfig, DoubleSupplier randomUnit) { this.formulas = java.util.Objects.requireNonNull(formulas); this.skillConfig = java.util.Objects.requireNonNull(skillConfig); this.randomUnit = java.util.Objects.requireNonNull(randomUnit); }
 
     public CombatResolution resolve(PlayerProgress progress, CombatAction action) {
+        if (!progress.playerId().equals(action.playerId())) {
+            return new CombatResolution(new SkillAwardAction(action.playerId(), action.skillId(), BigDecimal.ZERO,
+                    XpSource.INTEGRATION, "player_mismatch", action.scope(), true, true, action.pvp(), !action.pvp()),
+                    CombatEffect.none());
+        }
         var state = progress.get(action.skillId());
         var level = state == null ? 1 : state.level();
         var rule = skillConfig.rule(action.skillId());

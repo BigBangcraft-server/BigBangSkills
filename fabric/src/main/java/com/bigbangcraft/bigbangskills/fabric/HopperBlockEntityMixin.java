@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(HopperBlockEntity.class)
 public abstract class HopperBlockEntityMixin {
-    @Inject(method = "addItem", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "addItem(Lnet/minecraft/world/Container;Lnet/minecraft/world/Container;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/core/Direction;)Lnet/minecraft/world/item/ItemStack;", at = @At("HEAD"), cancellable = true)
     private static void bigbangskills$filterAlchemyTransfer(Container source, Container destination, ItemStack stack,
                                                              Direction direction, CallbackInfoReturnable<ItemStack> callback) {
         if (destination instanceof BrewingStandBlockEntity && !FabricBootstrap.allowAlchemyHopperTransfer(destination, stack)) callback.setReturnValue(stack);

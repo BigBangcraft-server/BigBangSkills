@@ -72,6 +72,10 @@ public final class FishingEngine {
         return (prior == null || tick - prior.tick >= 20) && state.count < overFishLimit;
     }
 
+    // Keep stationary catches across reconnect. Remove idle UUIDs on the server thread.
+    public void expireIdle(long tick) {
+        if (tick % 1200 == 0) catches.values().removeIf(c -> c.tick() > tick || tick - c.tick() >= 36000);
+    }
     public void clear(UUID player) { catches.remove(player); }
     public int overFishLimit() { return overFishLimit; }
     public int moveRange() { return moveRange; }

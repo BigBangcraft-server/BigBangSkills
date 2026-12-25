@@ -9,6 +9,7 @@ import java.util.List;
 public final class XpService {
     public record Result(boolean accepted, BigDecimal amount, SkillProgress before, SkillProgress after, String reason) {}
     public Result apply(PlayerProgress player, XpRequest request, SkillRegistry registry, List<XpModifier> modifiers) {
+        if (!player.playerId().equals(request.playerId())) return new Result(false, BigDecimal.ZERO, null, null, "player_mismatch");
         var definition = registry.get(request.skillId()).filter(SkillDefinition::enabled).orElse(null);
         if (definition == null) return new Result(false, BigDecimal.ZERO, null, null, "skill_disabled_or_unknown");
         var before = player.get(request.skillId());

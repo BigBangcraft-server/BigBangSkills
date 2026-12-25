@@ -100,7 +100,11 @@ public final class JdbcProgressRepository implements ProgressRepository {
             try (var c = dataSource.getConnection()) {
                 c.setAutoCommit(false);
                 try (var ledger = c.prepareStatement("INSERT INTO xp_ledger(event_id, player_uuid, skill_id, scope_type, scope_id, delta_xp, source, reason, server_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")) {
-                    ledger.setString(1, eventId.toString()); ledger.setString(2, playerId.toString()); ledger.setString(3, skillId.toString()); ledger.setString(4, scope.type().name()); ledger.setString(5, scope.id()); ledger.setBigDecimal(6, delta); ledger.setString(7, source.name()); ledger.setString(8, reason); ledger.setString(9, serverId); ledger.setTimestamp(10, Timestamp.from(Instant.now())); ledger.executeUpdate();
+                    ledger.setString(1, eventId.toString()); ledger.setString(2, playerId.toString()); ledger.setString(3, skillId.toString()); ledger.setString(4, scope.type().name()); ledger.setString(5, scope.id()); ledger.setBigDecimal(6, delta); ledger.setString(7, source.name()); ledger.setString(8, reason); ledger.setString(9, serverId); ledger.setTimestamp(10, Timestamp.from(Instant.now()));
+                    if (ledger.executeUpdate() != 1) {
+                        c.rollback();
+                        throw new SQLException("ledger write did not affect one row");
+                    }
                 } catch (SQLException duplicate) {
                     if (isConstraint(duplicate)) { c.rollback(); return false; }
                     throw duplicate;
@@ -111,12 +115,20 @@ public final class JdbcProgressRepository implements ProgressRepository {
                 }
                 if (updated == 0 && delta.signum() < 0) { c.rollback(); return false; }
                 if (updated == 0) try (var insert = c.prepareStatement("INSERT INTO player_progress(player_uuid, skill_id, scope_type, scope_id, total_xp, revision, definition_version, updated_at) VALUES (?,?,?,?,?,?,?,?)")) {
-                    insert.setString(1, playerId.toString()); insert.setString(2, skillId.toString()); insert.setString(3, scope.type().name()); insert.setString(4, scope.id()); insert.setBigDecimal(5, delta); insert.setLong(6, 1); insert.setInt(7, 1); insert.setTimestamp(8, Timestamp.from(Instant.now())); insert.executeUpdate();
+                    insert.setString(1, playerId.toString()); insert.setString(2, skillId.toString()); insert.setString(3, scope.type().name()); insert.setString(4, scope.id()); insert.setBigDecimal(5, delta); insert.setLong(6, 1); insert.setInt(7, 1); insert.setTimestamp(8, Timestamp.from(Instant.now()));
+                    if (insert.executeUpdate() != 1) {
+                        c.rollback();
+                        throw new SQLException("insert write did not affect one row");
+                    }
                 } catch (SQLException concurrentInsert) {
                     if (!isConstraint(concurrentInsert)) throw concurrentInsert;
                     try (var retry = c.prepareStatement("UPDATE player_progress SET total_xp=total_xp+?, revision=revision+1, updated_at=? WHERE player_uuid=? AND skill_id=? AND scope_type=? AND scope_id=? AND total_xp+? >= 0")) {
                         retry.setBigDecimal(1, delta); retry.setTimestamp(2, Timestamp.from(Instant.now())); retry.setString(3, playerId.toString()); retry.setString(4, skillId.toString()); retry.setString(5, scope.type().name()); retry.setString(6, scope.id()); retry.setBigDecimal(7, delta);
-                        if (retry.executeUpdate() == 0 && delta.signum() < 0) { c.rollback(); return false; }
+                        // Only a competing insert followed by a real update can recover this transaction.
+                        if (retry.executeUpdate() != 1) {
+                            c.rollback();
+                            throw concurrentInsert;
+                        }
                     }
                 }
                 c.commit(); return true;

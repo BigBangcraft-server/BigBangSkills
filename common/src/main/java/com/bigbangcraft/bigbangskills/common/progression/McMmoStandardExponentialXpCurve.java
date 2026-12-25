@@ -29,7 +29,12 @@ public final class McMmoStandardExponentialXpCurve implements XpCurve {
     public int levelAt(BigDecimal totalXp, int maxLevel) {
         if (totalXp.signum() < 0) throw new IllegalArgumentException("XP cannot be negative");
         var low = 1;
-        var high = maxLevel;
+        // An uncapped skill uses Integer.MAX_VALUE. Start near the player's XP.
+        var high = Math.min(2, maxLevel);
+        while (high < maxLevel && totalXpForLevel(high).compareTo(totalXp) <= 0) {
+            low = high;
+            high = (int) Math.min((long) maxLevel, high * 2L);
+        }
         while (low < high) {
             var middle = (low + high + 1) >>> 1;
             if (totalXpForLevel(middle).compareTo(totalXp) <= 0) low = middle;

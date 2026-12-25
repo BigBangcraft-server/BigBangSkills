@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class AbilityService {
     private final CooldownService cooldowns;
+    private static final String NAMESPACE = "bigbangskills:";
     private final Map<UUID, Map<String, Instant>> active = new ConcurrentHashMap<>();
     public AbilityService(Clock clock) { cooldowns = new CooldownService(clock); }
     public static Duration levelDuration(int level, int capLevel, int increaseLevel) {
@@ -25,7 +26,12 @@ public final class AbilityService {
         if (ability.type() == AbilityType.ACTIVE) active.computeIfAbsent(playerId, ignored -> new ConcurrentHashMap<>()).put(ability.id(), now.plus(duration));
         return true;
     }
-    public boolean isActive(UUID playerId, String abilityId, Instant now) { return active.getOrDefault(playerId, Map.of()).getOrDefault(abilityId, Instant.MIN).isAfter(now); }
-    public void expire(Instant now) { active.values().forEach(states -> states.entrySet().removeIf(entry -> !entry.getValue().isAfter(now))); }
-    public void clear(UUID playerId) { active.remove(playerId); cooldowns.clear(playerId); }
+    public boolean isActive(UUID playerId, String abilityId, Instant now) {
+        var states = active.getOrDefault(playerId, Map.of());
+        var local = abilityId.startsWith(NAMESPACE) ? abilityId.substring(NAMESPACE.length()) : abilityId;
+        return states.getOrDefault(abilityId, Instant.MIN).isAfter(now)
+                || states.getOrDefault(local, Instant.MIN).isAfter(now);
+    }
+    public void expire(Instant now) { cooldowns.expire(now); active.values().forEach(states -> states.entrySet().removeIf(entry -> !entry.getValue().isAfter(now))); }
+    public void clear(UUID playerId) { active.remove(playerId); /* Logout ends effects but must preserve cooldowns. */ }
 }

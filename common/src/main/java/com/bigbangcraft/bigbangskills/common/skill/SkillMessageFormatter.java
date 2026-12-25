@@ -20,7 +20,15 @@ public final class SkillMessageFormatter {
         lines.add(SkillMessages.text("overview.power", locale, progress.skills().values().stream().filter(state -> !SkillRelationships.isChild(state.skillId())).mapToInt(SkillProgress::level).sum()));
         registry.snapshot().keySet().stream().sorted((a, b) -> a.toString().compareTo(b.toString())).forEach(id -> {
             var state = progress.get(id);
-            if (state != null) lines.add(SkillMessages.text("overview.skill", locale, name(registry.get(id).orElseThrow()), state.level(), number(state.totalXp()), number(nextLevelXp(registry.get(id).orElseThrow(), state))));
+            if (state == null) return;
+            var definition = registry.get(id).orElseThrow();
+            var title = name(definition, locale);
+            if (SkillRelationships.isChild(id)) {
+                lines.add(SkillMessages.text("overview.derived", locale, title, state.level(), parents(id, registry, locale)));
+            } else {
+                lines.add(SkillMessages.text("overview.skill", locale, title, state.level(),
+                        number(state.totalXp()), number(nextLevelXp(definition, state))));
+            }
         });
         return List.copyOf(lines);
     }
@@ -48,14 +56,36 @@ public final class SkillMessageFormatter {
         var modes = abilities.stream().map(ability -> abilityName(ability, locale) + "=" + ability.type().name().toLowerCase(Locale.ROOT)
                 + "@" + ability.rankUnlockLevels()).toList();
         var rule = config.rule(id);
-        var activation = "/skills ability " + id.path() + " <ability>" + (config.abilityOnlyWhenSneaking() ? " + sneak" : "");
+        var commands = abilities.stream().filter(a -> a.type() == com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE)
+                .map(a -> "/skills ability " + id.path() + " " + a.id().substring(a.id().indexOf('.') + 1)).toList();
+        var activation = commands.isEmpty() ? SkillMessages.text("skill.passive", locale)
+                : String.join(" | ", commands) + (config.abilityOnlyWhenSneaking() ? SkillMessages.text("skill.crouch", locale) : "");
         var restrictions = (rule.enabled() ? "enabled" : "disabled") + ", PvP=" + rule.pvp() + ", PvE=" + rule.pve()
                 + ", abilities=" + rule.abilitiesEnabled() + ", cap=" + (rule.levelCap() == 0 ? "unlimited" : rule.levelCap())
                 + ", xp multiplier=" + rule.xpMultiplier();
         var curve = config.experienceCurve().equals("LINEAR")
                 ? "LINEAR(base=" + config.linearBase() + ", multiplier=" + config.linearMultiplier() + ")"
                 : "EXPONENTIAL(base=" + config.exponentialBase() + ", multiplier=" + config.exponentialMultiplier() + ", exponent=" + config.exponentialExponent() + ")";
-        return List.of(name(definition, locale), SkillMessages.text("skill.level", locale, state.level()), SkillMessages.text("skill.current_xp", locale, number(current)), SkillMessages.text("skill.next_xp", locale, state.level() >= definition.maxLevel() ? SkillMessages.text("skill.max", locale) : number(toNext)), SkillMessages.text("skill.total_xp", locale, number(state.totalXp())), SkillMessages.text("skill.abilities_unlocked", locale, unlocked.isEmpty() ? SkillMessages.text("skill.none", locale) : String.join(", ", unlocked)), SkillMessages.text("skill.abilities_locked", locale, locked.isEmpty() ? SkillMessages.text("skill.none", locale) : String.join(", ", locked)), SkillMessages.text("skill.cooldowns", locale, cooldowns.isEmpty() ? SkillMessages.text("skill.none", locale) : String.join(", ", cooldowns)), SkillMessages.text("skill.modes", locale, modes.isEmpty() ? SkillMessages.text("skill.none", locale) : String.join(", ", modes)), SkillMessages.text("skill.activation", locale, activation), SkillMessages.text("skill.restrictions", locale, restrictions), SkillMessages.text("skill.formula", locale, curve));
+        var lines = new ArrayList<String>();
+        lines.add(name(definition, locale));
+        lines.add(SkillMessages.text("skill.level", locale, state.level()));
+        boolean derived = SkillRelationships.isChild(id);
+        if (derived) {
+            lines.add(SkillMessages.text("skill.derived", locale, parents(id, registry, locale)));
+        } else {
+            lines.add(SkillMessages.text("skill.current_xp", locale, number(current)));
+            lines.add(SkillMessages.text("skill.next_xp", locale, state.level() >= definition.maxLevel()
+                    ? SkillMessages.text("skill.max", locale) : number(toNext)));
+            lines.add(SkillMessages.text("skill.total_xp", locale, number(state.totalXp())));
+        }
+        lines.add(SkillMessages.text("skill.abilities_unlocked", locale, unlocked.isEmpty() ? SkillMessages.text("skill.none", locale) : String.join(", ", unlocked)));
+        lines.add(SkillMessages.text("skill.abilities_locked", locale, locked.isEmpty() ? SkillMessages.text("skill.none", locale) : String.join(", ", locked)));
+        if (!cooldowns.isEmpty()) lines.add(SkillMessages.text("skill.cooldowns", locale, String.join(", ", cooldowns)));
+        lines.add(SkillMessages.text("skill.modes", locale, String.join(", ", modes)));
+        lines.add(SkillMessages.text("skill.activation", locale, activation));
+        lines.add(SkillMessages.text("skill.restrictions", locale, restrictions));
+        if (!derived) lines.add(SkillMessages.text("skill.formula", locale, curve));
+        return List.copyOf(lines);
     }
 
     private static BigDecimal nextLevelXp(SkillDefinition definition, SkillProgress state) {
@@ -68,6 +98,9 @@ public final class SkillMessageFormatter {
         var translated = SkillMessages.text(key, locale);
         return translated.equals(key) ? ability.id().substring(ability.id().indexOf('.') + 1).replace('_', ' ') : translated;
     }
-    private static String name(SkillDefinition definition) { return name(definition, Locale.US); }
+    private static String parents(com.bigbangcraft.bigbangskills.api.SkillId id, SkillRegistry registry, Locale locale) {
+        return String.join(" + ", SkillRelationships.parents(id).stream()
+                .map(parent -> name(registry.get(parent).orElseThrow(), locale)).toList());
+    }
     private static String number(BigDecimal value) { return value.stripTrailingZeros().toPlainString(); }
 }
