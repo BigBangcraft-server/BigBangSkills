@@ -95,6 +95,24 @@ class PokemonLedgerTest {
         }
     }
 
+    @Test void capsAreAppliedInsideTheReceiptEvenAtTheLastLevel() {
+        UUID player = UUID.randomUUID();
+        try (var ledger = new PokemonLedger(temp.resolve("capped.sqlite"))) {
+            for (int day = 0; day < 9; day++) {
+                for (int encounter = 0; encounter < 61; encounter++) {
+                    UUID animal = UUID.randomUUID();
+                    var action = new PokemonLedger.Action("capture/" + animal, PokemonSkill.HUNTER, player,
+                            animal, "cobblemon:fixture" + encounter, "minecraft:plains",
+                            TIME.plusSeconds(day * 86400L + encounter * 61L));
+                    var result = ledger.submit(action).join();
+                    if (encounter == 60) assertEquals(PokemonLedger.Result.CAPPED, result);
+                }
+                assertEquals(Math.min((day + 1) * 720, PokemonSkill.MAX_XP),
+                        ledger.view(player).join().xp().get(PokemonSkill.HUNTER));
+            }
+        }
+    }
+
     private static PokemonLedger.Action scan(UUID player, UUID pokemon, String biome, Instant when) {
         return new PokemonLedger.Action("scan/" + player + "/" + pokemon, PokemonSkill.RESEARCHER,
                 player, pokemon, "cobblemon:wooper", "minecraft:" + biome, when);
