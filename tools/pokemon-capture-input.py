@@ -8,6 +8,11 @@ import time
 
 
 def throw_ball(client, xvfb, lab, game, xenv, verify, hold=0.15):
+    return controlled_input(client, xvfb, lab, game, xenv, verify, key="1", button=3, hold=hold)
+
+
+def controlled_input(client, xvfb, lab, game, xenv, verify, *, key=None, button=None,
+                     position=None, screenshot=None, hold=0.15):
     display = xenv["DISPLAY"]
     verify(display, xvfb, display, xenv)
     path = Path("/proc") / str(client.pid)
@@ -27,6 +32,7 @@ def throw_ball(client, xvfb, lab, game, xenv, verify, hold=0.15):
     x11.XSetInputFocus.argtypes = [C.c_void_p, C.c_ulong, C.c_int, C.c_ulong]
     x11.XGetInputFocus.argtypes = [C.c_void_p, C.POINTER(C.c_ulong), C.POINTER(C.c_int)]
     x11.XFlush.argtypes = x11.XCloseDisplay.argtypes = [C.c_void_p]
+    xtest.XTestFakeMotionEvent.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_ulong]
     xtest.XTestFakeButtonEvent.argtypes = xtest.XTestFakeKeyEvent.argtypes = [
         C.c_void_p, C.c_uint, C.c_int, C.c_ulong]
     x11.XKeysymToKeycode.argtypes = [C.c_void_p, C.c_ulong]
@@ -47,16 +53,38 @@ def throw_ball(client, xvfb, lab, game, xenv, verify, hold=0.15):
         focus, revert = C.c_ulong(), C.c_int()
         x11.XGetInputFocus(d, C.byref(focus), C.byref(revert))
         assert focus.value == window
-        key = x11.XKeysymToKeycode(d, ord("1"))
-        assert key
-        xtest.XTestFakeKeyEvent(d, key, 1, 0)
-        xtest.XTestFakeKeyEvent(d, key, 0, 0)
-        x11.XFlush(d)
-        time.sleep(.3)
-        xtest.XTestFakeButtonEvent(d, 3, 1, 0)
-        x11.XFlush(d)
-        time.sleep(hold)
-        xtest.XTestFakeButtonEvent(d, 3, 0, 0)
-        x11.XFlush(d)
+        if screenshot is not None:
+            assert screenshot.parent == lab
+            from PIL import ImageGrab
+            try:
+                os.environ["XAUTHORITY"] = xenv["XAUTHORITY"]
+                ImageGrab.grab(xdisplay=display).save(screenshot)
+            finally:
+                if old_authority is None:
+                    os.environ.pop("XAUTHORITY", None)
+                else:
+                    os.environ["XAUTHORITY"] = old_authority
+            return
+        if position is not None:
+            x, y = position
+            assert 0 <= x < 960 and 0 <= y < 640
+            xtest.XTestFakeMotionEvent(d, 0, x, y, 0)
+            x11.XFlush(d)
+            time.sleep(.2)
+        if key is not None:
+            keysym = x11.XKeysymToKeycode(d, ord(key))
+            assert keysym
+            xtest.XTestFakeKeyEvent(d, keysym, 1, 0)
+            x11.XFlush(d)
+            time.sleep(.1)
+            xtest.XTestFakeKeyEvent(d, keysym, 0, 0)
+            x11.XFlush(d)
+            time.sleep(.3)
+        if button is not None:
+            xtest.XTestFakeButtonEvent(d, button, 1, 0)
+            x11.XFlush(d)
+            time.sleep(hold)
+            xtest.XTestFakeButtonEvent(d, button, 0, 0)
+            x11.XFlush(d)
     finally:
         x11.XCloseDisplay(d)

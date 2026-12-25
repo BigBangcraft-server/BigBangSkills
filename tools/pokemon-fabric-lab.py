@@ -2,6 +2,8 @@
 """Boot candidate in new loopback-only Fabric worlds. Optional private Xvfb clients."""
 import argparse
 import importlib.util
+import json
+import sqlite3
 import os
 from pathlib import Path
 import secrets
@@ -20,10 +22,12 @@ parser.add_argument("--client-helper", type=Path, help="Existing offline client 
 parser.add_argument("--case", choices=("without", "minimal", "complements"), action="append")
 parser.add_argument("--protected-jar", type=Path, action="append", default=[])
 parser.add_argument("--capture-only", action="store_true")
+parser.add_argument("--natural", action="store_true")
+parser.add_argument("--battle", action="store_true", help="Enable and exercise experimental wild battle XP")
 args = parser.parse_args()
 sys.dont_write_bytecode = True
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
-lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml7-"))
+lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml8-"))
 print("Lab", lab, flush=True)
 env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "LANG") if key in os.environ}
 env.update(HOME=str(lab))
@@ -141,6 +145,9 @@ def private_clients(server, server_log):
             command(server, "list")
             time.sleep(2)
             print("Two clients joined; A reconnected", flush=True)
+        if args.natural:
+            natural_fixture(server, server_log, first, a, verify)
+            return
         command(server, "fill -6 90 -6 6 90 6 minecraft:stone")
         command(server, "tp SkillLabA 0.5 91 0.5 0 25")
         command(server, "givepokemonother SkillLabA caterpie level=5")
@@ -188,6 +195,105 @@ def private_clients(server, server_log):
     finally:
         stop_all()
 
+def natural_fixture(server, server_log, client, setup, verify):
+    command(server, "gamerule doImmediateRespawn true")
+    command(server, "effect give SkillLabA minecraft:resistance 240 4 true")
+    command(server, "time set 6000")
+    command(server, "gamerule doDaylightCycle false")
+    command(server, "givepokemonother SkillLabA caterpie level=5")
+    command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:pokedex_red")
+    spec = importlib.util.spec_from_file_location("capture_input", Path(__file__).with_name("pokemon-capture-input.py"))
+    inp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inp)
+    _, game, xenv, xvfb = setup
+    nearby = "@e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..55]"
+    for _ in range(30):
+        command(server, f"execute at SkillLabA if entity {nearby} run say LAB_NATURAL_READY")
+        time.sleep(2)
+        if "LAB_NATURAL_READY" in server_log.read_text():
+            break
+    else:
+        raise AssertionError("The native spawner produced no Pokémon near the client")
+    command(server, f"execute at SkillLabA run tag {nearby} add hml8_target")
+    target = "@e[type=cobblemon:pokemon,tag=hml8_target,limit=1]"
+    command(server, f"data get entity {target} Pokemon.Species")
+    # Stabilize position only. The natural spawner supplied the entity and Pokémon UUID.
+    command(server, f"data merge entity {target} {{NoAI:1b}}")
+    command(server, f"execute at {target} run tp SkillLabA ~ ~ ~-2.4")
+    aim = f"execute as SkillLabA at @s anchored eyes run tp @s ~ ~ ~ facing entity {target} eyes"
+    command(server, aim)
+    time.sleep(2)
+    inp.throw_ball(client, xvfb, lab, game, xenv, verify, hold=5)
+    wait_log(server, server_log, "Pokémon observed first researcher signal", 15)
+    db = lab / "minimal/world/bigbangskills-pokemon.sqlite"
+    def balances():
+        if not db.is_file(): return []
+        with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='pokemon_action'").fetchone(): return []
+            return conn.execute("SELECT skill,subject,xp FROM pokemon_action ORDER BY skill").fetchall()
+    def until_receipt(skill, amount):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if any(s == skill and xp == amount for s, _, xp in balances()): return
+            time.sleep(.3)
+        raise AssertionError(f"Expected {skill} receipt with {amount} XP; got {balances()}")
+    until_receipt("researcher", 18)
+    inp.throw_ball(client, xvfb, lab, game, xenv, verify, hold=5)
+    time.sleep(1)
+    assert len(balances()) == 1
+    command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:master_ball 3")
+    for attempt in range(3):
+        command(server, aim)
+        time.sleep(.5)
+        inp.throw_ball(client, xvfb, lab, game, xenv, verify)
+        try:
+            until_receipt("hunter", 12)
+            break
+        except AssertionError:
+            if attempt == 2: raise
+    rows = balances()
+    assert len(rows) == 2 and rows[0][1] == rows[1][1]
+    print("Native spawn, scan and capture share one Pokémon UUID; exact XP 18 and 12", flush=True)
+    if args.battle:
+        command(server, "pokeeditother SkillLabA 1 level=5 moves=tackle")
+        # Use the original partner in slot 1. The second wild enemy must have separate provenance.
+        command(server, "item replace entity SkillLabA hotbar.0 with minecraft:air")
+        command(server, f"execute at SkillLabA run tag {nearby} add hml8_foe")
+        foe = "@e[type=cobblemon:pokemon,tag=hml8_foe,limit=1]"
+        command(server, f"data get entity {foe} Pokemon.Species")
+        command(server, f"data merge entity {foe} {{NoAI:1b}}")
+        command(server, f"execute at {foe} run tp SkillLabA ~ ~ ~-2.1")
+        command(server, f"execute as SkillLabA at @s anchored eyes run tp @s ~ ~ ~ facing entity {foe} eyes")
+        time.sleep(2)
+        inp.controlled_input(client, xvfb, lab, game, xenv, verify, key="r")
+        time.sleep(5)
+        # Review only frames from the authenticated private display and accept bounded input.
+        for step in range(1, 9):
+            inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab/f"battle-{step}.png")
+            print("Battle frame", step, flush=True)
+            input_path = lab/f"battle-{step}.input"
+            deadline = time.monotonic() + 45
+            while not input_path.is_file() and time.monotonic() < deadline:
+                time.sleep(.3)
+            if not input_path.is_file(): break
+            x, y = map(int, input_path.read_text().split())
+            inp.controlled_input(client, xvfb, lab, game, xenv, verify, button=1, position=(x,y))
+            time.sleep(3)
+            if any(skill == "trainer" for skill, _, _ in balances()): break
+        until_receipt("trainer", 10)
+        print("Native wild battle victory produced exactly ten skill XP", flush=True)
+
+def spawn_pack(root):
+    pack = root / "world/datapacks/field-profile"
+    species = pack / "data/cobblemon/spawn_pool_world"
+    species.mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack":{"pack_format":48,"description":"HML8 spawn weights"}}))
+    (species / "0399_bidoof.json").write_text(json.dumps({
+        "enabled": True, "spawns": [{"id":"hml8-bidoof","pokemon":"bidoof","type":"pokemon",
+            "spawnablePositionType":"grounded","bucket":"common","level":"3","weight":100000.0,
+            "presets":["natural"],"condition":{"canSeeSky":True}}]
+    }))
+
 def run_case(name, mods, use_clients=False):
     root = lab / name
     root.mkdir()
@@ -207,10 +313,14 @@ enable-query=false
 view-distance=3
 simulation-distance=3
 level-type=minecraft:flat
+generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:stone","height":62},{"block":"minecraft:dirt","height":3},{"block":"minecraft:grass_block","height":1}]}
 spawn-protection=0
 """)
     (root / "config/bigbangskills").mkdir(parents=True)
-    (root / "config/bigbangskills/pokemon.properties").write_text("mode=active\nclues=true\ncompare-ivs=true\n")
+    (root / "config/bigbangskills/pokemon.properties").write_text("mode=active\nclues=true\ncompare-ivs=true\n"
+            + ("trainer-credit=true\n" if args.battle else ""))
+    if args.natural and name == "minimal":
+        spawn_pack(root)
     log = root / "server.log"
     with log.open("w") as output:
         process = sp.Popen(["java", "-Xms256m", "-Xmx2800m", "-XX:ActiveProcessorCount=2",
@@ -243,6 +353,13 @@ spawn-protection=0
     assert process.returncode == 0
     assert "All dimensions are saved" in log.read_text(errors="replace")
     print(name, "boot, status and clean save passed", flush=True)
+    if args.natural and name == "minimal" and use_clients:
+        db = root / "world/bigbangskills-pokemon.sqlite"
+        with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
+            expected = [("hunter", 12), ("researcher", 18)]
+            if args.battle: expected.append(("trainer", 10))
+            assert conn.execute("SELECT skill,sum(xp) FROM pokemon_action GROUP BY skill ORDER BY skill").fetchall() == expected
+        print("Capture and field receipts persisted across server stop and SQLite reopen", flush=True)
 
 failed = []
 for name, mods, clients in (
