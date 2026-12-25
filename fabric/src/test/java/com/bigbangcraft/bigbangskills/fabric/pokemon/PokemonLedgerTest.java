@@ -75,6 +75,26 @@ class PokemonLedgerTest {
         }
     }
 
+    @Test void captureIsGlobalAndVictoryConsumesPreyIdentity() {
+        UUID animal = UUID.randomUUID(), a = UUID.randomUUID(), b = UUID.randomUUID();
+        try (var ledger = new PokemonLedger(temp.resolve("field.sqlite"))) {
+            var capture = new PokemonLedger.Action("capture/" + animal, PokemonSkill.HUNTER, a, animal,
+                    "cobblemon:bidoof", "minecraft:plains", TIME);
+            assertEquals(PokemonLedger.Result.APPLIED, ledger.submit(capture).join());
+            assertEquals(PokemonLedger.Result.REPLAY, ledger.submit(capture).join());
+            assertEquals(PokemonLedger.Result.CONFLICT, ledger.submit(new PokemonLedger.Action(capture.root(),
+                    capture.skill(), b, animal, capture.species(), capture.biome(), TIME)).join());
+            UUID prey = UUID.randomUUID();
+            assertEquals(PokemonLedger.Result.APPLIED, ledger.submit(new PokemonLedger.Action("battle/first/" + a,
+                    PokemonSkill.TRAINER, a, prey, capture.species(), capture.biome(), TIME)).join());
+            assertEquals(PokemonLedger.Result.CAPPED, ledger.submit(new PokemonLedger.Action("battle/second/" + b,
+                    PokemonSkill.TRAINER, b, prey, capture.species(), capture.biome(), TIME)).join());
+            assertEquals(10, ledger.view(a).join().xp().get(PokemonSkill.TRAINER));
+            assertEquals(12, ledger.view(a).join().xp().get(PokemonSkill.HUNTER));
+            assertEquals(0, ledger.view(b).join().xp().get(PokemonSkill.TRAINER));
+        }
+    }
+
     private static PokemonLedger.Action scan(UUID player, UUID pokemon, String biome, Instant when) {
         return new PokemonLedger.Action("scan/" + player + "/" + pokemon, PokemonSkill.RESEARCHER,
                 player, pokemon, "cobblemon:wooper", "minecraft:" + biome, when);

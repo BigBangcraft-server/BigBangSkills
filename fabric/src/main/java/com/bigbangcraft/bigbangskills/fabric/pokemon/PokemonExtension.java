@@ -121,7 +121,8 @@ public final class PokemonExtension {
                 int level = PokemonSkill.level(xp);
                 int next = level == 50 ? 0 : PokemonSkill.threshold(level + 1) - xp;
                 String state = !current.skillEnabled(skill) ? " · desativada"
-                        : skill != PokemonSkill.RESEARCHER || !current.activeContext() ? " · somente observação" : "";
+                        : !current.activeContext() || current.mode() != PokemonConfig.Mode.ACTIVE
+                            || skill == PokemonSkill.BREEDER || skill == PokemonSkill.TRAINER && !current.trainerCredit() ? " · somente observação" : "";
                 player.sendSystemMessage(Component.literal(skill.label + " · nível " + level
                         + " · " + xp + " XP · faltam " + next + state));
             }

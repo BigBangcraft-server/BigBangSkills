@@ -7,6 +7,12 @@ import com.cobblemon.mod.common.api.events.entity.SpawnEvent;
 import com.cobblemon.mod.common.api.events.pokedex.scanning.PokemonScannedEvent;
 import com.cobblemon.mod.common.api.events.pokemon.HatchEggEvent;
 import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent;
+import com.cobblemon.mod.common.api.events.pokeball.ThrownPokeballHitEvent;
+import com.cobblemon.mod.common.api.events.battles.BattleStartedEvent;
+import com.cobblemon.mod.common.api.battles.model.PokemonBattle;
+import com.cobblemon.mod.common.battles.actor.PlayerBattleActor;
+import com.cobblemon.mod.common.battles.actor.PokemonBattleActor;
+import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity;
 import com.cobblemon.mod.common.api.pokedex.PokedexEntryProgress;
 import com.cobblemon.mod.common.api.reactive.Observable;
 import com.cobblemon.mod.common.api.reactive.ObservableSubscription;
@@ -38,11 +44,16 @@ public final class Cobblemon184 implements PokemonUi {
             "cobblemon:magikarp", "cobblemon:sentret", "cobblemon:hoothoot", "cobblemon:starly",
             "cobblemon:patrat", "cobblemon:pidove", "cobblemon:bidoof", "cobblemon:wurmple");
     private record Encounter(UUID pokemon, String species, String biome) {}
+    private record CaptureAttempt(ServerPlayer player, Pokemon pokemon, Encounter encounter, long tick) {}
+    private record WildBattle(PlayerBattleActor player, PokemonBattleActor opponent, Encounter encounter,
+                              int opponentLevel) {}
     private final MinecraftServer server;
     private final PokemonConfig config;
     private final PokemonLedger ledger;
     private final List<ObservableSubscription<?>> subscriptions = new ArrayList<>();
     private final WeakHashMap<PokemonEntity, Encounter> natural = new WeakHashMap<>();
+    private final WeakHashMap<EmptyPokeBallEntity, CaptureAttempt> captures = new WeakHashMap<>();
+    private final WeakHashMap<PokemonBattle, WildBattle> battles = new WeakHashMap<>();
     private final EnumMap<PokemonSkill, Long> seen = new EnumMap<>(PokemonSkill.class);
     private boolean disabled;
 
@@ -53,6 +64,8 @@ public final class Cobblemon184 implements PokemonUi {
         try {
             listen(CobblemonEvents.POKEMON_ENTITY_SPAWN, this::spawn);
             listen(CobblemonEvents.POKEMON_SCANNED, this::scan);
+            listen(CobblemonEvents.THROWN_POKEBALL_HIT, this::hit);
+            listen(CobblemonEvents.BATTLE_STARTED_POST, this::battleStart);
             listen(CobblemonEvents.POKEMON_CAPTURED, this::capture);
             listen(CobblemonEvents.BATTLE_ENDED, this::battle);
             listen(CobblemonEvents.HATCH_EGG_POST, this::hatch);
@@ -75,7 +88,7 @@ public final class Cobblemon184 implements PokemonUi {
 
     private void spawn(SpawnEvent<PokemonEntity> event) {
         var entity = event.getEntity();
-        if (!config.activeContext() || !(event.getSpawner() instanceof PlayerSpawner)
+        if (event.isCanceled() || !config.activeContext() || !(event.getSpawner() instanceof PlayerSpawner)
                 || entity.level().dimension() != Level.OVERWORLD || !ordinary(entity.getPokemon())) return;
         var biome = entity.level().getBiome(entity.blockPosition()).unwrapKey();
         biome.ifPresent(key -> natural.put(entity,
@@ -98,31 +111,118 @@ public final class Cobblemon184 implements PokemonUi {
         var dex = Cobblemon.INSTANCE.getPlayerDataManager().getPokedexData(player);
         if (dex.getHighestKnowledgeForSpecies(entity.getPokemon().getSpecies().getResourceIdentifier())
                 == PokedexEntryProgress.UNREGISTERED) return;
-        var action = new PokemonLedger.Action("scan/" + player.getUUID() + "/" + encounter.pokemon(),
-                PokemonSkill.RESEARCHER, player.getUUID(), encounter.pokemon(),
-                encounter.species(), encounter.biome(), Instant.now());
-        ledger.submit(action).whenComplete((result, failure) -> {
-            if (failure != null) {
-                LOG.warn("Pokémon field receipt could not be confirmed", failure);
-            } else if (result == PokemonLedger.Result.APPLIED) {
-                server.execute(() -> {
-                    if (online(player)) player.sendSystemMessage(Component.literal("Ficha de campo registrada."));
-                });
-            }
-        });
+        submit(PokemonSkill.RESEARCHER, "scan/" + player.getUUID() + "/" + encounter.pokemon(),
+                player, encounter, "Ficha de campo registrada.");
+    }
+
+    private void hit(ThrownPokeballHitEvent event) {
+        var ball = event.getPokeBall();
+        var target = event.getPokemon();
+        if (!(ball.getOwner() instanceof ServerPlayer player) || !eligible(player, PokemonSkill.HUNTER)
+                || event.isCanceled() || player.level() != ball.level() || player.level() != target.level()
+                || Cobblemon.INSTANCE.getBattleRegistry().getBattleByParticipatingPlayer(player) != null
+                || !ball.getPokeBall().getName().getNamespace().equals("cobblemon")) return;
+        var encounter = currentEncounter(target);
+        if (encounter == null) return;
+        captures.putIfAbsent(ball, new CaptureAttempt(player, target.getPokemon(), encounter,
+                player.level().getGameTime()));
     }
 
     private void capture(PokemonCapturedEvent event) {
-        if (online(event.getPlayer())) observed(PokemonSkill.HUNTER);
-        // Proof of the debited ball and authoritative settled storage is still required.
+        var player = event.getPlayer();
+        if (online(player)) observed(PokemonSkill.HUNTER);
+        var ball = event.getPokeBallEntity();
+        var attempt = captures.remove(ball);
+        var pokemon = event.getPokemon();
+        if (attempt == null || attempt.player() != player || attempt.pokemon() != pokemon
+                || !eligible(player, PokemonSkill.HUNTER) || ball.getOwner() != player
+                || player.level() != ball.level() || !player.getUUID().equals(pokemon.getOwnerUUID())
+                || player.level().getGameTime() - attempt.tick() > 300
+                || !attempt.encounter().pokemon().equals(pokemon.getUuid())
+                || !attempt.encounter().species().equals(species(pokemon))
+                || Cobblemon.INSTANCE.getBattleRegistry().getBattleByParticipatingPlayer(player) != null) return;
+        var storage = Cobblemon.INSTANCE.getStorage();
+        if (storage.getParty(player).get(pokemon.getUuid()) != pokemon
+                && storage.getPC(player).get(pokemon.getUuid()) != pokemon) return;
+        natural.remove(ball.getCapturingPokemon());
+        submit(PokemonSkill.HUNTER, "capture/" + pokemon.getUuid(), player, attempt.encounter(),
+                "Captura de campo registrada.");
+    }
+
+    private void battleStart(BattleStartedEvent.Post event) {
+        var battle = event.getBattle();
+        if (!config.trainerCredit() || !battle.isPvW() || battle.getPlayers().size() != 1) return;
+        var player = battle.getPlayers().getFirst();
+        if (!eligible(player, PokemonSkill.TRAINER)
+                || !(battle.getActor(player) instanceof PlayerBattleActor actor)) return;
+        PokemonBattleActor opponent = null;
+        int actors = 0;
+        for (var member : battle.getActors()) {
+            actors++;
+            if (member instanceof PokemonBattleActor wild) opponent = wild;
+        }
+        if (actors != 2 || opponent == null || opponent.getEntity() == null
+                || opponent.getEntity().level() != player.level()) return;
+        var encounter = currentEncounter(opponent.getEntity());
+        if (encounter != null) battles.putIfAbsent(battle, new WildBattle(actor, opponent, encounter,
+                opponent.getPokemon().getOriginalPokemon().getLevel()));
     }
 
     private void battle(BattleEndedEvent event) {
-        if (event.getWasVictory() && event.isPvW() && !event.getWasCapture()
-                && !event.getWasForfeit() && !event.getWasFled() && !event.getWasStopped()) {
-            observed(PokemonSkill.TRAINER);
-        }
-        // Victory alone does not prove a manual action, permitted arena or original opponent.
+        var battle = event.getBattle();
+        var proof = battles.remove(battle);
+        if (!event.getWasVictory() || !event.isPvW() || event.getWasCapture()
+                || event.getWasForfeit() || event.getWasFled() || event.getWasStopped()) return;
+        observed(PokemonSkill.TRAINER);
+        if (proof == null || battle.getTurn() < 1 || !battle.getWinners().contains(proof.player())
+                || !battle.getLosers().contains(proof.opponent())) return;
+        var player = proof.player().getEntity();
+        if (player == null || !eligible(player, PokemonSkill.TRAINER)) return;
+        var opponent = proof.opponent().getPokemon();
+        if (opponent.getHealth() > 0 || !proof.encounter().pokemon().equals(opponent.getUuid())) return;
+        var party = Cobblemon.INSTANCE.getStorage().getParty(player);
+        int highest = proof.player().getPokemonList().stream()
+                .filter(entry -> entry.getFacedOpponents().contains(opponent))
+                .filter(entry -> party.get(entry.getUuid()) == entry.getOriginalPokemon()
+                        && player.getUUID().equals(entry.getOriginalPokemon().getOwnerUUID()))
+                .mapToInt(entry -> entry.getOriginalPokemon().getLevel()).max().orElse(0);
+        if (highest == 0 || proof.opponentLevel() * 5 < highest * 3
+                || !performedMove(battle, proof.player().getShowdownId())) return;
+        submit(PokemonSkill.TRAINER, "battle/" + battle.getBattleId() + "/" + player.getUUID(),
+                player, proof.encounter(), "Vitória de campo registrada.");
+    }
+
+    private static boolean performedMove(PokemonBattle battle, String side) {
+        String prefix = "|move|" + side;
+        return battle.getShowdownMessages().stream().flatMap(String::lines).anyMatch(line ->
+                line.startsWith(prefix) && line.length() > prefix.length()
+                        && line.startsWith(prefix + "a: ")
+                        && !line.contains("|Struggle|"));
+    }
+
+    private Encounter currentEncounter(PokemonEntity entity) {
+        var encounter = natural.get(entity);
+        var pokemon = entity.getPokemon();
+        return entity.isAlive() && ordinary(pokemon) && encounter != null
+                && encounter.pokemon().equals(pokemon.getUuid()) && encounter.species().equals(species(pokemon))
+                ? encounter : null;
+    }
+
+    private boolean eligible(ServerPlayer player, PokemonSkill skill) {
+        return config.mode() == PokemonConfig.Mode.ACTIVE && config.activeContext()
+                && config.skillEnabled(skill) && online(player) && player.level().dimension() == Level.OVERWORLD;
+    }
+
+    private void submit(PokemonSkill skill, String root, ServerPlayer player, Encounter encounter, String feedback) {
+        var action = new PokemonLedger.Action(root, skill, player.getUUID(), encounter.pokemon(),
+                encounter.species(), encounter.biome(), Instant.now());
+        ledger.submit(action).whenComplete((result, failure) -> {
+            if (failure != null) LOG.warn("Pokémon field receipt could not be confirmed", failure);
+            else if (result == PokemonLedger.Result.CONFLICT) LOG.warn("Conflicting Pokémon field receipt for {}", skill.id);
+            else if (result == PokemonLedger.Result.APPLIED) server.execute(() -> {
+                if (online(player)) player.sendSystemMessage(Component.literal(feedback));
+            });
+        });
     }
 
     private void hatch(HatchEggEvent.Post event) {
@@ -182,6 +282,8 @@ public final class Cobblemon184 implements PokemonUi {
         subscriptions.forEach(ObservableSubscription::unsubscribe);
         subscriptions.clear();
         natural.clear();
+        captures.clear();
+        battles.clear();
         if (!seen.isEmpty()) LOG.info("Pokémon signals observed: {}", seen);
     }
 }

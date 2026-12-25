@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Properties;
 
 record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer,
-                     boolean researcher, boolean clues, boolean compareIvs, boolean activeContext) {
+                     boolean researcher, boolean clues, boolean compareIvs, boolean trainerCredit, boolean activeContext) {
     enum Mode {
         OFF("desligado"), OBSERVE("observação"), ACTIVE("piloto");
         final String label;
@@ -31,13 +31,17 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         if (Files.exists(file)) {
             try (var reader = Files.newBufferedReader(file)) { props.load(reader); }
         }
+        for (String effect : new String[]{"pulso", "reembolso", "incubacao", "bonus-xp", "acampamento", "eclosao-xp"}) {
+            if (flag(props, effect, false)) throw new IllegalArgumentException("Efeito ainda não homologado: " + effect);
+        }
         // An installed activity requires a certified area/queue provider before active mode.
         // The active allowlist is intentionally limited to the minimal test stack.
         boolean minimal = FabricLoader.getInstance().getAllMods().stream()
                 .allMatch(PokemonConfig::minimalMod);
         return new PokemonConfig(Mode.valueOf(props.getProperty("mode", "observe").trim().toUpperCase(Locale.ROOT)),
                 flag(props, "hunter", true), flag(props, "breeder", true), flag(props, "trainer", true),
-                flag(props, "researcher", true), flag(props, "clues", false), flag(props, "compare-ivs", false), minimal);
+                flag(props, "researcher", true), flag(props, "clues", false), flag(props, "compare-ivs", false),
+                flag(props, "trainer-credit", false), minimal);
     }
 
     private static boolean minimalMod(ModContainer mod) {
