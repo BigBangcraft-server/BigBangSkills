@@ -190,12 +190,17 @@ public final class FabricBootstrap implements ModInitializer {
         combatWeapons = CombatWeaponTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "combat-weapons.properties"));
     }
 
+    public static boolean acceptFishingCatch(net.minecraft.world.entity.projectile.FishingHook hook) {
+        var instance = INSTANCE;
+        if (instance == null || !(hook.getPlayerOwner() instanceof ServerPlayer player)
+                || player.isCreative() || player.isSpectator() || player instanceof net.fabricmc.fabric.api.entity.FakePlayer
+                || !instance.skillConfig.rule(SkillId.parse("bigbangskills:fishing")).enabled()) return false;
+        return instance.fishing.acceptCatch(player.getUUID(), hook.getX(), hook.getY(), hook.getZ(), player.level().getGameTime());
+    }
+
     public static void recordFishing(ServerPlayer player, net.minecraft.world.entity.projectile.FishingHook hook, ItemStack catchStack) {
         var instance = INSTANCE;
-        if (instance == null || !instance.fishing.acceptCatch(player.getUUID(), hook.getX(), hook.getY(), hook.getZ(), player.level().getGameTime())) {
-            if (instance != null) instance.preparedFishing.remove(hook.getUUID());
-            return;
-        }
+        if (instance == null) return;
         var action = BuiltInRegistries.ITEM.getKey(catchStack.getItem()).toString();
         var skill = SkillId.parse("bigbangskills:fishing");
         instance.awardActivity(player, skill, action, com.bigbangcraft.bigbangskills.api.XpSource.FISHING);
@@ -1088,6 +1093,7 @@ public final class FabricBootstrap implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(this::serverStarted);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             PENDING_COMBAT.remove();
+            preparedFishing.clear();
             breakAttempts.clear(); // Fabric BEFORE and AFTER run synchronously in one tick.
             abilities.expire(Instant.now());
             tickRuptures();

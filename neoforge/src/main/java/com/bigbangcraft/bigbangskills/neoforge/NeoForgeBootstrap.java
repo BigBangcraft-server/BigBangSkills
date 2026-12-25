@@ -153,6 +153,7 @@ public final class NeoForgeBootstrap {
     // ponytail: weak keys bound target-shake history without a cleanup scheduler; replace if async hooks are added.
     private final Map<UUID, Integer> shakenTargets = new java.util.WeakHashMap<>();
     private final Map<UUID, Integer> trickShotBounces = new java.util.WeakHashMap<>();
+    private final java.util.Set<UUID> eligibleFishing = ConcurrentHashMap.newKeySet();
     private final Map<UUID, ArrowOrigin> arrowOrigins = new ConcurrentHashMap<>();
     private final Map<UUID, PendingSalvage> pendingSalvages = new ConcurrentHashMap<>();
     private final Map<UUID, PendingSalvage> pendingRepairs = new ConcurrentHashMap<>();
@@ -191,7 +192,7 @@ public final class NeoForgeBootstrap {
         NeoForge.EVENT_BUS.addListener(this::onIncomingDamage);
         NeoForge.EVENT_BUS.addListener(this::onDamagePost);
         NeoForge.EVENT_BUS.addListener(this::onLivingDeath);
-        NeoForge.EVENT_BUS.addListener(this::onFished);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onFished);
         NeoForge.EVENT_BUS.addListener(this::onFoodFinished);
         NeoForge.EVENT_BUS.addListener(this::onAnvilRepair);
         NeoForge.EVENT_BUS.addListener(this::onAnimalTame);
@@ -953,9 +954,14 @@ public final class NeoForgeBootstrap {
     private void onFished(ItemFishedEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         var hook = event.getHookEntity();
+        eligibleFishing.remove(hook.getUUID());
+        if (event.isCanceled() || player.isCreative() || player.isSpectator()
+                || player instanceof net.neoforged.neoforge.common.util.FakePlayer
+                || !skillConfig.rule(SkillId.parse("bigbangskills:fishing")).enabled()) return;
         if (!fishing.acceptCatch(player.getUUID(), hook.getX(), hook.getY(), hook.getZ(), player.level().getGameTime())) return;
         var drop = event.getDrops().stream().findFirst().orElse(null);
         if (drop == null) return;
+        eligibleFishing.add(hook.getUUID());
         if (skillConfig.fishingOverrideVanillaTreasures() && !drop.is(ItemTags.FISHES)) {
             drop = new ItemStack(net.minecraft.world.item.Items.SALMON);
             event.getDrops().set(0, drop);
@@ -1078,7 +1084,8 @@ public final class NeoForgeBootstrap {
     public static int modifyFishingXp(net.minecraft.world.entity.projectile.FishingHook hook, int vanillaXp) {
         var instance = INSTANCE;
         var owner = hook.getPlayerOwner();
-        if (instance == null || !(owner instanceof ServerPlayer player) || instance.progress == null) return vanillaXp;
+        if (instance == null || !(owner instanceof ServerPlayer player) || instance.progress == null
+                || !instance.eligibleFishing.contains(hook.getUUID())) return vanillaXp;
         var skill = SkillId.parse("bigbangskills:fishing");
         if (!instance.skillConfig.rule(skill).enabled()) return vanillaXp;
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
@@ -1860,6 +1867,7 @@ public final class NeoForgeBootstrap {
 
     private void onServerTick(ServerTickEvent.Post event) {
         PENDING_COMBAT.remove();
+        eligibleFishing.clear();
         breakAttempts.clear();
         var server = event.getServer();
         abilities.expire(Instant.now());

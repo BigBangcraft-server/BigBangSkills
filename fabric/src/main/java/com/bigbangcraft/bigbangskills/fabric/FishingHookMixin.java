@@ -24,6 +24,7 @@ public abstract class FishingHookMixin {
     @Unique private int bigbangskills$lastLured;
     @Unique private int bigbangskills$lastHooked;
     @Unique private ItemStack bigbangskills$firstCatch;
+    @Unique private boolean bigbangskills$eligible;
     @Unique private Entity bigbangskills$lastHookedEntity;
 
     @Inject(method = "tick", at = @At("HEAD"))
@@ -43,21 +44,25 @@ public abstract class FishingHookMixin {
 
     @ModifyArg(method = "retrieve", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/ExperienceOrb;<init>(Lnet/minecraft/world/level/Level;DDDI)V"), index = 4)
     private int bigbangskills$boostFishingXp(int vanillaXp) {
-        return FabricBootstrap.modifyFishingXp((FishingHook) (Object) this, vanillaXp);
+        return bigbangskills$eligible ? FabricBootstrap.modifyFishingXp((FishingHook) (Object) this, vanillaXp) : vanillaXp;
     }
 
     @ModifyArg(method = "retrieve", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/item/ItemEntity;<init>(Lnet/minecraft/world/level/Level;DDDLnet/minecraft/world/item/ItemStack;)V"), index = 4)
     private ItemStack bigbangskills$captureCatch(ItemStack stack) {
-        if (bigbangskills$firstCatch == null) bigbangskills$firstCatch = stack.copy();
-        return FabricBootstrap.prepareFishingCatch((FishingHook) (Object) this, stack);
+        if (bigbangskills$firstCatch != null) return stack;
+        var hook = (FishingHook) (Object) this;
+        bigbangskills$firstCatch = stack.copy();
+        bigbangskills$eligible = FabricBootstrap.acceptFishingCatch(hook);
+        return bigbangskills$eligible ? FabricBootstrap.prepareFishingCatch(hook, stack) : stack;
     }
 
     @Inject(method = "retrieve", at = @At("RETURN"))
     private void bigbangskills$recordFishing(ItemStack rod, CallbackInfoReturnable<Integer> callback) {
         var hook = (FishingHook) (Object) this;
         var player = hook.getPlayerOwner();
-        if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer && callback.getReturnValue() > 0 && bigbangskills$firstCatch != null)
+        if (bigbangskills$eligible && player instanceof net.minecraft.server.level.ServerPlayer serverPlayer && callback.getReturnValue() > 0 && bigbangskills$firstCatch != null)
             FabricBootstrap.recordFishing(serverPlayer, hook, bigbangskills$firstCatch);
+        bigbangskills$eligible = false;
         bigbangskills$firstCatch = null;
     }
 }
