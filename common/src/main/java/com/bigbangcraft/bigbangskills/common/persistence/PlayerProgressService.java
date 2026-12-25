@@ -46,6 +46,7 @@ public final class PlayerProgressService implements AutoCloseable {
         private PlayerProgress progress;
         private State state = State.LOADING;
         private boolean loadStarted;
+        private boolean unloading;
         private boolean flushInFlight;
         private int retryAttempt;
         private Instant retryAt = Instant.MIN;
@@ -120,7 +121,7 @@ public final class PlayerProgressService implements AutoCloseable {
         if (!accepting) return;
         var entry = entries.computeIfAbsent(playerId, id -> new Entry(id, scope));
         if (!entry.scope.equals(scope)) throw new IllegalStateException("Progression scope changed while player is cached");
-        if (entry.state == State.UNLOADING) {
+        if (entry.unloading) {
             entry.unload.whenComplete((ignored, failure) -> mainExecutor.execute(() -> {
                 if (!accepting) return;
                 if (entries.get(playerId) == entry) { entry.progress = null; entry.state = State.LOADING; entry.retryAttempt = 0; startLoad(entry); }
@@ -132,7 +133,7 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     private void startLoad(Entry entry) {
-        if (!accepting || !databaseHealthy || entry.loadStarted || entry.state == State.UNLOADING || entry.state == State.READY || entry.state == State.DIRTY || entry.state == State.SAVING) return;
+        if (entry.progress != null || !databaseHealthy || entry.loadStarted || entry.state == State.READY || entry.state == State.DIRTY || entry.state == State.SAVING) return;
         entry.loadStarted = true;
         entry.state = State.LOADING;
         repository.loadAll(entry.playerId, registry.snapshot().keySet(), entry.scope).whenComplete((rows, failure) -> mainExecutor.execute(() -> finishLoad(entry, rows, failure)));
@@ -150,7 +151,7 @@ public final class PlayerProgressService implements AutoCloseable {
             scheduler.schedule(() -> mainExecutor.execute(() -> { if (entries.get(entry.playerId) == entry) { databaseHealthy = true; startLoad(entry); } }), Math.max(1, Duration.between(clock.instant(), entry.retryAt).toSeconds()), TimeUnit.SECONDS);
             return;
         }
-        var unloading = entry.state == State.UNLOADING;
+        var unloading = entry.unloading;
         var progress = new PlayerProgress(entry.playerId);
         registry.snapshot().forEach((id, definition) -> progress.put(new SkillProgress(id, BigDecimal.ZERO, 1, 0)));
         rows.forEach(row -> registry.get(row.skillId()).ifPresent(definition -> progress.put(new SkillProgress(row.skillId(), row.totalXp(), definition.curve().levelAt(row.totalXp(), definition.maxLevel()), row.revision()))));
@@ -172,12 +173,12 @@ public final class PlayerProgressService implements AutoCloseable {
     public GameplayService.Outcome blockBreak(BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp) {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
+        if (entry.unloading || !accepting) return rejected("profile_unloading");
         if (entry.state == State.LOADING || entry.state == State.FAILED) {
             if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return rejected("profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(action, miningXp, woodcuttingXp, null));
             return rejected("profile_loading_queued");
         }
-        if (entry.state == State.UNLOADING || !accepting) return rejected("profile_unloading");
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
         return processAction(entry, new PendingAction(action, miningXp, woodcuttingXp, null));
     }
@@ -185,12 +186,12 @@ public final class PlayerProgressService implements AutoCloseable {
     public GameplayService.Outcome blockBreak(BlockBreakAction action) {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
+        if (entry.unloading || !accepting) return rejected("profile_unloading");
         if (entry.state == State.LOADING || entry.state == State.FAILED) {
             if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return rejected("profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(action, null, null, null));
             return rejected("profile_loading_queued");
         }
-        if (entry.state == State.UNLOADING || !accepting) return rejected("profile_unloading");
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
         return processAction(entry, new PendingAction(action, null, null, null));
     }
@@ -198,18 +199,19 @@ public final class PlayerProgressService implements AutoCloseable {
     public GameplayService.Outcome award(SkillAwardAction action) {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
+        if (entry.unloading || !accepting) return rejected("profile_unloading");
         if (entry.state == State.LOADING || entry.state == State.FAILED) {
             if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return rejected("profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(null, null, null, action));
             return rejected("profile_loading_queued");
         }
-        if (entry.state == State.UNLOADING || !accepting) return rejected("profile_unloading");
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
         return processAction(entry, new PendingAction(null, null, null, action));
     }
 
     private GameplayService.Outcome processAction(Entry entry, PendingAction pending) {
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
+        if (pending.award() != null && !entry.scope.equals(pending.award().scope())) return rejected("scope_mismatch");
         if (pending.award() != null && SkillRelationships.isChild(pending.award().skillId())) return processChildAward(entry, pending.award());
         var result = pending.award() != null
                 ? gameplay.award(entry.progress, pending.award())
@@ -264,13 +266,13 @@ public final class PlayerProgressService implements AutoCloseable {
 
     /** MAIN THREAD API; offline reads/writes stay on the repository executor. */
     public CompletionStage<AdminResult> adminSet(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, BigDecimal totalXp, ProgressionScope scope, String reason) {
-        if (!accepting || totalXp == null || totalXp.signum() < 0) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "invalid_xp"));
+        if (!accepting || !validAdminAmount(totalXp) || totalXp.signum() < 0) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "invalid_xp"));
         if (SkillRelationships.isChild(skillId)) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "derived_skill"));
         var definition = registry.get(skillId).orElse(null);
         if (definition == null) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "unknown_skill"));
         var entry = entries.get(playerId);
         if (entry != null) {
-            if (entry.progress == null || entry.state == State.LOADING || entry.state == State.FAILED || entry.state == State.UNLOADING) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "profile_not_ready"));
+            if (entry.unloading || !entry.scope.equals(scope) || entry.progress == null || entry.state == State.LOADING || entry.state == State.FAILED) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "profile_not_ready"));
             return CompletableFuture.completedFuture(applyAdmin(entry, skillId, totalXp, reason));
         }
         return repository.load(playerId, skillId, scope).thenCompose(row -> {
@@ -286,7 +288,7 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     public CompletionStage<AdminResult> adminAdjust(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, BigDecimal delta, ProgressionScope scope, String reason) {
-        if (!accepting || delta == null) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "invalid_xp"));
+        if (!accepting || !validAdminAmount(delta)) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "invalid_xp"));
         var entry = entries.get(playerId);
         if (entry != null && entry.progress != null && entry.state != State.LOADING && entry.state != State.FAILED) {
             var current = entry.progress.get(skillId);
@@ -300,6 +302,11 @@ public final class PlayerProgressService implements AutoCloseable {
         var cached = leaderboardCache.get(key);
         if (cached != null && Duration.between(cached.refreshedAt(), clock.instant()).compareTo(Duration.ofSeconds(30)) < 0) return CompletableFuture.completedFuture(cached.rows().stream().limit(Math.min(limit, 100)).toList());
         return repository.leaderboard(skillId, scope, 100).thenApply(rows -> { leaderboardCache.put(key, new LeaderboardCache(List.copyOf(rows), clock.instant())); return rows.stream().limit(Math.min(limit, 100)).toList(); });
+    }
+
+    private static boolean validAdminAmount(BigDecimal value) {
+        return value != null && value.scale() >= -15 && value.scale() <= 4
+                && value.precision() - value.scale() <= 16;
     }
 
     private AdminResult applyAdmin(Entry entry, com.bigbangcraft.bigbangskills.api.SkillId skillId, BigDecimal totalXp, String reason) {
@@ -328,16 +335,16 @@ public final class PlayerProgressService implements AutoCloseable {
     private void startFlush(Entry entry) {
         if (entry.flushInFlight || entry.saves.isEmpty()) return;
         entry.flushInFlight = true;
-        var unloading = entry.state == State.UNLOADING;
         entry.state = State.SAVING;
         var batch = List.copyOf(entry.saves);
         var started = System.nanoTime();
         CompletionStage<Void> chain = CompletableFuture.completedFuture(null);
         for (var event : batch) chain = chain.thenCompose(ignored -> repository.applyDelta(event.eventId(), event.playerId(), event.skillId(), event.scope(), event.amount(), event.source(), event.reason()).thenApply(saved -> null));
-        chain.whenComplete((ignored, failure) -> mainExecutor.execute(() -> finishFlush(entry, batch, unloading, started, failure)));
+        chain.whenComplete((ignored, failure) -> mainExecutor.execute(() -> finishFlush(entry, batch, started, failure)));
     }
 
-    private void finishFlush(Entry entry, List<PendingSave> batch, boolean unloading, long started, Throwable failure) {
+    private void finishFlush(Entry entry, List<PendingSave> batch, long started, Throwable failure) {
+        var unloading = entry.unloading;
         entry.flushInFlight = false;
         lastDatabaseLatencyMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         if (failure != null) {
@@ -359,20 +366,22 @@ public final class PlayerProgressService implements AutoCloseable {
         databaseHealthy = true;
         lastSuccessfulFlush = clock.instant();
         lastFailedFlush = "none";
-        if (!unloading) {
-            while (!entry.preload.isEmpty()) {
-                var pending = entry.preload.removeFirst();
-                var result = processAction(entry, pending);
-                if ("persistence_queue_full".equals(result.reason())) { entry.preload.addFirst(pending); break; }
-            }
+        while (!entry.preload.isEmpty()) {
+            var pending = entry.preload.removeFirst();
+            var result = processAction(entry, pending);
+            if ("persistence_queue_full".equals(result.reason())) { entry.preload.addFirst(pending); break; }
         }
         entry.state = entry.saves.isEmpty() ? (unloading ? State.UNLOADING : State.READY) : State.DIRTY;
-        if (unloading && entry.saves.isEmpty()) finishUnload(entry);
+        if (unloading) {
+            if (entry.saves.isEmpty()) finishUnload(entry);
+            else startFlush(entry);
+        }
     }
 
     public CompletionStage<Void> unload(UUID playerId) {
         var entry = entries.get(playerId);
         if (entry == null) return CompletableFuture.completedFuture(null);
+        entry.unloading = true;
         entry.state = State.UNLOADING;
         if (!entry.loadStarted && entry.progress != null && entry.saves.isEmpty()) finishUnload(entry); else flush();
         return entry.unload;
@@ -386,7 +395,7 @@ public final class PlayerProgressService implements AutoCloseable {
     public CompletionStage<Void> shutdown() {
         accepting = false;
         if (periodicFlush != null) periodicFlush.cancel(false);
-        entries.values().forEach(entry -> { entry.state = State.UNLOADING; if (entry.saves.isEmpty()) finishUnload(entry); });
+        entries.values().forEach(entry -> { entry.unloading = true; entry.state = State.UNLOADING; if (entry.saves.isEmpty()) finishUnload(entry); });
         flush();
         var futures = entries.values().stream().map(entry -> entry.unload).toArray(CompletableFuture[]::new);
         var result = CompletableFuture.allOf(futures).orTimeout(config.shutdownFlushTimeoutSeconds(), TimeUnit.SECONDS);

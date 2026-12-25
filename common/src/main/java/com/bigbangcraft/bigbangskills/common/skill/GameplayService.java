@@ -32,8 +32,8 @@ public final class GameplayService {
     private final SkillFormulaConfig formulas;
     private final DoubleSupplier randomUnit;
     private final DiminishedReturnsConfig diminishedReturns;
-    // ponytail: weak player keys bound the optional throttle cache without a cleanup task.
-    private final java.util.Map<UUID, java.util.Map<SkillId, RecentGain>> recentXp = new java.util.WeakHashMap<>();
+    private Instant nextSweep = Instant.MIN;
+    private final java.util.Map<UUID, java.util.Map<SkillId, RecentGain>> recentXp = new java.util.HashMap<>();
     private final XpService xp = new XpService();
     private final XpEligibilityService eligibility = new XpEligibilityService();
 
@@ -92,6 +92,7 @@ public final class GameplayService {
                 formulas.value("woodcutting.harvest_lumber_max_percent"), (int) formulas.value("woodcutting.harvest_lumber_max_level"), random);
     }
     public String configurationRejection(SkillAwardAction action) {
+        if (action.source() == XpSource.ADMIN) return "admin_requires_admin_api";
         var rule = config.rule(action.skillId());
         if (!rule.enabled()) return "skill_disabled";
         if (action.pvp() && !config.pvpRewards()) return "pvp_rewards_disabled";
@@ -191,14 +192,21 @@ public final class GameplayService {
         var threshold = diminishedReturns.threshold(skill);
         if (!diminishedReturns.enabled() || threshold.signum() <= 0 || raw.signum() <= 0 || SkillRelationships.isChild(skill)) return raw;
         var now = Instant.now();
+        if (!now.isBefore(nextSweep)) {
+            recentXp.values().removeIf(states -> states.values().stream().noneMatch(gain -> gain.expires().isAfter(now)));
+            nextSweep = now.plusSeconds(60);
+        }
         var bySkill = recentXp.computeIfAbsent(playerId, ignored -> new java.util.HashMap<>());
         var previous = bySkill.get(skill);
-        var registered = previous == null || previous.expires().isBefore(now) ? BigDecimal.ZERO : previous.amount();
+        var expired = previous == null || !previous.expires().isAfter(now);
+        var registered = expired ? BigDecimal.ZERO : previous.amount();
+        var deadline = expired ? now.plusSeconds(diminishedReturns.intervalMinutes() * 60L) : previous.expires();
         var adjustedThreshold = threshold.divide(multiplier.max(BigDecimal.ONE), 8, java.math.RoundingMode.DOWN);
+        if (adjustedThreshold.signum() == 0) return raw.multiply(diminishedReturns.guaranteedMinimumFraction());
         var difference = registered.subtract(adjustedThreshold).divide(adjustedThreshold, 8, java.math.RoundingMode.DOWN);
         var adjusted = difference.signum() <= 0 ? raw : raw.subtract(raw.multiply(difference));
         adjusted = adjusted.max(raw.multiply(diminishedReturns.guaranteedMinimumFraction())).max(BigDecimal.ZERO);
-        bySkill.put(skill, new RecentGain(registered.add(adjusted), now.plusSeconds(diminishedReturns.intervalMinutes() * 60L)));
+        bySkill.put(skill, new RecentGain(registered.add(adjusted), deadline));
         return adjusted;
     }
 

@@ -1087,6 +1087,7 @@ public final class FabricBootstrap implements ModInitializer {
             tickSummonedPets();
             var tick = server.overworld().getGameTime();
             fishing.expireIdle(tick);
+            if (tick % 200 == 0) acrobaticsTeleportCooldowns.values().removeIf(until -> until <= System.currentTimeMillis());
             arrowOrigins.entrySet().removeIf(entry -> entry.getValue().expiresAt() < tick);
             hopperAlchemyTransfers.entrySet().removeIf(entry -> entry.getValue() <= tick);
             notifications.flush(Instant.now()).forEach(feedback -> { var player = server.getPlayerList().getPlayer(feedback.playerId()); if (player != null) sendFeedback(player, feedback); });
@@ -1096,7 +1097,7 @@ public final class FabricBootstrap implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             if (progress != null) progress.load(handler.getPlayer().getUUID(), com.bigbangcraft.bigbangskills.api.ProgressionScope.server("default"));
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { lastAbilityFeedback.remove(handler.getPlayer().getUUID()); notifications.clear(handler.getPlayer().getUUID()); abilities.clear(handler.getPlayer().getUUID()); acrobaticsTeleportCooldowns.remove(handler.getPlayer().getUUID()); if (progress != null) progress.unload(handler.getPlayer().getUUID()); });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { lastAbilityFeedback.remove(handler.getPlayer().getUUID()); notifications.clear(handler.getPlayer().getUUID()); abilities.clear(handler.getPlayer().getUUID()); if (progress != null) progress.unload(handler.getPlayer().getUUID()); });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> registerCommands(dispatcher));
         LOGGER.info("BigBangSkills Fabric adapter loaded with gathering skill dispatch");
     }
@@ -1203,7 +1204,7 @@ public final class FabricBootstrap implements ModInitializer {
         var skill = parseSkill(StringArgumentType.getString(context, "skill"));
         var level = IntegerArgumentType.getInteger(context, "level");
         com.bigbangcraft.bigbangskills.common.skill.SkillDefinition definition = skill == null ? null : skills.get(skill).orElse(null);
-        if (player == null || definition == null || level > definition.maxLevel()) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Invalid player, skill or level")); return 0; }
+        if (progress == null || player == null || definition == null || level > definition.maxLevel() || level > 100_000) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Invalid player, skill or level")); return 0; }
         return completeAdmin(source, progress.adminSet(player, skill, definition.curve().totalXpForLevel(level), ProgressionScope.server("default"), "admin_level_set"), "level_set");
     }
 

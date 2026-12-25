@@ -263,7 +263,7 @@ public final class SkillConfig {
     }
 
     private String serialize() {
-        var output = new StringBuilder("# BigBangSkills skill settings; values are validated on startup.\nschema_version=6\n");
+        var output = new StringBuilder("# Edite com o servidor parado. Reinicie e confira /skills. Guarde uma copia antes de mudar a curva.\n# LINEAR ou EXPONENTIAL. Mudar a curva recalcula niveis a partir do XP salvo.\n# XP = base x global x skill x PvP (apenas PvP). Use ponto decimal.\n# level_cap=0 sem teto. abilities_enabled controla ativas. Duracao 0 usa a formula.\n# Cooldown 240 preserva o catalogo. Para impor 240 use skill.<id>.ability_cooldown_override_seconds=240.\nschema_version=6\n");
         output.append("experience.curve=").append(experienceCurve).append('\n');
         output.append("experience.linear_base=").append(linearBase).append('\n');
         output.append("experience.linear_multiplier=").append(linearMultiplier).append('\n');

@@ -66,6 +66,49 @@ class PlayerProgressServiceTest {
         service.shutdown();
     }
 
+    @Test void disconnectDuringSaveDrainsNewDeltasBeforeReconnect() {
+        var repository = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var service = new PlayerProgressService(repository, registry, new GameplayService(registry), config(),
+                Runnable::run, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        service.start(() -> CompletableFuture.completedFuture(null));
+        var player = UUID.randomUUID();
+        service.load(player, SCOPE);
+        repository.load.complete(Optional.empty());
+        assertTrue(service.blockBreak(action(player)).accepted());
+        service.flush();
+        assertTrue(service.blockBreak(action(player)).accepted());
+        var unload = service.unload(player).toCompletableFuture();
+        service.load(player, SCOPE);
+        assertFalse(unload.isDone());
+        assertFalse(service.blockBreak(action(player)).accepted());
+        repository.save.complete(true);
+        assertTrue(unload.isDone());
+        assertEquals(2, repository.saved.stream().distinct().count());
+        assertEquals(0, service.status().pendingOperations());
+        assertEquals(PlayerProgressService.State.READY, service.state(player));
+        service.shutdown().toCompletableFuture().join();
+    }
+
+    @Test void rejectsAdminAsGameplayAndInvalidAdminPrecision() {
+        var repository = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var service = new PlayerProgressService(repository, registry, new GameplayService(registry), config(),
+                Runnable::run, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        service.start(() -> CompletableFuture.completedFuture(null));
+        var player = UUID.randomUUID();
+        service.load(player, SCOPE);
+        repository.load.complete(Optional.empty());
+        for (String invalid : List.of("1E+200", "0.00001", "10000000000000000"))
+            assertFalse(service.adminSet(player, MINING, new BigDecimal(invalid), SCOPE, "set").toCompletableFuture().join().accepted());
+        for (String id : List.of("mining", "smelting"))
+            assertFalse(service.award(new com.bigbangcraft.bigbangskills.common.skill.SkillAwardAction(player,
+                    SkillId.parse("bigbangskills:" + id), BigDecimal.TEN, XpSource.ADMIN, "restore", SCOPE,
+                    true, false, false, true)).accepted());
+        assertEquals(0, service.status().pendingOperations());
+        service.shutdown().toCompletableFuture().join();
+    }
+
     private static RuntimePersistenceConfig config() { return new RuntimePersistenceConfig(60, 1, 4, 8, List.of(Duration.ofMillis(1))); }
     private static BlockBreakAction action(UUID player) { return new BlockBreakAction(player, "minecraft:iron_ore", "minecraft:overworld", true, false, true, false, false, true); }
 
