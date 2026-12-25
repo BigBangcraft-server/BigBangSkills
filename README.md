@@ -2,6 +2,10 @@
 
 Server-side Fabric/NeoForge skill progression for Minecraft 1.21.1, implemented independently with mcMMO used only as a fixed behavioral reference.
 
+## BigMonCraft HML6
+
+[Progressão, configuração e matrizes](docs/hml6/README.md) · [Contrato experimental de chaves físicas, desativado](docs/hml6/KEYS.md)
+
 ## Development
 
 - Branch publicada: `master`

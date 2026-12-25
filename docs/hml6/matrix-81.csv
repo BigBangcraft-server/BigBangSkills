@@ -1,0 +1,82 @@
+id,nome_pt,nome_en,tipo,ranks,recarga_s,duracao_config_s,ativa_habilitada,skill_ligada,pve,pvp,teto,multiplicador,permissao,configuracao
+acrobatics.dodge,Esquiva,Dodge,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.acrobatics
+acrobatics.roll,Rolamento,Roll,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.acrobatics
+alchemy.catalysis,Catálise,Catalysis,PASSIVE,[0],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.alchemy
+alchemy.concoctions,Preparos,Concoctions,PASSIVE,[0|10|20|35|50|75|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.alchemy
+archery.arrow_retrieval,Recuperação de Flechas,Arrow Retrieval,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.archery
+archery.daze,Atordoamento,Daze,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.archery
+archery.skill_shot,Tiro Habilidoso,Skill Shot,PASSIVE,[1|10|15|20|25|30|35|40|45|50|55|60|65|70|75|80|85|90|95|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.archery
+archery.archery_limit_break,Limite do Arco,Archery Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.archery
+axes.armor_impact,Impacto de Armadura,Armor Impact,PASSIVE,[1|10|15|20|25|30|35|40|45|50|55|60|65|70|75|80|85|90|95|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.axes
+axes.axe_mastery,Maestria do Machado,Axe Mastery,PASSIVE,[5|10|15|20],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.axes
+axes.axes_limit_break,Limite dos Machados,Axes Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.axes
+axes.critical_strikes,Golpes Críticos,Critical Strikes,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.axes
+axes.greater_impact,Grande Impacto,Greater Impact,PASSIVE,[25],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.axes
+axes.skull_splitter,Rachador de Crânios,Skull Splitter,ACTIVE,[5],240,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.axes
+crossbows.crossbows_limit_break,Limite das Bestas,Crossbows Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.crossbows
+crossbows.trick_shot,Tiro Habilidoso,Trick Shot,PASSIVE,[5|20|40],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.crossbows
+crossbows.powered_shot,Tiro Potente,Powered Shot,PASSIVE,[1|10|15|20|25|30|35|40|45|50|55|60|65|70|75|80|85|90|95|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.crossbows
+excavation.archaeology,Arqueologia,Archaeology,PASSIVE,[1|25|35|50|65|75|85|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.excavation
+excavation.giga_drill_breaker,Broca Giga,Giga Drill Breaker,ACTIVE,[5],240,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.excavation
+fishing.fishermans_diet,Dieta do Pescador,Fisherman's Diet,PASSIVE,[20|40|60|80|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.fishing
+fishing.ice_fishing,Pesca no Gelo,Ice Fishing,PASSIVE,[5],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.fishing
+fishing.magic_hunter,Caçador Mágico,Magic Hunter,PASSIVE,[20],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.fishing
+fishing.master_angler,Mestre Pescador,Master Angler,PASSIVE,[1|20|30|40|60|70|80|90],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.fishing
+fishing.treasure_hunter,Caçador de Tesouros,Treasure Hunter,PASSIVE,[1|25|35|50|65|75|85|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.fishing
+fishing.shake,Sacudir,Shake,PASSIVE,[15|20|25|30|40|50|60|70],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.fishing
+herbalism.double_drops,Drop Duplo,Double Drops,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.herbalism
+herbalism.verdant_bounty,Colheita Verdejante,Verdant Bounty,PASSIVE,[100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.herbalism
+herbalism.farmers_diet,Dieta do Fazendeiro,Farmer's Diet,PASSIVE,[20|40|60|80|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.herbalism
+herbalism.green_terra,Terra Verde,Green Terra,ACTIVE,[5],240,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.herbalism
+herbalism.green_thumb,Polegar Verde,Green Thumb,PASSIVE,[25|50|75|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.herbalism
+herbalism.hylian_luck,Sorte Hyliana,Hylian Luck,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.herbalism
+herbalism.shroom_thumb,Polegar dos Cogumelos,Shroom Thumb,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.herbalism
+maces.maces_limit_break,Limite das Maças,Maces Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.maces
+maces.crush,Esmagar,Crush,PASSIVE,[10|25|75|90],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.maces
+maces.cripple,Aleijar,Cripple,PASSIVE,[5|20|40|80],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.maces
+mining.bigger_bombs,Bombas Maiores,Bigger Bombs,PASSIVE,[10],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.mining
+mining.blast_mining,Mineração Explosiva,Blast Mining,ACTIVE,[10|25|35|50|65|75|85|100],60,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.mining
+mining.demolitions_expertise,Perícia em Demolição,Demolitions Expertise,PASSIVE,[10],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.mining
+mining.double_drops,Drop Duplo,Double Drops,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.mining
+mining.super_breaker,Super Quebra,Super Breaker,ACTIVE,[5],240,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.mining
+mining.mother_lode,Veio Principal,Mother Lode,PASSIVE,[100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.mining
+repair.arcane_forging,Forja Arcana,Arcane Forging,PASSIVE,[10|25|35|50|65|75|85|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.repair
+repair.repair_mastery,Maestria de Reparo,Repair Mastery,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.repair
+repair.super_repair,Super Reparo,Super Repair,PASSIVE,[40],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.repair
+salvage.scrap_collector,Coletor de Sucata,Scrap Collector,PASSIVE,[1|10|15|20|25|30|35|40],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.salvage
+salvage.arcane_salvage,Salvamento Arcano,Arcane Salvage,PASSIVE,[10|25|35|50|65|75|85|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.salvage
+smelting.fuel_efficiency,Eficiência de Combustível,Fuel Efficiency,PASSIVE,[10|50|75],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.smelting
+smelting.second_smelt,Segunda Fundição,Second Smelt,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.smelting
+smelting.understanding_the_art,Compreensão da Arte,Understanding the Art,PASSIVE,[10|25|35|50|65|75|85|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.smelting
+spears.spears_limit_break,Limite dos Arpões,Spears Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.spears
+spears.momentum,Ímpeto,Momentum,PASSIVE,[1|10|15|20|25|40|50|60|80|95],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.spears
+spears.spear_mastery,Maestria do Arpão,Spear Mastery,PASSIVE,[5|15|30|45|60|75|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.spears
+swords.counter_attack,Contra-Ataque,Counter Attack,PASSIVE,[20],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.swords
+swords.rupture,Ruptura,Rupture,PASSIVE,[1|15|75|90],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.swords
+swords.serrated_strikes,Golpes Serrilhados,Serrated Strikes,ACTIVE,[5],240,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.swords
+swords.stab,Estocada,Stab,PASSIVE,[75|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.swords
+swords.swords_limit_break,Limite das Espadas,Swords Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.swords
+taming.beast_lore,Conhecimento das Feras,Beast Lore,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.call_of_the_wild,Chamado da Natureza,Call of the Wild,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.environmentally_aware,Consciência Ambiental,Environmentally Aware,PASSIVE,[10],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.fast_food_service,Alimentação Rápida,Fast Food Service,PASSIVE,[20],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.gore,Chifrada,Gore,PASSIVE,[15],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.holy_hound,Cão Sagrado,Holy Hound,PASSIVE,[35],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.pummel,Atordoar,Pummel,PASSIVE,[20],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.sharpened_claws,Garras Afiadas,Sharpened Claws,PASSIVE,[75],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.shock_proof,Resistência a Choque,Shock Proof,PASSIVE,[50],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+taming.thick_fur,Pelagem Espessa,Thick Fur,PASSIVE,[25],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.taming
+tridents.impale,Empalar,Impale,PASSIVE,[5|15|25|35|45|55|65|75|85|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.tridents
+tridents.tridents_limit_break,Limite dos Tridentes,Tridents Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.tridents
+unarmed.arrow_deflect,Desviar Flechas,Arrow Deflect,PASSIVE,[20],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.unarmed
+unarmed.berserk,Frenesi,Berserk,ACTIVE,[5],240,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.unarmed
+unarmed.block_cracker,Quebra-Blocos,Block Cracker,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.unarmed
+unarmed.disarm,Desarmar,Disarm,PASSIVE,[25],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.unarmed
+unarmed.steel_arm_style,Braço de Aço,Steel Arm Style,PASSIVE,[1|10|15|20|25|30|35|40|45|50|55|60|65|70|75|80|85|90|95|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.unarmed
+unarmed.iron_grip,Pegada de Ferro,Iron Grip,PASSIVE,[60],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.unarmed
+unarmed.unarmed_limit_break,Limite do Desarmado,Unarmed Limit Break,PASSIVE,[10|20|30|40|50|60|70|80|90|100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.unarmed
+woodcutting.knock_on_wood,Bater na Madeira,Knock on Wood,PASSIVE,[30|60],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.woodcutting
+woodcutting.harvest_lumber,Colheita de Madeira,Harvest Lumber,PASSIVE,[1],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.woodcutting
+woodcutting.leaf_blower,Soprador de Folhas,Leaf Blower,PASSIVE,[15],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.woodcutting
+woodcutting.tree_feller,Lenhador,Tree Feller,ACTIVE,[5],240,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.woodcutting
+woodcutting.clean_cuts,Cortes Limpos,Clean Cuts,PASSIVE,[100],0,0,true,true,true,true,0,1,jogador / admin nivel 2,skill.woodcutting
