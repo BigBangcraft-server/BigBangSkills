@@ -32,7 +32,7 @@ class PhysicalKeyPilotTest {
     private DriverManagerDataSource db;
 
     private PhysicalKeyPilot pilot() {
-        return new PhysicalKeyPilot(db, fixed, id -> Optional.ofNullable(journal.get(id)), () -> fail("fixed never rolls"));
+        return new PhysicalKeyPilot(db, fixed, id -> Optional.ofNullable(journal.get(id)), () -> fail("fixed never rolls"), scope, "lab");
     }
 
     private Action ore(int minute, GameplayService.Outcome result) {
@@ -52,6 +52,27 @@ class PhysicalKeyPilotTest {
     private void commit(JdbcProgressRepository repo, GameplayService.Outcome result, XpSource source) {
         assertTrue(repo.applyDelta(result.requestId(),owner,result.skillId(),scope,result.amount(),source,
                 "minecraft:iron_ore").toCompletableFuture().join());
+    }
+
+    @Test void rejectOtherScopeOrServer(@TempDir Path dir) throws Exception {
+        db = new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("bound.db"));
+        try (var local = new JdbcProgressRepository(db, "lab"); var remote = new JdbcProgressRepository(db, "other")) {
+            local.initialize();
+            pilot().initialize();
+            var a = mine(false);
+            var b = mine(false);
+            var wrongScope = ProgressionScope.server("other");
+            assertTrue(local.applyDelta(a.requestId(), owner, a.skillId(), wrongScope, a.amount(),
+                    XpSource.BLOCK_BREAK, "minecraft:iron_ore").toCompletableFuture().join());
+            commit(remote, b, XpSource.BLOCK_BREAK);
+            var valid = mine(false);
+            commit(local, valid, XpSource.BLOCK_BREAK);
+            var unbound = new PhysicalKeyPilot(db, fixed, id -> Optional.ofNullable(journal.get(id)), () -> fail());
+            assertEquals(Result.DENIED, unbound.accept(ore(3, valid).root()));
+            assertAll(
+                    () -> assertEquals(Result.DENIED, pilot().accept(ore(1, a).root())),
+                    () -> assertEquals(Result.DENIED, pilot().accept(ore(2, b).root())));
+        }
     }
 
     @Test void sqlite(@TempDir Path dir) throws Exception {
@@ -174,7 +195,7 @@ class PhysicalKeyPilotTest {
     @Test void manualFishHasDistinctEvidenceAndSharesMinute(@TempDir Path dir) throws Exception {
         db = new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("fishing.db"));
         var policy = KeyPolicy.parse(DEFAULTS.replace("mode=OFF","mode=FIXED").replace("fishing.enabled=0","fishing.enabled=1"));
-        var p = new PhysicalKeyPilot(db, policy, id -> Optional.ofNullable(journal.get(id)), () -> fail());
+        var p = new PhysicalKeyPilot(db, policy, id -> Optional.ofNullable(journal.get(id)), () -> fail(), scope, "lab");
         try (var repo = new JdbcProgressRepository(db,"lab")) {
             repo.initialize();
             p.initialize();

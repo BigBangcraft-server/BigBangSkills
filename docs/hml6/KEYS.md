@@ -11,6 +11,10 @@ A leitura do BigBangEssentials em [0e9a8023](https://github.com/BigBangcraft-ser
 - `CrateOpeningService` linhas 117–125 registra a chave esperada como VIRTUAL/PHYSICAL. Linhas 195–198 compensam o primeiro ID aceito por `giveVirtualKey`. A rotina de repetição também usa crédito virtual. Se A e B são aceitas e B saiu da mão, trocar B por saldo A perde a identidade original. O contrato testado requer o recibo efetivo de consumo. Essa correção ainda precisa existir no provedor oficial antes da ativação.
 - Os pares propostos no plano V3 são `crate_cobre` / `crate_cobre_key` e `crate_ferro` / `crate_ferro_key`. A presença dessas definições em produção não foi comprovada. Falta de registro, tipo virtual, chave de outra caixa, modelo ausente ou origem desconhecida devem interromper a emissão. Nenhuma intervenção em Sellall, gemas, VIP ou economia.
 
+## Isolamento do diário de laboratório
+
+Para conferir um delta, o coordenador fornece ao construtor de PhysicalKeyPilot o ProgressionScope e o serverId exatos do repositório autorizado. O construtor sem partição recusa ações dependentes de XP. A vitória de Dungeon continua dependendo do diário externo e de configuração explícita. A conferência de partição não substitui a prova de origem, nem conecta o piloto aos loaders. Mantenha OFF.
+
 ## Quem pode originar uma chave
 
 O servidor deve manter um diário imutável por ação, com a raiz estável do fato, horário da ação, UUID do titular, acesso, equipamento e materiais rastreados, instância e ID do lançamento confirmado. O diário é a fronteira de confiança. Toda a cadeia precisa ser gratuita. Entrada de cliente, comando, log, nome do jogador, valor de XP e mensagens não constituem prova. Não excluir alguém por ser VIP. Recusar somente a origem paga, mista ou duvidosa, inclusive bônus de terceiro, reentrada e ticket de prêmio.

@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.persistence;
 
+import com.bigbangcraft.bigbangskills.api.ProgressionScope;
 import javax.sql.DataSource;
 import java.sql.*;
 import java.time.*;
@@ -22,10 +23,24 @@ public final class PhysicalKeyPilot {
     private final DataSource db;
     private final KeyPolicy policy;
     private final Journal journal;
+    private final ProgressionScope expectedScope;
+    private final String expectedServer;
     private final IntSupplier roll;
     private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
 
     public PhysicalKeyPilot(DataSource db, KeyPolicy policy, Journal journal, IntSupplier roll) {
+        this(db, policy, journal, roll, null, null);
+    }
+
+    /** The coordinator binds the immutable ledger partition, never the caller of accept(). */
+    public PhysicalKeyPilot(DataSource db, KeyPolicy policy, Journal journal, IntSupplier roll,
+                            ProgressionScope expectedScope, String expectedServer) {
+        if ((expectedScope == null) != (expectedServer == null)
+                || expectedServer != null && (expectedServer.isBlank() || expectedServer.equals("unknown"))) {
+            throw new IllegalArgumentException("A complete ledger partition is required");
+        }
+        this.expectedScope = expectedScope;
+        this.expectedServer = expectedServer;
         this.db = Objects.requireNonNull(db);
         this.policy = Objects.requireNonNull(policy);
         this.journal = Objects.requireNonNull(journal);
@@ -64,10 +79,13 @@ public final class PhysicalKeyPilot {
 
     private Result ledgerCheck(Connection c, Action a) throws SQLException {
         if (a.source == Source.DUNGEON_WIN) return null;
-        try (var q = c.prepareStatement("SELECT player_uuid,skill_id,source,reason,delta_xp FROM xp_ledger WHERE event_id=?")) {
+        if (expectedScope == null) return Result.DENIED;
+        try (var q = c.prepareStatement("SELECT player_uuid,skill_id,source,reason,delta_xp,scope_type,scope_id,server_id FROM xp_ledger WHERE event_id=?")) {
             q.setString(1, a.delta.toString());
             try (var r = q.executeQuery()) {
                 if (!r.next()) return Result.WAIT_FOR_COMMIT;
+                if (!expectedScope.type().name().equals(r.getString(6)) || !expectedScope.id().equals(r.getString(7))
+                        || !expectedServer.equals(r.getString(8))) return Result.DENIED;
                 if (!r.getString(1).equals(a.owner.toString()) || r.getBigDecimal(5).signum() <= 0) return Result.DENIED;
                 boolean ore = a.source == Source.ORE;
                 if (!r.getString(2).equals(ore ? "bigbangskills:mining" : "bigbangskills:fishing")
