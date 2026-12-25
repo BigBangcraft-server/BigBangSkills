@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
+import com.bigbangcraft.bigbangskills.platform.ClassicGate;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -52,11 +53,14 @@ public final class PokemonExtension {
     private void start(MinecraftServer server) {
         try {
             boolean minimal = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::minimalMod);
-            var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal);
+            var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal, ClassicGate.access().restricted());
             if (loaded.mode() == PokemonConfig.Mode.OFF) return;
             if (loaded.hunter()) LOG.warn("Experimental capture XP enabled for testing. Player storage and XP can diverge after a crash.");
             var type = Class.forName(ADAPTER);
-            ledger = new PokemonLedger(server.getWorldPath(LevelResource.ROOT).resolve("bigbangskills-pokemon.sqlite"));
+            var owners = loaded.testKeys()
+                    ? ClassicGate.access().players() : java.util.Set.<UUID>of();
+            ledger = new PokemonLedger(server.getWorldPath(LevelResource.ROOT).resolve("bigbangskills-pokemon.sqlite"),
+                    owners, loaded.activeContext() && loaded.mode() == PokemonConfig.Mode.ACTIVE);
             adapter = (PokemonUi) type.getConstructor(MinecraftServer.class, PokemonConfig.class, PokemonLedger.class)
                     .newInstance(server, loaded, ledger);
             config = loaded;
@@ -113,6 +117,7 @@ public final class PokemonExtension {
             }
             pokemon.then(command);
         }
+        pokemon.then(Commands.literal("chaves").executes(c -> show(c.getSource(), null, true)));
         root.then(pokemon);
     }
 
@@ -144,7 +149,7 @@ public final class PokemonExtension {
     }
 
     public void appendLink(ServerPlayer player) {
-        if (config != null) {
+        if (config != null && ClassicGate.access().admits(player.getUUID())) {
             player.sendSystemMessage(Component.literal("[Pokémon] /skills pokemon")
                     .withStyle(style -> style.withClickEvent(new net.minecraft.network.chat.ClickEvent(
                             net.minecraft.network.chat.ClickEvent.Action.RUN_COMMAND, "/skills pokemon"))));
@@ -152,10 +157,16 @@ public final class PokemonExtension {
     }
 
     private int show(CommandSourceStack source, PokemonSkill selected) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return show(source, selected, false);
+    }
+
+    private int show(CommandSourceStack source, PokemonSkill selected, boolean keysOnly)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         var player = source.getPlayerOrException();
+        if (!ClassicGate.access().admits(player.getUUID())) return unavailable(source);
         var current = config;
         var storage = ledger;
-        if (current == null || storage == null) {
+        if (current == null || storage == null || (keysOnly && !current.testKeys())) {
             source.sendSystemMessage(Component.literal("Skills Pokémon indisponíveis."));
             return 0;
         }
@@ -167,14 +178,24 @@ public final class PokemonExtension {
                 player.sendSystemMessage(Component.literal("Progresso Pokémon temporariamente indisponível."));
                 return;
             }
-            player.sendSystemMessage(Component.literal("Pokémon · " + current.mode().label));
+            if (current.testKeys() && selected == null) {
+                String state = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
+                        && ClassicGate.allows(player) ? "sem resgate" : "somente consulta";
+                player.sendSystemMessage(Component.literal("Chaves de teste · " + state
+                        + " · teste1 " + rows.teste1() + " · teste2 " + rows.teste2()
+                        + " · marcas " + rows.marks() + "/7"));
+                if (keysOnly) return;
+            }
+            boolean field = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
+                    && ClassicGate.allows(player);
+            player.sendSystemMessage(Component.literal("Pokémon · " + (field ? current.mode().label : "somente observação")));
             for (PokemonSkill skill : PokemonSkill.values()) {
                 if (selected != null && skill != selected) continue;
                 int xp = rows.xp().getOrDefault(skill, 0);
                 int level = PokemonSkill.level(xp);
                 int next = level == 50 ? 0 : PokemonSkill.threshold(level + 1) - xp;
                 String state = !current.skillEnabled(skill) ? " · desativada"
-                        : !current.activeContext() || current.mode() != PokemonConfig.Mode.ACTIVE
+                        : !field
                             || skill == PokemonSkill.BREEDER || skill == PokemonSkill.TRAINER && !current.trainerCredit() ? " · somente observação" : "";
                 player.sendSystemMessage(Component.literal(skill.label + " · nível " + level
                         + " · " + xp + " XP · faltam " + next + state));

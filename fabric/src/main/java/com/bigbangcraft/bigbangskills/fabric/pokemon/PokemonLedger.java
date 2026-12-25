@@ -14,6 +14,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -22,7 +23,7 @@ import java.util.concurrent.TimeUnit;
 public final class PokemonLedger implements AutoCloseable {
     record Action(String root, PokemonSkill skill, UUID player, UUID subject, String species, String biome, Instant time) {}
     enum Result { APPLIED, REPLAY, CONFLICT, CAPPED }
-    record View(Map<PokemonSkill, Integer> xp, List<String> habitats) {}
+    record View(Map<PokemonSkill, Integer> xp, List<String> habitats, int teste1, int teste2, int marks) {}
     private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
     private final String url;
     private final ThreadPoolExecutor writer = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
@@ -32,9 +33,22 @@ public final class PokemonLedger implements AutoCloseable {
                 return thread;
             });
 
+    private final Set<UUID> testPlayers;
+    private final boolean issue;
     private boolean schemaReady;
 
     PokemonLedger(Path path) {
+        this(path, Set.of());
+    }
+
+    PokemonLedger(Path path, Set<UUID> testPlayers) {
+        this(path, testPlayers, true);
+    }
+
+    PokemonLedger(Path path, Set<UUID> testPlayers, boolean issue) {
+        this.issue = issue;
+        if (testPlayers.size() > 4) throw new IllegalArgumentException("Invalid pilot roster");
+        this.testPlayers = Set.copyOf(testPlayers);
         var file = path.toAbsolutePath();
         try {
             java.nio.file.Files.createFile(file);
@@ -69,7 +83,8 @@ public final class PokemonLedger implements AutoCloseable {
                     while (results.next()) habitats.add(results.getString(1));
                 }
             }
-            return new View(Map.copyOf(xp), List.copyOf(habitats));
+            var keys = testPlayers.contains(player) ? TestKeyLedger.balance(c, player) : TestKeyLedger.EMPTY;
+            return new View(Map.copyOf(xp), List.copyOf(habitats), keys.teste1(), keys.teste2(), keys.marks());
         });
     }
 
@@ -179,6 +194,7 @@ public final class PokemonLedger implements AutoCloseable {
                     insert.setInt(10, xp);
                     if (insert.executeUpdate() != 1) throw new SQLException("Expected one Pokémon receipt");
                 }
+                if (issue && testPlayers.contains(a.player())) TestKeyLedger.record(c, a, xp, day.toString(), week);
                 tx.execute("COMMIT");
                 return xp > 0 ? Result.APPLIED : Result.CAPPED;
             } catch (SQLException | RuntimeException failure) {
@@ -261,6 +277,7 @@ public final class PokemonLedger implements AutoCloseable {
                 try (var c = DriverManager.getConnection(url); var statement = c.createStatement()) {
                     statement.execute("PRAGMA busy_timeout=3000");
                     statement.execute("PRAGMA synchronous=FULL");
+                    statement.execute("PRAGMA foreign_keys=ON");
                     if (!schemaReady) {
                         initialize(statement);
                         schemaReady = true;
@@ -276,7 +293,7 @@ public final class PokemonLedger implements AutoCloseable {
         return future;
     }
 
-    private static void initialize(java.sql.Statement statement) throws SQLException {
+    private void initialize(java.sql.Statement statement) throws SQLException {
         statement.execute("BEGIN IMMEDIATE");
         try {
             statement.execute("""
@@ -298,6 +315,7 @@ public final class PokemonLedger implements AutoCloseable {
                             )
                             """);
                     statement.execute("CREATE INDEX IF NOT EXISTS pokemon_effect_quota ON pokemon_effect(player,effect,stamp)");
+            if (!testPlayers.isEmpty()) TestKeyLedger.initialize(statement);
             statement.execute("COMMIT");
         } catch (SQLException failure) {
             try { statement.execute("ROLLBACK"); }

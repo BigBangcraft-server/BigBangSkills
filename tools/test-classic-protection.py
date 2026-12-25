@@ -119,6 +119,28 @@ sources = {
             versions.put("ftbchunks","test");
             ClassicGate.start(server, cfg, versions::get);
             check(ClassicGate.damage(cow,hit),"ordinary world with FTB");
+            versions.put("bigbangskills","0.1.0-hml.12-pilot");
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.damage(cow,hit) && !ClassicGate.access().admits(p.getUUID()), "pilot missing roster");
+            var roster = cfg.resolveSibling("pilot-players.txt");
+            Files.writeString(roster,UUID.randomUUID().toString());
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.damage(cow,hit), "outside pilot roster");
+            Files.writeString(roster,p.getUUID().toString());
+            ClassicGate.start(server, cfg, versions::get);
+            check(ClassicGate.damage(cow,hit), "pilot member");
+            Files.writeString(roster,"broken");
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.damage(cow,hit) && !ClassicGate.access().admits(p.getUUID()), "invalid roster");
+            Files.delete(roster);
+            versions.remove("bigbangskills");
+            for (var v : Map.of("bigbangsafari","0.1.2", "bigbanggyms","0.5.4",
+                    "bigbangdungeon","1.7.4+pesca.1","bigminecraftaddons","0.8.17+porto.3").entrySet()) {
+                versions.put(v.getKey(),v.getValue());
+                ClassicGate.start(server, cfg, versions::get);
+                check(!ClassicGate.damage(cow,hit), "unverified classic coverage " + v.getKey());
+                versions.remove(v.getKey());
+            }
             versions.put("bigbang_tournaments","1.1.0");
             versions.put("cobblemonraiddens","0.14.7+1.21.1");
             versions.put("rctapi","0.16.2-beta");
@@ -220,7 +242,7 @@ sources = {
     }"""
 }
 with TemporaryDirectory(prefix="bbs-gate-") as tmp:
-    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate")]
+    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate", "PilotAccess")]
     files.append(bounds)
     for key, source in sources.items():
         package, _, name = key.rpartition(".")

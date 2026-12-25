@@ -113,7 +113,18 @@ final class ActivityContexts {
     }
 
     private void add(String id, String version, String coverage, Probe probe) {
-        if (version.equals(installed.get(id))) probes.put(id, probe);
+        // Additional exact builds expose the same negative signals. No proof of readiness or exit:
+        // their probes return PROTECTED or UNKNOWN, never CLEAR.
+        String compatibleVeto = switch (id) {
+            case "bigbangsafari" -> "0.1.2";
+            case "bigbanggyms" -> "0.5.4";
+            case "bigbangdungeon" -> "1.7.4+pesca.1";
+            case "bigminecraftaddons" -> "0.8.17+porto.3";
+            case "cobblemonraiddens" -> "0.14.6+1.21.1";
+            default -> "";
+        };
+        if (version.equals(installed.get(id)) || (!compatibleVeto.isEmpty() && compatibleVeto.equals(installed.get(id))))
+            probes.put(id, probe);
         else if (installed.containsKey(id)) probes.put(id, (p, b) ->
                 new ActivityProbe.Result(id, UNKNOWN, "versão fora da matriz; " + coverage));
     }

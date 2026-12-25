@@ -1,5 +1,7 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
+import com.bigbangcraft.bigbangskills.platform.ClassicGate;
+
 import com.cobblemon.mod.common.Cobblemon;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
 import com.cobblemon.mod.common.api.events.battles.BattleEndedEvent;
@@ -108,7 +110,7 @@ public final class Cobblemon184 implements PokemonUi {
 
     private void spawn(SpawnEvent<PokemonEntity> event) {
         var entity = event.getEntity();
-        if (event.isCanceled() || !config.activeContext() || !(event.getSpawner() instanceof PlayerSpawner)
+        if (event.isCanceled() || !config.activeContext() || !ClassicGate.allows(entity) || !(event.getSpawner() instanceof PlayerSpawner)
                 || entity.level().dimension() != Level.OVERWORLD || !ordinary(entity.getPokemon())) return;
         var biome = entity.level().getBiome(entity.blockPosition()).unwrapKey();
         biome.ifPresent(key -> natural.put(entity,
@@ -120,7 +122,7 @@ public final class Cobblemon184 implements PokemonUi {
         if (!online(player) || !observed(PokemonSkill.RESEARCHER)) return;
         if (!eligible(player, PokemonSkill.RESEARCHER)
                 || !(event.getScannedEntity() instanceof PokemonEntity entity)
-                || player.level().dimension() != Level.OVERWORLD || entity.level() != player.level() || !entity.isAlive() || !ordinary(entity.getPokemon())
+                || !ClassicGate.allows(player, entity) || player.level().dimension() != Level.OVERWORLD || entity.level() != player.level() || !entity.isAlive() || !ordinary(entity.getPokemon())
                 || !player.hasLineOfSight(entity) || player.distanceToSqr(entity) > 32 * 32
                 || event.getScannedPokemonEntityData().getDisguise() != null
                 || event.getScannedPokemonEntityData().getPokemon() != entity.getPokemon()
@@ -250,7 +252,7 @@ public final class Cobblemon184 implements PokemonUi {
             if (member instanceof PokemonBattleActor wild) opponent = wild;
         }
         if (actors != 2 || opponent == null || opponent.getEntity() == null
-                || opponent.getEntity().level() != player.level()) return;
+                || !ClassicGate.allows(player, opponent.getEntity()) || opponent.getEntity().level() != player.level()) return;
         var encounter = currentEncounter(opponent.getEntity());
         if (encounter == null) return;
         var party = Cobblemon.INSTANCE.getStorage().getParty(player);
@@ -284,6 +286,7 @@ public final class Cobblemon184 implements PokemonUi {
         }
         var player = proof.player().getEntity();
         if (player == null || player != proof.session() || !eligible(player, PokemonSkill.TRAINER)) return;
+        if (!ClassicGate.allows(player, proof.opponent().getEntity())) return;
         var opponent = proof.opponent().getPokemon();
         if (opponent.getHealth() > 0 || !proof.encounter().pokemon().equals(opponent.getUuid())) {
             LOG.info("Pokémon trainer pilot rejected victory: opponent identity or faint");
@@ -344,7 +347,7 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     private boolean activityAllows(ServerPlayer player) {
-        return config.activeContext() && !watching(player)
+        return config.activeContext() && ClassicGate.allows(player) && !watching(player)
                 && ActivityProbe.allows(activities.inspect(player, currentBattle(player)));
     }
 
@@ -356,7 +359,7 @@ public final class Cobblemon184 implements PokemonUi {
         var battle = currentBattle(player);
         var results = activities.inspect(player, battle);
         boolean observing = watching(player);
-        boolean field = !disabled && !observing && config.activeContext() && online(player) && player.isAlive()
+        boolean field = !disabled && ClassicGate.allows(player) && !observing && config.activeContext() && online(player) && player.isAlive()
                 && player.level().dimension() == Level.OVERWORLD && battle == null && ActivityProbe.allows(results);
         List<String> lines = new ArrayList<>();
         lines.add(field ? "Contexto Pokemon: CAMPO" : "Contexto Pokemon: BLOQUEADO");
@@ -376,6 +379,7 @@ public final class Cobblemon184 implements PokemonUi {
 
     private void submit(PokemonSkill skill, String root, ServerPlayer player, Encounter encounter, String feedback,
                         Runnable committed) {
+        if (!eligible(player, skill)) return;
         var action = new PokemonLedger.Action(root, skill, player.getUUID(), encounter.pokemon(),
                 encounter.species(), encounter.biome(), Instant.now());
         ledger.submit(action).whenComplete((result, failure) -> {
@@ -609,7 +613,7 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     private boolean online(ServerPlayer player) {
-        return player.getServer() == server && server.getPlayerList().getPlayer(player.getUUID()) == player
+        return ClassicGate.access().admits(player.getUUID()) && player.getServer() == server && server.getPlayerList().getPlayer(player.getUUID()) == player
                 && player.getClass() == ServerPlayer.class && player.gameMode.getGameModeForPlayer() == GameType.SURVIVAL;
     }
 

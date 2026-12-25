@@ -1171,7 +1171,7 @@ public final class FabricBootstrap implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(this::serverStopping);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> progress = null);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            if (progress != null) progress.load(handler.getPlayer().getUUID(), com.bigbangcraft.bigbangskills.api.ProgressionScope.server("default"));
+            if (progress != null && ClassicGate.access().admits(handler.getPlayer().getUUID())) progress.load(handler.getPlayer().getUUID(), com.bigbangcraft.bigbangskills.api.ProgressionScope.server("default"));
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             // Fabric can invoke this callback on separate Netty threads during a group disconnect.
@@ -1228,7 +1228,9 @@ public final class FabricBootstrap implements ModInitializer {
     private com.bigbangcraft.bigbangskills.fabric.pokemon.PokemonExtension pokemonExtension;
 
     private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-        var skillsCommand = Commands.literal("skills").executes(context -> sendOverview(context.getSource().getPlayerOrException()));
+        var skillsCommand = Commands.literal("skills")
+                .requires(source -> !(source.getEntity() instanceof ServerPlayer p) || ClassicGate.access().admits(p.getUUID()))
+                .executes(context -> sendOverview(context.getSource().getPlayerOrException()));
         skillsCommand.then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendSkill(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"))));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"))))));
         skillsCommand.then(Commands.literal("top").executes(context -> sendTop(context.getSource(), "mining")).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendTop(context.getSource(), StringArgumentType.getString(context, "skill")))));
@@ -1238,12 +1240,13 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> adminCommands() {
-        var root = Commands.literal("skillsadmin").requires(source -> source.hasPermission(2));
+        var root = Commands.literal("skillsadmin").requires(source -> source.hasPermission(2)
+                && (!(source.getEntity() instanceof ServerPlayer p) || ClassicGate.access().admits(p.getUUID())));
         root.then(Commands.literal("status").executes(context -> sendStatus(context.getSource())));
         root.then(Commands.literal("reload").executes(context -> reload(context.getSource())));
-        root.then(Commands.literal("xp").then(Commands.literal("add").then(adminXp("add"))).then(Commands.literal("remove").then(adminXp("remove"))).then(Commands.literal("set").then(adminXp("set"))));
-        root.then(Commands.literal("level").then(Commands.literal("set").then(Commands.argument("player", StringArgumentType.word()).then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("level", IntegerArgumentType.integer(1)).executes(context -> adminLevel(context)))))));
-        root.then(Commands.literal("reset").then(Commands.argument("player", StringArgumentType.word()).executes(context -> adminReset(context, null)).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> adminReset(context, StringArgumentType.getString(context, "skill"))))));
+        root.then(Commands.literal("xp").requires(source -> !ClassicGate.access().restricted()).then(Commands.literal("add").then(adminXp("add"))).then(Commands.literal("remove").then(adminXp("remove"))).then(Commands.literal("set").then(adminXp("set"))));
+        root.then(Commands.literal("level").requires(source -> !ClassicGate.access().restricted()).then(Commands.literal("set").then(Commands.argument("player", StringArgumentType.word()).then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("level", IntegerArgumentType.integer(1)).executes(context -> adminLevel(context)))))));
+        root.then(Commands.literal("reset").requires(source -> !ClassicGate.access().restricted()).then(Commands.argument("player", StringArgumentType.word()).executes(context -> adminReset(context, null)).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> adminReset(context, StringArgumentType.getString(context, "skill"))))));
         pokemonExtension.addAdminCommands(root);
         return root;
     }

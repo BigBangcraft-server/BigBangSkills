@@ -1,6 +1,7 @@
 package com.bigbangcraft.bigbangskills.platform;
 
 import com.bigbangcraft.bigbangskills.common.config.ClassicScope;
+import com.bigbangcraft.bigbangskills.common.config.PilotAccess;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.*;
@@ -21,6 +22,9 @@ public final class ClassicGate {
     private static final String REGIONS = "com.bigbangcraft.regions.BigBangRegions";
     private static final System.Logger LOG = System.getLogger("BigBangSkills");
     private static volatile ClassicGate active;
+    private static volatile PilotAccess access = PilotAccess.CLOSED;
+
+    public static PilotAccess access() { return access; }
     private final MinecraftServer server;
     private final ClassicScope scope;
     private final Map<String, Method> methods = new HashMap<>();
@@ -30,7 +34,13 @@ public final class ClassicGate {
 
     public static void start(MinecraftServer server, Path file, Function<String, String> version) {
         active = null;
+        access = PilotAccess.CLOSED;
         try {
+            boolean mandatory = ClassicGate.class.getResource("/bigbangskills-pilot.marker") != null
+                    || String.valueOf(version.apply("bigbangskills")).endsWith("-pilot");
+            access = PilotAccess.load(file.resolveSibling("pilot-players.txt"), mandatory);
+            if (access.restricted()) LOG.log(System.Logger.Level.INFO, "Pilot roster size: " + access.players().size());
+
             active = new ClassicGate(server, ClassicScope.load(file), version);
         } catch (Exception | LinkageError e) {
             LOG.log(System.Logger.Level.ERROR, "Classic gameplay suspended. Check classic-protection.properties and providers.", e);
@@ -38,7 +48,10 @@ public final class ClassicGate {
     }
 
     public static void stop(MinecraftServer server) {
-        if (active != null && active.server == server) active = null;
+        if (active == null || active.server == server) {
+            active = null;
+            access = PilotAccess.CLOSED;
+        }
     }
 
     private ClassicGate(MinecraftServer server, ClassicScope scope, Function<String, String> version)
@@ -112,7 +125,7 @@ public final class ClassicGate {
         if (scope.dimensions().contains(dimension)) return false;
         try {
             if (entity instanceof ServerPlayer player) {
-                if (server.getPlayerList().getPlayer(player.getUUID()) != player || player.isSpectator()
+                if (!access.admits(player.getUUID()) || server.getPlayerList().getPlayer(player.getUUID()) != player || player.isSpectator()
                         || player.isCreative() || player.getClass() != ServerPlayer.class || inActivity(player)) return false;
             }
             if (instances != null && instances.protects(level, pos, entity)) return false;

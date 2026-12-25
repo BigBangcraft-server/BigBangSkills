@@ -1,0 +1,1 @@
+# Piloto sem jogadores. Adicione somente UUIDs autorizados, um por linha.
