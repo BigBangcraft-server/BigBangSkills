@@ -24,7 +24,7 @@ public abstract class AbstractFurnaceBlockEntityMixin {
 
     @Inject(method = "awardUsedRecipesAndPopExperience", at = @At("HEAD"))
     private void bigbangskills$recordSmelting(ServerPlayer player, CallbackInfo callback) {
-        FabricBootstrap.beginSmeltingXp((AbstractFurnaceBlockEntity) (Object) this);
+        FabricBootstrap.beginSmeltingXp((AbstractFurnaceBlockEntity) (Object) this, player);
     }
 
     @Inject(method = "awardUsedRecipesAndPopExperience", at = @At("RETURN"))

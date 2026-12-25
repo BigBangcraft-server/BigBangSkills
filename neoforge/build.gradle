@@ -1,5 +1,8 @@
 plugins { id 'net.neoforged.moddev' }
 
+// Identical server-side activity checks compiled against each loader's Minecraft mappings.
+sourceSets.main.java.srcDir(rootProject.file('platform/src/main/java'))
+
 base { archivesName = 'bigbangskills-neoforge' }
 
 neoForge {

@@ -26,6 +26,75 @@ class PlayerProgressServiceTest {
     private static final SkillId MINING = SkillId.parse("bigbangskills:mining");
     private static final ProgressionScope SCOPE = ProgressionScope.server("test");
 
+    @Test void protectedActivityRejectsEverySkillBeforeQueueAndEffects() {
+        var repo = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var service = new PlayerProgressService(repo, registry, new GameplayService(registry), config(),
+                Runnable::run, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        var id = UUID.randomUUID();
+        var allowed = new java.util.concurrent.atomic.AtomicBoolean();
+        service.setGameplayGate(player -> player.equals(id) && allowed.get());
+        service.start(() -> CompletableFuture.completedFuture(null));
+        service.load(id, SCOPE);
+        try {
+            assertEquals("protected_activity", service.blockBreak(action(id)).reason());
+            assertEquals("protected_activity", service.blockBreak(action(id), BigDecimal.ONE, BigDecimal.ONE).reason());
+            repo.load.complete(Optional.empty());
+            assertEquals(19, registry.snapshot().size());
+            for (var skill : registry.snapshot().keySet()) {
+                var result = service.award(new com.bigbangcraft.bigbangskills.common.skill.SkillAwardAction(
+                        id, skill, BigDecimal.TEN, XpSource.INTEGRATION, "test", SCOPE, true, false, false, true));
+                assertEquals("protected_activity", result.reason(), skill.toString());
+                assertNull(result.requestId());
+                assertEquals(com.bigbangcraft.bigbangskills.common.skill.BlockBreakEffect.none(), result.blockEffect());
+            }
+            assertEquals(0, service.status().pendingOperations());
+            allowed.set(true);
+            assertTrue(service.blockBreak(action(id)).accepted());
+            allowed.set(false);
+            assertEquals("protected_activity", service.blockBreak(action(id)).reason());
+            assertEquals(1, service.status().pendingOperations());
+        } finally {
+            repo.save.complete(true);
+            service.shutdown().toCompletableFuture().join();
+        }
+        assertEquals(1, repo.saved.size());
+    }
+
+    @Test void combatReceiptsCannotBypassEntryOrExitLock() {
+        var repo = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var service = new PlayerProgressService(repo, registry, new GameplayService(registry), config(),
+                Runnable::run, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        var id = UUID.randomUUID();
+        var swords = SkillId.parse("bigbangskills:swords");
+        var engine = new com.bigbangcraft.bigbangskills.common.skill.CombatSkillEngine(() -> .999);
+        var allowed = new java.util.concurrent.atomic.AtomicBoolean(false);
+        service.setGameplayGate(actor -> allowed.get());
+        service.start(() -> CompletableFuture.completedFuture(null));
+        service.load(id, SCOPE);
+        repo.load.complete(Optional.empty());
+        try {
+            var player = service.progress(id).orElseThrow();
+            var action = new com.bigbangcraft.bigbangskills.common.skill.CombatAction(id, swords, "minecraft:diamond_sword",
+                    BigDecimal.ONE, 7, 1, false, false, false, SCOPE);
+            for (boolean clear : new boolean[]{false, true, false}) {
+                allowed.set(clear);
+                var first = new com.bigbangcraft.bigbangskills.common.skill.CombatReceipt(engine.resolve(player, action), BigDecimal.ONE, 10);
+                var last = new com.bigbangcraft.bigbangskills.common.skill.CombatReceipt(engine.resolve(player, action), BigDecimal.ONE, 3);
+                var before = player.get(swords).totalXp().intValueExact();
+                assertEquals(clear, service.award(first.settle(engine, false, 7, 3).award()).accepted());
+                assertEquals(clear, service.award(last.settle(engine, true, 0, 0).award()).accepted());
+                assertEquals(before + (clear ? 10 : 0), player.get(swords).totalXp().intValueExact());
+            }
+            assertEquals(2, service.status().pendingOperations());
+        } finally {
+            repo.save.complete(true);
+            service.shutdown().toCompletableFuture().join();
+        }
+        assertEquals(2, repo.saved.size());
+    }
+
     @Test void queuesXpBeforeLoadAndKeepsNewMutationDuringSave() {
         var repository = new ControlledRepository();
         var registry = DefaultSkills.registry();

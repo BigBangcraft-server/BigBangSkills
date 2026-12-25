@@ -24,7 +24,7 @@ public abstract class AbstractFurnaceBlockEntityMixin {
 
     @Inject(method = "awardUsedRecipesAndPopExperience", at = @At("HEAD"))
     private void bigbangskills$recordSmelting(ServerPlayer player, CallbackInfo callback) {
-        NeoForgeBootstrap.beginSmeltingXp((AbstractFurnaceBlockEntity) (Object) this);
+        NeoForgeBootstrap.beginSmeltingXp((AbstractFurnaceBlockEntity) (Object) this, player);
         var output = ((Container) (Object) this).getItem(2);
         if (!output.isEmpty()) NeoForgeBootstrap.recordSmelting(player, output);
     }

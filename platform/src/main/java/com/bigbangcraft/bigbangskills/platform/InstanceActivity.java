@@ -1,4 +1,4 @@
-package com.bigbangcraft.bigbangskills.fabric.pokemon;
+package com.bigbangcraft.bigbangskills.platform;
 
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /** Optional, read-only connection to Big Bang Instances API 1. */
-final class InstanceActivity {
+public final class InstanceActivity {
     private static final String API = "br.com.bigbangcraft.instances.api.";
     private final Method service;
     private final Method sessionOf;
@@ -22,7 +22,7 @@ final class InstanceActivity {
     private final Method dimension;
     private final Method bounds;
 
-    InstanceActivity(ClassLoader loader) throws ReflectiveOperationException {
+    public InstanceActivity(ClassLoader loader) throws ReflectiveOperationException {
         var entry = Class.forName(API + "BigBangInstances", false, loader);
         if (entry.getField("API_MAJOR").getInt(null) != 1) {
             throw new NoSuchMethodException("Unsupported Big Bang Instances API major");
@@ -31,7 +31,9 @@ final class InstanceActivity {
         var viewType = Class.forName(API + "SessionView", false, loader);
         var settingsType = Class.forName(API + "SessionSettings", false, loader);
 
-        service = ActivityProbe.publicStatic(loader, entry.getName(), "service", serviceType, MinecraftServer.class);
+        service = entry.getMethod("service", MinecraftServer.class);
+        if (service.getReturnType() != serviceType || !java.lang.reflect.Modifier.isStatic(service.getModifiers()))
+            throw new NoSuchMethodException("Invalid instance service");
         sessionOf = serviceType.getMethod("sessionOf", Entity.class);
         sessions = serviceType.getMethod("sessions");
         observers = viewType.getMethod("observers");
@@ -40,16 +42,20 @@ final class InstanceActivity {
         bounds = settingsType.getMethod("bounds");
     }
 
-    boolean protects(ServerPlayer player) throws ReflectiveOperationException {
-        Object current = service.invoke(null, player.getServer());
-        if (((Optional<?>) sessionOf.invoke(current, player)).isPresent()) return true;
+    public boolean protects(ServerPlayer player) throws ReflectiveOperationException {
+        return protects(player.serverLevel(), player.blockPosition(), player);
+    }
+
+    boolean protects(net.minecraft.server.level.ServerLevel world, net.minecraft.core.BlockPos pos, Entity actor)
+            throws ReflectiveOperationException {
+        Object current = service.invoke(null, world.getServer());
+        if (actor != null && ((Optional<?>) sessionOf.invoke(current, actor)).isPresent()) return true;
         for (var session : (List<?>) sessions.invoke(current)) {
-            if (((Set<?>) observers.invoke(session)).contains(player.getUUID())) return true;
+            if (actor != null && ((Set<?>) observers.invoke(session)).contains(actor.getUUID())) return true;
             Object area = settings.invoke(session);
             var level = (ResourceKey<?>) dimension.invoke(area);
-            if (player.level().dimension().equals(level) && ((AABB) bounds.invoke(area)).intersects(player.getBoundingBox())) {
-                return true;
-            }
+            if (world.dimension().equals(level) && ((AABB) bounds.invoke(area)).intersects(
+                    actor == null ? new AABB(pos) : actor.getBoundingBox())) return true;
         }
         return false;
     }

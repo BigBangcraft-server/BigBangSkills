@@ -23,7 +23,10 @@ public abstract class FurnaceResultSlotMixin {
         if (removeCount > 0 && !output.isEmpty() && player instanceof ServerPlayer server
                 && !server.isCreative() && !server.isSpectator()
                 && !(server instanceof net.fabricmc.fabric.api.entity.FakePlayer)) {
-            FabricBootstrap.recordSmelting(server, output);
+            var slot = (net.minecraft.world.inventory.Slot) (Object) this;
+            if (slot.container instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace
+                    && com.bigbangcraft.bigbangskills.platform.ClassicGate.allows(server, furnace.getLevel(), furnace.getBlockPos()))
+                FabricBootstrap.recordSmelting(server, output);
         }
     }
 }

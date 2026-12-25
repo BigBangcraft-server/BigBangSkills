@@ -1,5 +1,8 @@
 plugins { id 'fabric-loom' }
 
+// Identical server-side activity checks compiled against each loader's Minecraft mappings.
+sourceSets.main.java.srcDir(rootProject.file('platform/src/main/java'))
+
 base { archivesName = 'bigbangskills-fabric' }
 
 def cobblemonJar = providers.gradleProperty("cobblemonJar")

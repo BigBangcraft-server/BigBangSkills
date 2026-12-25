@@ -37,5 +37,8 @@ public final class AbilityService {
                 || states.getOrDefault(local, Instant.MIN).isAfter(now);
     }
     public void expire(Instant now) { cooldowns.expire(now); active.values().forEach(states -> states.entrySet().removeIf(entry -> !entry.getValue().isAfter(now))); }
+    public void clearWhere(java.util.function.Predicate<UUID> blocked) {
+        active.entrySet().removeIf(entry -> entry.getValue().isEmpty() || blocked.test(entry.getKey()));
+    }
     public void clear(UUID playerId) { active.remove(playerId); /* Logout ends effects but must preserve cooldowns. */ }
 }

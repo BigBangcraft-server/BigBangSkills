@@ -1,5 +1,8 @@
 package com.bigbangcraft.bigbangskills.fabric;
 
+import com.bigbangcraft.bigbangskills.platform.ClassicGate;
+import com.bigbangcraft.bigbangskills.fabric.mixin.AnvilAccess;
+
 import com.bigbangcraft.bigbangskills.common.antiexploit.BlockKey;
 import com.bigbangcraft.bigbangskills.common.antiexploit.BlockProvenanceService;
 import com.bigbangcraft.bigbangskills.common.antiexploit.StationOwnerPersistence;
@@ -151,7 +154,8 @@ public final class FabricBootstrap implements ModInitializer {
     private BlockProvenanceService provenance;
     private PlayerProgressService progress;
     private record BreakAttempt(UUID owner, BlockKey position) {}
-    private final Map<BreakAttempt, BlockBreakAction> breakAttempts = new ConcurrentHashMap<>();
+    private record PendingBreak(BlockBreakAction action, boolean authorized) {}
+    private final Map<BreakAttempt, PendingBreak> breakAttempts = new ConcurrentHashMap<>();
     private final Map<String, UUID> brewingOwners = new ConcurrentHashMap<>();
     private final Map<String, ItemStack[]> brewingInputs = new ConcurrentHashMap<>();
     private final Map<String, Long> hopperAlchemyTransfers = new ConcurrentHashMap<>();
@@ -196,10 +200,12 @@ public final class FabricBootstrap implements ModInitializer {
         if (instance == null || !(hook.getPlayerOwner() instanceof ServerPlayer player)
                 || player.isCreative() || player.isSpectator() || player instanceof net.fabricmc.fabric.api.entity.FakePlayer
                 || !instance.skillConfig.rule(SkillId.parse("bigbangskills:fishing")).enabled()) return false;
+        if (!ClassicGate.allows(player, hook)) return false;
         return instance.fishing.acceptCatch(player.getUUID(), hook.getX(), hook.getY(), hook.getZ(), player.level().getGameTime());
     }
 
     public static void recordFishing(ServerPlayer player, net.minecraft.world.entity.projectile.FishingHook hook, ItemStack catchStack) {
+        if (!ClassicGate.allows(player, hook)) return;
         var instance = INSTANCE;
         if (instance == null) return;
         var action = BuiltInRegistries.ITEM.getKey(catchStack.getItem()).toString();
@@ -214,6 +220,7 @@ public final class FabricBootstrap implements ModInitializer {
     public static ItemStack prepareFishingCatch(net.minecraft.world.entity.projectile.FishingHook hook, ItemStack vanilla) {
         var instance = INSTANCE;
         if (instance == null || !(hook.getPlayerOwner() instanceof ServerPlayer player)) return vanilla;
+        if (!ClassicGate.allows(player, hook)) return vanilla;
         var replacement = vanilla.is(ItemTags.FISHES) || !instance.skillConfig.fishingOverrideVanillaTreasures()
                 ? vanilla : new ItemStack(net.minecraft.world.item.Items.SALMON);
         if (!instance.skillConfig.fishingDropsEnabled() || instance.progress == null) return replacement;
@@ -234,14 +241,15 @@ public final class FabricBootstrap implements ModInitializer {
 
     public static void recordArrowOrigin(net.minecraft.world.entity.projectile.AbstractArrow arrow) {
         var instance = INSTANCE;
-        if (instance != null && arrow.getOwner() instanceof ServerPlayer
+        if (instance != null && arrow.getOwner() instanceof ServerPlayer shooter
                 && arrow.level() instanceof net.minecraft.server.level.ServerLevel) {
-            instance.arrowOrigins.putIfAbsent(arrow.getUUID(), new ArrowOrigin(arrow.position(), arrow.level().getGameTime() + 2400,
-                    arrow.getDeltaMovement().length() / 3.0));
+            instance.arrowOrigins.computeIfAbsent(arrow.getUUID(), ignored -> new ArrowOrigin(arrow.position(),
+                    arrow.level().getGameTime() + 2400, arrow.getDeltaMovement().length() / 3.0, ClassicGate.allows(shooter, arrow)));
         }
     }
 
     public static void recordFood(ServerPlayer player, ItemStack consumed) {
+        if (!ClassicGate.allows(player)) return;
         var instance = INSTANCE;
         if (instance == null || consumed.isEmpty()) return;
         var itemId = BuiltInRegistries.ITEM.getKey(consumed.getItem()).toString();
@@ -273,6 +281,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     public static void recordShake(ServerPlayer player, LivingEntity target) {
+        if (!ClassicGate.allows(player, target)) return;
         var instance = INSTANCE;
         if (instance == null || !target.isAlive() || instance.progress == null) return;
         var skill = SkillId.parse("bigbangskills:fishing");
@@ -317,6 +326,7 @@ public final class FabricBootstrap implements ModInitializer {
         var instance = INSTANCE;
         var owner = hook.getPlayerOwner();
         if (instance == null || !(owner instanceof ServerPlayer player) || instance.progress == null) return vanillaXp;
+        if (!ClassicGate.allows(player, hook)) return vanillaXp;
         var skill = SkillId.parse("bigbangskills:fishing");
         if (!instance.skillConfig.rule(skill).enabled()) return vanillaXp;
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
@@ -329,6 +339,7 @@ public final class FabricBootstrap implements ModInitializer {
         var instance = INSTANCE;
         var owner = hook.getPlayerOwner();
         if (instance == null || !(owner instanceof ServerPlayer player) || instance.progress == null) return new int[]{0, 0, 0, 0};
+        if (!ClassicGate.allows(player, hook)) return new int[]{0, 0, 0, 0};
         var skill = SkillId.parse("bigbangskills:fishing");
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("fishing.master_angler")).findFirst().orElse(null);
@@ -346,6 +357,7 @@ public final class FabricBootstrap implements ModInitializer {
         var instance = INSTANCE;
         var owner = hook.getPlayerOwner();
         if (instance == null || !(owner instanceof ServerPlayer player) || !(hook.level() instanceof net.minecraft.server.level.ServerLevel level) || instance.progress == null) return;
+        if (!ClassicGate.allows(player, hook)) return;
         var skill = SkillId.parse("bigbangskills:fishing");
         var state = instance.progress.progress(player.getUUID()).flatMap(profile -> java.util.Optional.ofNullable(profile.get(skill))).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("fishing.ice_fishing")).findFirst().orElse(null);
@@ -354,11 +366,13 @@ public final class FabricBootstrap implements ModInitializer {
         if (!level.getBlockState(pos.below(3)).is(net.minecraft.world.level.block.Blocks.WATER)) return;
         for (var x = -1; x <= 1; x++) for (var z = -1; z <= 1; z++) {
             var neighbor = pos.offset(x, 0, z);
+            if (!ClassicGate.area(level, neighbor)) continue;
             if (level.getBlockState(neighbor).is(net.minecraft.world.level.block.Blocks.ICE)) level.setBlock(neighbor, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
         }
     }
 
     public static boolean processBlastExplosion(net.minecraft.world.level.Level eventLevel, net.minecraft.world.level.Explosion explosion) {
+        // Preflight every affected position before the first custom removal or drop.
         var instance = INSTANCE;
         var player = instance == null ? null : blastMiningOwner(explosion.getDirectSourceEntity());
         if (instance == null || player == null || instance.progress == null
@@ -378,6 +392,8 @@ public final class FabricBootstrap implements ModInitializer {
         if (!(eventLevel instanceof net.minecraft.server.level.ServerLevel level)
                 || !(explosion.getDirectSourceEntity() instanceof net.minecraft.world.entity.item.PrimedTnt tnt)
                 || tnt.level() != level || player.serverLevel() != level) return false;
+        if (!ClassicGate.allows(player, tnt)) return false;
+        for (var pos : explosion.getToBlow()) if (!ClassicGate.area(level, pos)) return false;
         var xp = BigDecimal.ZERO;
         for (var pos : new java.util.ArrayList<>(explosion.getToBlow())) {
             var blockState = level.getBlockState(pos);
@@ -415,6 +431,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     public static void recordTaming(net.minecraft.world.entity.TamableAnimal animal, ServerPlayer player) {
+        if (!ClassicGate.allows(player, animal)) return;
         var instance = INSTANCE;
         if (instance != null) {
             var key = BuiltInRegistries.ENTITY_TYPE.getKey(animal.getType());
@@ -424,6 +441,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private static void recordArrowRetrieval(LivingEntity target, net.minecraft.world.damagesource.DamageSource source) {
+        if (blockedShot(source.getDirectEntity()) || !ClassicGate.damage(target, source)) return;
         if (Boolean.TRUE.equals(ADMIN_DAMAGE.get())) return;
         var instance = INSTANCE;
         if (instance == null || target instanceof ServerPlayer || !(source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.Arrow arrow)
@@ -439,6 +457,7 @@ public final class FabricBootstrap implements ModInitializer {
         var instance = INSTANCE;
         if (instance == null || !(arrow.getOwner() instanceof ServerPlayer player) || !(arrow.getWeaponItem().getItem() instanceof CrossbowItem)
                 || instance.progress == null) return false;
+        if (blockedShot(arrow) || !ClassicGate.allows(player, arrow) || !ClassicGate.area(arrow.level(), hit.getBlockPos())) return false;
         var skill = SkillId.parse("bigbangskills:crossbows");
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
         if (profile == null || !instance.skillConfig.rule(skill).enabled()) return false;
@@ -458,6 +477,8 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     public static float modifyPetDamage(LivingEntity entity, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        if (entity instanceof net.minecraft.world.entity.TamableAnimal animal && animal.getOwner() instanceof ServerPlayer player
+                && !ClassicGate.allows(player, entity)) return amount;
         var instance = INSTANCE;
         if (instance == null || !(entity instanceof net.minecraft.world.entity.TamableAnimal pet)
                 || !(pet.getOwner() instanceof ServerPlayer owner) || instance.progress == null) return amount;
@@ -479,6 +500,9 @@ public final class FabricBootstrap implements ModInitializer {
 
     public static float modifyIncomingDamage(LivingEntity entity, net.minecraft.world.damagesource.DamageSource source, float amount) {
         if (Boolean.TRUE.equals(ADMIN_DAMAGE.get())) return amount;
+        if (!(entity instanceof ServerPlayer) && !(entity instanceof net.minecraft.world.entity.TamableAnimal)
+                && attacker(source) == null) return amount;
+        if (blockedShot(source.getDirectEntity()) || !ClassicGate.damage(entity, source)) return amount;
         var instance = INSTANCE;
         if (instance == null) return amount;
         var reduced = instance.modifyPetDamage(entity, source, amount);
@@ -517,7 +541,7 @@ public final class FabricBootstrap implements ModInitializer {
             }
         }
         var attacker = attacker(source);
-        if (attacker != null && attacker != entity && instance.progress != null && !COMBAT_AREA.get()
+        if (attacker != null && attacker != entity && ClassicGate.allows(attacker) && instance.progress != null && !COMBAT_AREA.get()
                 && !attacker.isCreative() && !attacker.isSpectator() && !(attacker instanceof net.fabricmc.fabric.api.entity.FakePlayer)) {
             var skill = instance.combatSkill(source, attacker);
             var combatProfile = progressProfile(instance, attacker);
@@ -567,6 +591,9 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     public static void recordRepair(ServerPlayer player, ItemStack input, ItemStack output) {
+        if (!(player.containerMenu instanceof net.minecraft.world.inventory.AnvilMenu)
+                || !(player.containerMenu instanceof AnvilAccess menu)
+                || !menu.bigbangskills$getAccess().evaluate((world, pos) -> ClassicGate.allows(player, world, pos), false)) return;
         var instance = INSTANCE;
         if (instance == null || input.isEmpty() || output.isEmpty() || !input.isDamageableItem() || !output.isDamageableItem()) return;
         var repaired = input.getDamageValue() - output.getDamageValue();
@@ -638,10 +665,15 @@ public final class FabricBootstrap implements ModInitializer {
 
     public static void recordBrewingOwner(net.minecraft.core.BlockPos pos, net.minecraft.world.level.Level world, ServerPlayer player) {
         var instance = INSTANCE;
-        if (instance != null) instance.brewingOwners.put(instance.brewingKey(world, pos), player.getUUID());
+        if (instance == null) return;
+        var key = instance.brewingKey(world, pos);
+        if (ClassicGate.allows(player, world, pos)) instance.brewingOwners.put(key, player.getUUID());
+        else instance.brewingOwners.remove(key);
     }
 
     public static boolean allowAlchemyHopperTransfer(net.minecraft.world.Container destination, ItemStack stack) {
+        if (!(destination instanceof net.minecraft.world.level.block.entity.BrewingStandBlockEntity target)
+                || !ClassicGate.area(target.getLevel(), target.getBlockPos())) return true;
         var instance = INSTANCE;
         if (instance == null) return true;
         var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
@@ -670,7 +702,7 @@ public final class FabricBootstrap implements ModInitializer {
         if (hopperTransfer && !instance.skillConfig.alchemyEnabledForHoppers()) return;
         var playerId = instance.brewingOwners.get(key);
         var player = playerId == null || world.getServer() == null ? null : world.getServer().getPlayerList().getPlayer(playerId);
-        if (before == null || player == null) return;
+        if (before == null || !ClassicGate.allows(player, world, pos)) return;
         for (var i = 0; i < 3; i++) {
             var after = items.get(i);
             if (!before[i].isEmpty() && !after.isEmpty() && !ItemStack.matches(before[i], after)) {
@@ -712,6 +744,7 @@ public final class FabricBootstrap implements ModInitializer {
         var playerId = instance.brewingOwners.get(key);
         var player = playerId == null ? null : world.getServer().getPlayerList().getPlayer(playerId);
         if (player == null || instance.progress == null) return 0;
+        if (!ClassicGate.allows(player, world, pos)) return 0;
         var profile = instance.progress.progress(playerId).orElse(null);
         if (profile == null) return 0;
         var alchemy = SkillId.parse("bigbangskills:alchemy");
@@ -734,6 +767,7 @@ public final class FabricBootstrap implements ModInitializer {
         var playerId = instance.brewingOwners.get(key);
         var player = playerId == null ? null : world.getServer().getPlayerList().getPlayer(playerId);
         var skill = SkillId.parse("bigbangskills:alchemy");
+        if (!ClassicGate.allows(player, world, pos)) return false;
         var profile = playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         var state = profile == null ? null : profile.get(skill);
         var ingredient = BuiltInRegistries.ITEM.getKey(items.get(3).getItem()).toString();
@@ -776,7 +810,10 @@ public final class FabricBootstrap implements ModInitializer {
 
     public static void recordSmeltingOwner(net.minecraft.core.BlockPos pos, net.minecraft.world.level.Level world, ServerPlayer player) {
         var instance = INSTANCE;
-        if (instance != null) instance.smeltingOwners.put(instance.brewingKey(world, pos), player.getUUID());
+        if (instance == null) return;
+        var key = instance.brewingKey(world, pos);
+        if (ClassicGate.allows(player, world, pos)) instance.smeltingOwners.put(key, player.getUUID());
+        else instance.smeltingOwners.remove(key);
     }
 
     public static int smeltingFuelDuration(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace, int vanillaDuration) {
@@ -784,6 +821,7 @@ public final class FabricBootstrap implements ModInitializer {
         var instance = INSTANCE;
         var playerId = instance == null ? null : instance.smeltingOwners.get(instance.brewingKey(furnace.getLevel(), furnace.getBlockPos()));
         var player = instance == null || playerId == null || furnace.getLevel().getServer() == null ? null : furnace.getLevel().getServer().getPlayerList().getPlayer(playerId);
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return vanillaDuration;
         var profile = player == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         if (profile == null) return vanillaDuration;
         var skill = SkillId.parse("bigbangskills:smelting");
@@ -797,6 +835,7 @@ public final class FabricBootstrap implements ModInitializer {
         var instance = INSTANCE;
         if (furnace == null || furnace.getLevel() == null) return vanillaXp;
         var playerId = instance == null ? null : instance.smeltingOwners.get(instance.brewingKey(furnace.getLevel(), furnace.getBlockPos()));
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return vanillaXp;
         var profile = instance == null || playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         var skill = SkillId.parse("bigbangskills:smelting");
         var state = profile == null ? null : profile.get(skill);
@@ -806,7 +845,10 @@ public final class FabricBootstrap implements ModInitializer {
         return new com.bigbangcraft.bigbangskills.common.skill.SmeltingEngine(instance.formulas).vanillaXp(vanillaXp, ability.rankForLevel(state.level()));
     }
 
-    public static void beginSmeltingXp(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace) { CURRENT_SMELTING_FURNACE.set(furnace); }
+    public static void beginSmeltingXp(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace, ServerPlayer recipient) {
+        CURRENT_SMELTING_FURNACE.remove();
+        if (ClassicGate.allows(recipient, furnace.getLevel(), furnace.getBlockPos())) CURRENT_SMELTING_FURNACE.set(furnace);
+    }
     public static void endSmeltingXp() { CURRENT_SMELTING_FURNACE.remove(); }
     public static void recordTeleport(ServerPlayer player, net.minecraft.server.level.ServerLevel level, double x, double y, double z) {
         var instance = INSTANCE;
@@ -820,6 +862,7 @@ public final class FabricBootstrap implements ModInitializer {
         var instance = INSTANCE;
         if (furnace == null || instance == null) return vanillaXp;
         var playerId = instance.smeltingOwners.get(instance.brewingKey(furnace.getLevel(), furnace.getBlockPos()));
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return vanillaXp;
         var profile = playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         var skill = SkillId.parse("bigbangskills:smelting");
         var state = profile == null ? null : profile.get(skill);
@@ -841,6 +884,7 @@ public final class FabricBootstrap implements ModInitializer {
         var engine = new com.bigbangcraft.bigbangskills.common.skill.SmeltingEngine();
         if (!engine.canSecondSmelt(output.getCount(), output.getMaxStackSize())) return;
         var playerId = instance.smeltingOwners.get(key);
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return;
         var profile = playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         if (profile == null) return;
         var skill = SkillId.parse("bigbangskills:smelting");
@@ -1013,6 +1057,7 @@ public final class FabricBootstrap implements ModInitializer {
                 world.getServer().execute(() -> {
                     var state = world.getBlockState(target);
                     if (replaceable && trackedSkillBlock(state) && !growingCrop(state)) markPlaced(world, target);
+                    if (!ClassicGate.allows(serverPlayer, world, target)) return;
                     if (replaceable && BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals(formulas.repairAnvilBlock()) && formulas.value("repair.placed_sounds_enabled") > 0) world.playSound(null, target, SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 1.0F, 1.0F);
                     if (replaceable && BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals(formulas.salvageAnvilBlock()) && formulas.value("salvage.placed_sounds_enabled") > 0) world.playSound(null, target, SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 1.0F, 1.0F);
                 });
@@ -1021,6 +1066,7 @@ public final class FabricBootstrap implements ModInitializer {
                 var target = hit.getBlockPos().relative(hit.getDirection());
                 world.getServer().execute(() -> markFluidPlacement(world, target));
             }
+            if (!(player instanceof ServerPlayer actor) || !ClassicGate.allows(actor, world, hit.getBlockPos())) return InteractionResult.PASS;
             if (player instanceof ServerPlayer serverPlayer && !world.isClientSide() && herbalismInteraction(serverPlayer, hand, hit.getBlockPos(), world)) return InteractionResult.SUCCESS;
             if (player instanceof ServerPlayer serverPlayer && !world.isClientSide() && repairBlock(world, hit.getBlockPos()) && repair(serverPlayer, hand, hit.getBlockPos(), world)) return InteractionResult.SUCCESS;
             if (player instanceof ServerPlayer serverPlayer && !world.isClientSide() && salvageBlock(world, hit.getBlockPos()) && salvage(serverPlayer, hand, hit.getBlockPos(), world)) return InteractionResult.SUCCESS;
@@ -1030,6 +1076,7 @@ public final class FabricBootstrap implements ModInitializer {
         });
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
             if (!(player instanceof ServerPlayer serverPlayer) || world.isClientSide()) return InteractionResult.PASS;
+            if (!ClassicGate.allows(serverPlayer, world, pos)) return InteractionResult.PASS;
             if (callOfWild(serverPlayer, world) || blockCracker(serverPlayer, pos, world)) return InteractionResult.SUCCESS;
             return InteractionResult.PASS;
         });
@@ -1053,19 +1100,22 @@ public final class FabricBootstrap implements ModInitializer {
                     || (wood && abilities.isActive(serverPlayer.getUUID(), "bigbangskills:woodcutting.tree_feller", Instant.now()))
                     || (excavation && abilities.isActive(serverPlayer.getUUID(), "bigbangskills:excavation.giga_drill_breaker", Instant.now()))
                     || (herbalism && abilities.isActive(serverPlayer.getUUID(), "bigbangskills:herbalism.green_terra", Instant.now()));
+            boolean authorized = ClassicGate.allows(serverPlayer, world, pos);
             var action = new BlockBreakAction(serverPlayer.getUUID(), BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), world.dimension().location().toString(), mining, wood, true, false, placed, tracker != null && tracker.reliable(), hasSilkTouch(serverPlayer.getMainHandItem()), abilityActive, excavation, herbalism, serverPlayer.getVehicle() != null);
-            breakAttempts.put(new BreakAttempt(serverPlayer.getUUID(), key), action);
+            breakAttempts.put(new BreakAttempt(serverPlayer.getUUID(), key), new PendingBreak(action, authorized));
             return true;
         });
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
             if (!(player instanceof ServerPlayer serverPlayer)) return;
             var key = new BlockKey(worldId(world), pos.getX(), pos.getY(), pos.getZ());
-            var action = breakAttempts.remove(new BreakAttempt(serverPlayer.getUUID(), key));
+            var attempt = breakAttempts.remove(new BreakAttempt(serverPlayer.getUUID(), key));
+            var action = attempt == null ? null : attempt.action();
             if (action == null || !action.blockId().equals(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString())) return;
             // Only a confirmed break consumes the old placement. Replanting may mark a new block.
             if (provenance != null) provenance.clear(key);
             if (serverPlayer.isCreative() || serverPlayer.isSpectator()
                     || serverPlayer instanceof net.fabricmc.fabric.api.entity.FakePlayer) return;
+            if (!attempt.authorized() || !ClassicGate.allows(serverPlayer, world, pos)) return;
             var result = progress == null ? null : progress.blockBreak(action);
             if (result != null && result.accepted()) notifications.recordXp(serverPlayer.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(serverPlayer, feedback));
             else if (result != null && "profile_loading_queued".equals(result.reason())) serverPlayer.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.queued", SkillMessages.locale(serverPlayer.clientInformation().language()))));
@@ -1104,6 +1154,7 @@ public final class FabricBootstrap implements ModInitializer {
             preparedFishing.clear();
             breakAttempts.clear(); // Fabric BEFORE and AFTER run synchronously in one tick.
             abilities.expire(Instant.now());
+            abilities.clearWhere(id -> !ClassicGate.allows(server.getPlayerList().getPlayer(id)));
             tickRuptures();
             tickSummonedPets();
             var tick = server.overworld().getGameTime();
@@ -1138,6 +1189,8 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private void serverStarted(MinecraftServer server) {
+        ClassicGate.start(server, Path.of("config", "bigbangskills", "classic-protection.properties"),
+                id -> net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(id).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse(null));
         try {
             StationOwnerPersistence.load(Path.of("config", "bigbangskills", "station-owners.properties"), brewingOwners, smeltingOwners);
             abilities = AbilityService.persistent(Clock.systemUTC(), server.getWorldPath(LevelResource.ROOT)
@@ -1152,6 +1205,7 @@ public final class FabricBootstrap implements ModInitializer {
             progress.enableRecovery(server.getWorldPath(LevelResource.ROOT).resolve("data/bigbangskills-pending"),
                     serverId() + "|" + config.safeDescription());
             progress.setDatabaseDriver(config.type().name());
+            progress.setGameplayGate(id -> ClassicGate.allows(server.getPlayerList().getPlayer(id)));
             progress.start(repository::initializeAsync);
             LOGGER.info("BigBangSkills database: {}", config.safeDescription());
         } catch (Exception failure) {
@@ -1160,6 +1214,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private void serverStopping(MinecraftServer server) {
+        ClassicGate.stop(server);
         StationOwnerPersistence.save(Path.of("config", "bigbangskills", "station-owners.properties"), brewingOwners, smeltingOwners);
         var tracker = provenance;
         if (tracker != null) tracker.shutdown(java.time.Duration.ofSeconds(5)).whenComplete((ignored, failure) -> { if (failure != null) LOGGER.error("BigBangSkills provenance shutdown flush failed", failure); });
@@ -1306,6 +1361,7 @@ public final class FabricBootstrap implements ModInitializer {
 
     private final Map<UUID, Long> lastAbilityFeedback = new java.util.HashMap<>();
     private int activateAbility(ServerPlayer player, String requestedSkill, String requestedAbility) {
+        if (!ClassicGate.allows(player)) return 0;
         var skill = parseSkill(requestedSkill);
         var definition = skill == null ? null : skills.get(skill).orElse(null);
         var current = progress == null ? null : progress.progress(player.getUUID()).orElse(null);
@@ -1462,6 +1518,7 @@ public final class FabricBootstrap implements ModInitializer {
         }
         if (pending == null || attacker.isSpectator() || attacker.isCreative()
                 || attacker.level() != target.level() || attacker.serverLevel().getServer().getPlayerList().getPlayer(attacker.getUUID()) != attacker) return;
+        if (!ClassicGate.damage(target, source) || !ClassicGate.allows(attacker)) return;
         var resolution = pending.receipt().settle(combat, died, damage, target.getHealth());
         if (resolution == null || !resolution.award().skillId().equals(skill)) return;
         var result = progress.award(resolution.award());
@@ -1473,7 +1530,14 @@ public final class FabricBootstrap implements ModInitializer {
 
     private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source, CombatReceipt receipt) {}
 
-    private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force) {}
+    private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force, boolean allowed) {}
+
+    private static boolean blockedShot(Entity direct) {
+        if (!(direct instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow)
+                || !(arrow.getOwner() instanceof ServerPlayer)) return false;
+        var origin = INSTANCE == null ? null : INSTANCE.arrowOrigins.get(arrow.getUUID());
+        return origin == null || !origin.allowed();
+    }
 
     private BigDecimal combatXp(net.minecraft.world.damagesource.DamageSource source, LivingEntity target, String targetId, SkillId skill, boolean pvp) {
         if (target.getTags().contains("bigbangskills_cotw")) return BigDecimal.ZERO;
@@ -1493,10 +1557,11 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private static void applyCombatEffect(ServerPlayer attacker, LivingEntity target, com.bigbangcraft.bigbangskills.common.skill.CombatEffect effect, net.minecraft.world.damagesource.DamageSource source, float damage, boolean skillPvp) {
+        if (!ClassicGate.allows(attacker, target)) return;
         if (effect.aoeDamage() > 0 && !COMBAT_AREA.get()) {
             COMBAT_AREA.set(true);
             try {
-                target.level().getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(2.5), entity -> entity != target && entity != attacker && entity.isAlive()
+                target.level().getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(2.5), entity -> entity != target && entity != attacker && entity.isAlive() && ClassicGate.allows(attacker, entity)
                                 && CombatSkillEngine.secondaryTargetAllowed(entity instanceof ServerPlayer,
                                 skillPvp && attacker.level().getServer() != null && attacker.level().getServer().isPvpAllowed(),
                                 entity instanceof ServerPlayer player && player.isSpectator(), ownedBy(attacker, entity)))
@@ -1519,7 +1584,7 @@ public final class FabricBootstrap implements ModInitializer {
         }
         if (effect.rupture() && effect.ruptureTickDamage() > 0 && instance != null && !(target instanceof ServerPlayer victim && victim.isBlocking())) {
             instance.ruptures.compute(target.getUUID(), (id, current) -> {
-                if (current == null) return new RuptureState(target, effect.ruptureTickDamage(), effect.ruptureDurationTicks());
+                if (current == null) return new RuptureState(attacker, target, effect.ruptureTickDamage(), effect.ruptureDurationTicks());
                 current.ticksRemaining = effect.ruptureDurationTicks();
                 current.damage = effect.ruptureTickDamage();
                 return current;
@@ -1576,7 +1641,7 @@ public final class FabricBootstrap implements ModInitializer {
     private void tickRuptures() {
         ruptures.entrySet().removeIf(entry -> {
             var rupture = entry.getValue();
-            if (!rupture.target.isAlive() || rupture.ticksRemaining-- <= 0) return true;
+            if (!rupture.target.isAlive() || !ClassicGate.allows(rupture.attacker, rupture.target) || rupture.ticksRemaining-- <= 0) return true;
             if (rupture.ticksRemaining % 10 == 0) rupture.target.hurt(rupture.target.damageSources().generic(), (float) rupture.damage);
             return false;
         });
@@ -1586,15 +1651,16 @@ public final class FabricBootstrap implements ModInitializer {
         private final LivingEntity target;
         private double damage;
         private int ticksRemaining;
-        private RuptureState(LivingEntity target, double damage, int ticksRemaining) {
-            this.target = target; this.damage = damage; this.ticksRemaining = ticksRemaining;
+        private final ServerPlayer attacker;
+        private RuptureState(ServerPlayer attacker, LivingEntity target, double damage, int ticksRemaining) {
+            this.attacker = attacker; this.target = target; this.damage = damage; this.ticksRemaining = ticksRemaining;
         }
     }
 
     private void tickSummonedPets() {
         summonedPets.entrySet().removeIf(entry -> {
             var pet = entry.getValue();
-            if (!pet.entity.isAlive() || pet.ticksRemaining-- <= 0) {
+            if (!pet.entity.isAlive() || !ClassicGate.allows(pet.owner, pet.entity) || pet.ticksRemaining-- <= 0) {
                 if (pet.entity.isAlive()) pet.entity.discard();
                 return true;
             }
@@ -1605,8 +1671,9 @@ public final class FabricBootstrap implements ModInitializer {
     private static final class SummonedPet {
         private final net.minecraft.world.entity.Entity entity;
         private int ticksRemaining;
-        private SummonedPet(net.minecraft.world.entity.Entity entity, int ticksRemaining) {
-            this.entity = entity; this.ticksRemaining = ticksRemaining;
+        private final ServerPlayer owner;
+        private SummonedPet(ServerPlayer owner, net.minecraft.world.entity.Entity entity, int ticksRemaining) {
+            this.owner = owner; this.entity = entity; this.ticksRemaining = ticksRemaining;
         }
     }
 
@@ -1641,7 +1708,7 @@ public final class FabricBootstrap implements ModInitializer {
             var current = queue.removeFirst();
             for (var direction : net.minecraft.core.Direction.values()) {
                 var next = current.relative(direction);
-                if (!seen.add(next) || next.equals(origin) || !level.hasChunkAt(next)) continue;
+                if (!seen.add(next) || next.equals(origin) || !level.hasChunkAt(next) || !ClassicGate.area(level, next)) continue;
                 var state = level.getBlockState(next);
                 var nextId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
                 var woodLog = state.is(BlockTags.LOGS) || state.is(WOODCUTTING) || gameplay.hasBlockXp(woodcutting, nextId);
@@ -1701,8 +1768,9 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private boolean allowDamage(LivingEntity entity, net.minecraft.world.damagesource.DamageSource source, float amount) {
-        if (Boolean.TRUE.equals(ADMIN_DAMAGE.get())) return true;
-        if (entity instanceof net.minecraft.world.entity.TamableAnimal pet && pet.getOwner() instanceof ServerPlayer owner && source.is(net.minecraft.tags.DamageTypeTags.IS_FALL) && progress != null) {
+        if (Boolean.TRUE.equals(ADMIN_DAMAGE.get()) || !(entity instanceof net.minecraft.world.entity.TamableAnimal)
+                || !ClassicGate.damage(entity, source)) return true;
+        if (entity instanceof net.minecraft.world.entity.TamableAnimal pet && pet.getOwner() instanceof ServerPlayer owner && ClassicGate.allows(owner, pet) && source.is(net.minecraft.tags.DamageTypeTags.IS_FALL) && progress != null) {
             var profile = progress.progress(owner.getUUID()).orElse(null);
             var tamingSkill = SkillId.parse("bigbangskills:taming");
             if (profile != null && skillConfig.rule(tamingSkill).enabled()
@@ -1761,6 +1829,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private void replantHerbalism(ServerPlayer player, BlockState state, net.minecraft.core.BlockPos pos, net.minecraft.server.level.ServerLevel world) {
+        if (!ClassicGate.allows(player, world, pos)) return;
         if (progress == null || (formulas.value("herbalism.prevent_afk_leveling") > 0 && player.getVehicle() != null) || !herbalismMature(state)) return;
         var crop = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
         var replantKey = switch (crop) {
@@ -1892,7 +1961,7 @@ public final class FabricBootstrap implements ModInitializer {
         // Inventory.removeItem(ItemStack) compares references. Debit the validated stack.
         held.shrink(recipe.itemCount());
         player.getInventory().setChanged();
-        summonedPets.put(pet.getUUID(), new SummonedPet(pet, recipe.lifespanTicks()));
+        summonedPets.put(pet.getUUID(), new SummonedPet(player, pet, recipe.lifespanTicks()));
         awardActivity(player, skill, "call_of_the_wild", com.bigbangcraft.bigbangskills.api.XpSource.TAMING);
         return true;
     }
@@ -1922,6 +1991,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private boolean beastLore(ServerPlayer player, Entity entity) {
+        if (!ClassicGate.allows(player, entity)) return false;
         if (!player.isCrouching() || (!(entity instanceof net.minecraft.world.entity.TamableAnimal)
                 && !(entity instanceof net.minecraft.world.entity.animal.horse.AbstractHorse)) || progress == null) return false;
         var skill = SkillId.parse("bigbangskills:taming");

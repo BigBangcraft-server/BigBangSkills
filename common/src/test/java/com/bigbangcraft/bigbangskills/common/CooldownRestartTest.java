@@ -32,6 +32,18 @@ class CooldownRestartTest {
         assertTrue(open(240).activate(player, ability, 5, Instant.EPOCH.plusSeconds(240)));
     }
 
+    @Test void enteringProtectedAreaEndsOnlyTheActiveEffectAndPreservesDeadline() {
+        var other = UUID.randomUUID();
+        var service = open(0);
+        assertTrue(service.activate(player, ability, 5, Instant.EPOCH));
+        assertTrue(service.activate(other, ability, 5, Instant.EPOCH));
+        service.clearWhere(player::equals);
+        assertFalse(service.isActive(player, ability.id(), Instant.EPOCH));
+        assertTrue(service.isActive(other, ability.id(), Instant.EPOCH));
+        assertFalse(service.activate(player, ability, 5, Instant.EPOCH));
+        assertFalse(open(239).activate(player, ability, 5, Instant.EPOCH.plusSeconds(239)));
+    }
+
     @Test void usesConfiguredCooldownAndNeverShortensAnOutstandingOne() {
         assertTrue(open(0).activate(player, ability, 5, Instant.EPOCH, Duration.ofSeconds(12), Duration.ofSeconds(1)));
         assertFalse(open(11).activate(player, ability, 5, Instant.EPOCH.plusSeconds(11), Duration.ZERO, Duration.ZERO));

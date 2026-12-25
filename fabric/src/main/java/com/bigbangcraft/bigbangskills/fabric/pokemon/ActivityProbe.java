@@ -33,19 +33,7 @@ final class ActivityProbe {
     // Exact public getters in TournamentPosition 1.1.0. A positive is a veto only.
     static boolean nearby(Object position, String dimension, double x, double y, double z, int radius,
                           boolean spectator) throws ReflectiveOperationException {
-        if (position == null) return false;
-        var type = position.getClass();
-        var world = (String) type.getMethod("getDimension").invoke(position);
-        if (world == null || world.isBlank() || radius <= 0) throw new IllegalArgumentException("Invalid arena");
-        if (!dimension.equals(world)) return false;
-        double dx = x - (double) type.getMethod("getX").invoke(position);
-        double dy = y - (double) type.getMethod("getY").invoke(position);
-        double dz = z - (double) type.getMethod("getZ").invoke(position);
-        double squared = dx * dx + dy * dy + dz * dz;
-        if (!Double.isFinite(squared)) throw new IllegalArgumentException("Invalid arena coordinates");
-        // Match TournamentBattleService.isWithinSpectatorRange, not a fixed arena radius.
-        double range = spectator ? Math.max(24D, 6D * radius) : radius;
-        return squared <= range * range;
+        return com.bigbangcraft.bigbangskills.common.config.ClassicScope.nearby(position, dimension, x, y, z, radius, spectator);
     }
 
     static Result verdict(String provider, String coverage, boolean authoritativeWhenFalse, Check... checks) {

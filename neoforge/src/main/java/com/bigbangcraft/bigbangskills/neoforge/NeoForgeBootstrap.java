@@ -1,5 +1,8 @@
 package com.bigbangcraft.bigbangskills.neoforge;
 
+import com.bigbangcraft.bigbangskills.platform.ClassicGate;
+import com.bigbangcraft.bigbangskills.neoforge.mixin.AnvilAccess;
+
 import com.bigbangcraft.bigbangskills.api.ProgressionScope;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.antiexploit.BlockKey;
@@ -142,7 +145,7 @@ public final class NeoForgeBootstrap {
     private BlockProvenanceService provenance;
     private PlayerProgressService progress;
     private record BreakAttempt(UUID actor, BlockKey key) {}
-    private record PendingBreak(BlockBreakAction action, BlockState state) {}
+    private record PendingBreak(BlockBreakAction action, BlockState state, boolean authorized) {}
     private final Map<BreakAttempt, PendingBreak> breakAttempts = new ConcurrentHashMap<>();
     private final Map<String, UUID> brewingOwners = new ConcurrentHashMap<>();
     private final Map<String, ItemStack[]> brewingInputs = new ConcurrentHashMap<>();
@@ -209,6 +212,8 @@ public final class NeoForgeBootstrap {
     }
 
     public static void recordSmelting(ServerPlayer player, ItemStack output) {
+        var furnace = CURRENT_SMELTING_FURNACE.get();
+        if (furnace == null || !ClassicGate.allows(player, furnace.getLevel(), furnace.getBlockPos())) return;
         var instance = INSTANCE;
         if (instance != null) {
             var outputPath = BuiltInRegistries.ITEM.getKey(output.getItem()).getPath();
@@ -231,10 +236,15 @@ public final class NeoForgeBootstrap {
 
     public static void recordBrewingOwner(net.minecraft.core.BlockPos pos, net.minecraft.world.level.Level world, ServerPlayer player) {
         var instance = INSTANCE;
-        if (instance != null) instance.brewingOwners.put(instance.brewingKey(world, pos), player.getUUID());
+        if (instance == null) return;
+        var key = instance.brewingKey(world, pos);
+        if (ClassicGate.allows(player, world, pos)) instance.brewingOwners.put(key, player.getUUID());
+        else instance.brewingOwners.remove(key);
     }
 
     public static boolean allowAlchemyHopperTransfer(net.minecraft.world.Container destination, ItemStack stack) {
+        if (!(destination instanceof net.minecraft.world.level.block.entity.BrewingStandBlockEntity target)
+                || !ClassicGate.area(target.getLevel(), target.getBlockPos())) return true;
         var instance = INSTANCE;
         if (instance == null) return true;
         var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
@@ -263,7 +273,7 @@ public final class NeoForgeBootstrap {
         if (hopperTransfer && !instance.skillConfig.alchemyEnabledForHoppers()) return;
         var playerId = instance.brewingOwners.get(key);
         var player = playerId == null || world.getServer() == null ? null : world.getServer().getPlayerList().getPlayer(playerId);
-        if (before == null || player == null) return;
+        if (before == null || !ClassicGate.allows(player, world, pos)) return;
         for (var i = 0; i < 3; i++) {
             var after = items.get(i);
             if (!before[i].isEmpty() && !after.isEmpty() && !ItemStack.matches(before[i], after)) {
@@ -305,6 +315,7 @@ public final class NeoForgeBootstrap {
         var playerId = instance.brewingOwners.get(key);
         var player = playerId == null ? null : world.getServer().getPlayerList().getPlayer(playerId);
         if (player == null || instance.progress == null) return 0;
+        if (!ClassicGate.allows(player, world, pos)) return 0;
         var profile = instance.progress.progress(playerId).orElse(null);
         if (profile == null) return 0;
         var alchemy = SkillId.parse("bigbangskills:alchemy");
@@ -327,6 +338,7 @@ public final class NeoForgeBootstrap {
         var playerId = instance.brewingOwners.get(key);
         var player = playerId == null ? null : world.getServer().getPlayerList().getPlayer(playerId);
         var skill = SkillId.parse("bigbangskills:alchemy");
+        if (!ClassicGate.allows(player, world, pos)) return false;
         var profile = playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         var state = profile == null ? null : profile.get(skill);
         var ingredient = BuiltInRegistries.ITEM.getKey(items.get(3).getItem()).toString();
@@ -369,13 +381,17 @@ public final class NeoForgeBootstrap {
 
     public static void recordSmeltingOwner(net.minecraft.core.BlockPos pos, net.minecraft.world.level.Level world, ServerPlayer player) {
         var instance = INSTANCE;
-        if (instance != null) instance.smeltingOwners.put(instance.brewingKey(world, pos), player.getUUID());
+        if (instance == null) return;
+        var key = instance.brewingKey(world, pos);
+        if (ClassicGate.allows(player, world, pos)) instance.smeltingOwners.put(key, player.getUUID());
+        else instance.smeltingOwners.remove(key);
     }
 
     public static int smeltingFuelDuration(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace, int vanillaDuration) {
         var instance = INSTANCE;
         var playerId = instance == null ? null : instance.smeltingOwners.get(instance.brewingKey(furnace.getLevel(), furnace.getBlockPos()));
         var player = instance == null || playerId == null || furnace.getLevel().getServer() == null ? null : furnace.getLevel().getServer().getPlayerList().getPlayer(playerId);
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return vanillaDuration;
         var profile = player == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         if (profile == null) return vanillaDuration;
         var skill = SkillId.parse("bigbangskills:smelting");
@@ -389,6 +405,7 @@ public final class NeoForgeBootstrap {
         var instance = INSTANCE;
         if (furnace == null) return vanillaXp;
         var playerId = instance == null ? null : instance.smeltingOwners.get(instance.brewingKey(furnace.getLevel(), furnace.getBlockPos()));
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return vanillaXp;
         var profile = instance == null || playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         var skill = SkillId.parse("bigbangskills:smelting");
         var state = profile == null ? null : profile.get(skill);
@@ -398,13 +415,17 @@ public final class NeoForgeBootstrap {
         return new com.bigbangcraft.bigbangskills.common.skill.SmeltingEngine(instance.formulas).vanillaXp(vanillaXp, ability.rankForLevel(state.level()));
     }
 
-    public static void beginSmeltingXp(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace) { CURRENT_SMELTING_FURNACE.set(furnace); }
+    public static void beginSmeltingXp(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace, ServerPlayer recipient) {
+        CURRENT_SMELTING_FURNACE.remove();
+        if (ClassicGate.allows(recipient, furnace.getLevel(), furnace.getBlockPos())) CURRENT_SMELTING_FURNACE.set(furnace);
+    }
     public static void endSmeltingXp() { CURRENT_SMELTING_FURNACE.remove(); }
     public static float smeltingRecipeXp(float vanillaXp) {
         var furnace = CURRENT_SMELTING_FURNACE.get();
         var instance = INSTANCE;
         if (furnace == null || instance == null) return vanillaXp;
         var playerId = instance.smeltingOwners.get(instance.brewingKey(furnace.getLevel(), furnace.getBlockPos()));
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return vanillaXp;
         var profile = playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         var skill = SkillId.parse("bigbangskills:smelting");
         var state = profile == null ? null : profile.get(skill);
@@ -426,6 +447,7 @@ public final class NeoForgeBootstrap {
         var engine = new com.bigbangcraft.bigbangskills.common.skill.SmeltingEngine();
         if (!engine.canSecondSmelt(output.getCount(), output.getMaxStackSize())) return;
         var playerId = instance.smeltingOwners.get(key);
+        if (!ClassicGate.station(furnace.getLevel(), furnace.getBlockPos(), playerId)) return;
         var profile = playerId == null || instance.progress == null ? null : instance.progress.progress(playerId).orElse(null);
         if (profile == null) return;
         var skill = SkillId.parse("bigbangskills:smelting");
@@ -443,15 +465,22 @@ public final class NeoForgeBootstrap {
 
     public static void recordArrowOrigin(net.minecraft.world.entity.projectile.AbstractArrow arrow) {
         var instance = INSTANCE;
-        if (instance != null && arrow.getOwner() instanceof ServerPlayer
+        if (instance != null && arrow.getOwner() instanceof ServerPlayer shooter
                 && arrow.level() instanceof net.minecraft.server.level.ServerLevel) {
-            instance.arrowOrigins.putIfAbsent(arrow.getUUID(), new ArrowOrigin(arrow.position(), arrow.level().getGameTime() + 2400,
-                    arrow.getDeltaMovement().length() / 3.0));
+            instance.arrowOrigins.computeIfAbsent(arrow.getUUID(), ignored -> new ArrowOrigin(arrow.position(),
+                    arrow.level().getGameTime() + 2400, arrow.getDeltaMovement().length() / 3.0, ClassicGate.allows(shooter, arrow)));
         }
     }
 
     private record FurnaceOutput(String item, int count) {}
-    private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force) {}
+    private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force, boolean allowed) {}
+
+    private static boolean blockedShot(Entity direct) {
+        if (!(direct instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow)
+                || !(arrow.getOwner() instanceof ServerPlayer)) return false;
+        var origin = INSTANCE == null ? null : INSTANCE.arrowOrigins.get(arrow.getUUID());
+        return origin == null || !origin.allowed();
+    }
     private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source,
                                  CombatReceipt receipt) {}
 
@@ -468,6 +497,8 @@ public final class NeoForgeBootstrap {
     }
 
     private void onServerStarted(ServerStartedEvent event) {
+        ClassicGate.start(event.getServer(), Path.of("config", "bigbangskills", "classic-protection.properties"),
+                id -> net.neoforged.fml.ModList.get().getModContainerById(id).map(mod -> mod.getModInfo().getVersion().toString()).orElse(null));
         try {
             StationOwnerPersistence.load(Path.of("config", "bigbangskills", "station-owners.properties"), brewingOwners, smeltingOwners);
             abilities = AbilityService.persistent(Clock.systemUTC(), event.getServer().getWorldPath(LevelResource.ROOT)
@@ -482,6 +513,7 @@ public final class NeoForgeBootstrap {
             progress.enableRecovery(event.getServer().getWorldPath(LevelResource.ROOT).resolve("data/bigbangskills-pending"),
                     serverId() + "|" + config.safeDescription());
             progress.setDatabaseDriver(config.type().name());
+            progress.setGameplayGate(id -> ClassicGate.allows(event.getServer().getPlayerList().getPlayer(id)));
             progress.start(repository::initializeAsync);
             System.getLogger("BigBangSkills").log(System.Logger.Level.INFO, "BigBangSkills database: " + config.safeDescription());
         } catch (Exception failure) {
@@ -490,6 +522,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
+        ClassicGate.stop(event.getServer());
         breakAttempts.clear();
         StationOwnerPersistence.save(Path.of("config", "bigbangskills", "station-owners.properties"), brewingOwners, smeltingOwners);
         var tracker = provenance;
@@ -526,6 +559,7 @@ public final class NeoForgeBootstrap {
             var pos = event.getPos();
             if (provenance != null) provenance.markPlaced(new BlockKey(worldId(player), pos.getX(), pos.getY(), pos.getZ()));
         }
+        if (!ClassicGate.allows(player, player.level(), event.getPos())) return;
         var blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         if (blockId.equals(formulas.repairAnvilBlock()) && formulas.value("repair.placed_sounds_enabled") > 0) player.level().playSound(null, event.getPos(), SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 1.0F, 1.0F);
         if (blockId.equals(formulas.salvageAnvilBlock()) && formulas.value("salvage.placed_sounds_enabled") > 0) player.level().playSound(null, event.getPos(), SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 1.0F, 1.0F);
@@ -553,7 +587,7 @@ public final class NeoForgeBootstrap {
                 || (excavation && abilities.isActive(player.getUUID(), "bigbangskills:excavation.giga_drill_breaker", Instant.now()))
                 || (herbalism && abilities.isActive(player.getUUID(), "bigbangskills:herbalism.green_terra", Instant.now()));
         var action = new BlockBreakAction(player.getUUID(), state.getBlock().builtInRegistryHolder().key().location().toString(), player.level().dimension().location().toString(), mining, wood, true, event.isCanceled(), tracker != null && tracker.wasPlaced(key), tracker != null && tracker.reliable(), hasSilkTouch(player.getMainHandItem()), abilityActive, excavation, herbalism, player.getVehicle() != null);
-        breakAttempts.put(new BreakAttempt(player.getUUID(), key), new PendingBreak(action, state));
+        breakAttempts.put(new BreakAttempt(player.getUUID(), key), new PendingBreak(action, state, ClassicGate.allows(player, player.level(), pos)));
     }
 
     private void onBlockDrops(BlockDropsEvent event) {
@@ -569,6 +603,7 @@ public final class NeoForgeBootstrap {
         tracker.clear(key);
         if (player.isCreative() || player.isSpectator()
                 || player instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
+        if (!attempt.authorized() || !ClassicGate.allows(player, player.level(), pos)) return;
         var result = progress == null ? null : progress.blockBreak(action);
         if (result != null && result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(player, feedback));
         else if (result != null && "profile_loading_queued".equals(result.reason())) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.queued", SkillMessages.locale(player.clientInformation().language()))));
@@ -597,6 +632,7 @@ public final class NeoForgeBootstrap {
     }
 
     private boolean processBlastExplosion(net.minecraft.world.level.Level eventLevel, net.minecraft.world.level.Explosion explosion) {
+        // Preflight every affected position before the first custom removal or drop.
         var player = blastMiningOwner(explosion.getDirectSourceEntity());
         if (player == null || progress == null
                 || !abilities.isActive(player.getUUID(), "bigbangskills:mining.blast_mining", Instant.now())) return false;
@@ -615,6 +651,8 @@ public final class NeoForgeBootstrap {
         if (!(eventLevel instanceof net.minecraft.server.level.ServerLevel level)
                 || !(explosion.getDirectSourceEntity() instanceof net.minecraft.world.entity.item.PrimedTnt tnt)
                 || tnt.level() != level || player.serverLevel() != level) return false;
+        if (!ClassicGate.allows(player, tnt)) return false;
+        for (var pos : explosion.getToBlow()) if (!ClassicGate.area(level, pos)) return false;
         var xp = BigDecimal.ZERO;
         for (var pos : new java.util.ArrayList<>(explosion.getToBlow())) {
             var blockState = level.getBlockState(pos);
@@ -649,6 +687,9 @@ public final class NeoForgeBootstrap {
     }
 
     private void onIncomingDamage(LivingIncomingDamageEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer) && !(event.getEntity() instanceof net.minecraft.world.entity.TamableAnimal)
+                && attacker(event.getSource()) == null) return;
+        if (blockedShot(event.getSource().getDirectEntity()) || !ClassicGate.damage(event.getEntity(), event.getSource())) return;
         if (event.getEntity() instanceof ServerPlayer victim && progress != null
                 && (event.getSource().getEntity() != victim || event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION))) {
             var profile = progress.progress(victim.getUUID()).orElse(null);
@@ -687,7 +728,7 @@ public final class NeoForgeBootstrap {
                 }
             }
         }
-        if (event.getEntity() instanceof net.minecraft.world.entity.TamableAnimal pet && pet.getOwner() instanceof ServerPlayer owner && progress != null) {
+        if (event.getEntity() instanceof net.minecraft.world.entity.TamableAnimal pet && pet.getOwner() instanceof ServerPlayer owner && ClassicGate.allows(owner, pet) && progress != null) {
             var profile = progress.progress(owner.getUUID()).orElse(null);
             var tamingSkill = SkillId.parse("bigbangskills:taming");
             if (profile != null && skillConfig.rule(tamingSkill).enabled()) {
@@ -712,7 +753,7 @@ public final class NeoForgeBootstrap {
             }
         }
         var attacker = attacker(event.getSource());
-        if (attacker == null || progress == null || event.getEntity() == attacker || COMBAT_AREA.get()
+        if (attacker == null || !ClassicGate.allows(attacker) || progress == null || event.getEntity() == attacker || COMBAT_AREA.get()
                 || attacker.isCreative() || attacker.isSpectator() || attacker instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
         var skill = combatSkill(event.getSource(), attacker);
         if (skill == null) return;
@@ -744,6 +785,7 @@ public final class NeoForgeBootstrap {
         var attacker = pending.attacker();
         if (attacker.isSpectator() || attacker.isCreative() || attacker.level() != pending.target().level()
                 || attacker.serverLevel().getServer().getPlayerList().getPlayer(attacker.getUUID()) != attacker) return;
+        if (!ClassicGate.damage(pending.target(), event.getSource()) || !ClassicGate.allows(attacker)) return;
         var resolution = pending.receipt().settle(combat, false, event.getNewDamage(), pending.target().getHealth());
         if (resolution == null) return;
         var result = progress.award(resolution.award());
@@ -754,6 +796,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onLivingDeath(LivingDeathEvent event) {
+        if (blockedShot(event.getSource().getDirectEntity()) || !ClassicGate.damage(event.getEntity(), event.getSource())) return;
         var target = event.getEntity();
         var source = event.getSource();
         if (target instanceof ServerPlayer || !(source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.Arrow arrow)
@@ -769,6 +812,7 @@ public final class NeoForgeBootstrap {
         var instance = INSTANCE;
         if (instance == null || !(arrow.getOwner() instanceof ServerPlayer player) || !(arrow.getWeaponItem().getItem() instanceof CrossbowItem)
                 || instance.progress == null) return false;
+        if (blockedShot(arrow) || !ClassicGate.allows(player, arrow) || !ClassicGate.area(arrow.level(), hit.getBlockPos())) return false;
         var skill = SkillId.parse("bigbangskills:crossbows");
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
         if (profile == null || !instance.skillConfig.rule(skill).enabled()) return false;
@@ -789,10 +833,11 @@ public final class NeoForgeBootstrap {
     }
 
     private static void applyCombatEffect(ServerPlayer attacker, LivingEntity target, com.bigbangcraft.bigbangskills.common.skill.CombatEffect effect, net.minecraft.world.damagesource.DamageSource source, float damage, boolean skillPvp) {
+        if (!ClassicGate.allows(attacker, target)) return;
         if (effect.aoeDamage() > 0 && !COMBAT_AREA.get()) {
             COMBAT_AREA.set(true);
             try {
-                target.level().getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(2.5), entity -> entity != target && entity != attacker && entity.isAlive()
+                target.level().getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(2.5), entity -> entity != target && entity != attacker && entity.isAlive() && ClassicGate.allows(attacker, entity)
                                 && CombatSkillEngine.secondaryTargetAllowed(entity instanceof ServerPlayer,
                                 skillPvp && attacker.level().getServer() != null && attacker.level().getServer().isPvpAllowed(),
                                 entity instanceof ServerPlayer player && player.isSpectator(), ownedBy(attacker, entity)))
@@ -815,7 +860,7 @@ public final class NeoForgeBootstrap {
         }
         if (effect.rupture() && effect.ruptureTickDamage() > 0 && instance != null && !(target instanceof ServerPlayer victim && victim.isBlocking())) {
             instance.ruptures.compute(target.getUUID(), (id, current) -> {
-                if (current == null) return new RuptureState(target, effect.ruptureTickDamage(), effect.ruptureDurationTicks());
+                if (current == null) return new RuptureState(attacker, target, effect.ruptureTickDamage(), effect.ruptureDurationTicks());
                 current.ticksRemaining = effect.ruptureDurationTicks();
                 current.damage = effect.ruptureTickDamage();
                 return current;
@@ -909,7 +954,7 @@ public final class NeoForgeBootstrap {
             var current = queue.removeFirst();
             for (var direction : net.minecraft.core.Direction.values()) {
                 var next = current.relative(direction);
-                if (!seen.add(next) || next.equals(origin) || !level.hasChunkAt(next)) continue;
+                if (!seen.add(next) || next.equals(origin) || !level.hasChunkAt(next) || !ClassicGate.area(level, next)) continue;
                 var state = level.getBlockState(next);
                 var nextId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
                 var woodLog = state.is(BlockTags.LOGS) || state.is(WOODCUTTING) || gameplay.hasBlockXp(woodcutting, nextId);
@@ -982,6 +1027,7 @@ public final class NeoForgeBootstrap {
         if (event.isCanceled() || player.isCreative() || player.isSpectator()
                 || player instanceof net.neoforged.neoforge.common.util.FakePlayer
                 || !skillConfig.rule(SkillId.parse("bigbangskills:fishing")).enabled()) return;
+        if (!ClassicGate.allows(player, hook)) return;
         if (!fishing.acceptCatch(player.getUUID(), hook.getX(), hook.getY(), hook.getZ(), player.level().getGameTime())) return;
         var drop = event.getDrops().stream().findFirst().orElse(null);
         if (drop == null) return;
@@ -1014,6 +1060,7 @@ public final class NeoForgeBootstrap {
     }
 
     public static void recordShake(ServerPlayer player, LivingEntity target) {
+        if (!ClassicGate.allows(player, target)) return;
         var instance = INSTANCE;
         if (instance == null || !target.isAlive() || instance.progress == null) return;
         var skill = SkillId.parse("bigbangskills:fishing");
@@ -1055,6 +1102,7 @@ public final class NeoForgeBootstrap {
     }
 
     private static void recordFood(ServerPlayer player, ItemStack consumed) {
+        if (!ClassicGate.allows(player)) return;
         var instance = INSTANCE;
         if (instance == null || consumed.isEmpty()) return;
         var itemId = BuiltInRegistries.ITEM.getKey(consumed.getItem()).toString();
@@ -1110,6 +1158,7 @@ public final class NeoForgeBootstrap {
         var owner = hook.getPlayerOwner();
         if (instance == null || !(owner instanceof ServerPlayer player) || instance.progress == null
                 || !instance.eligibleFishing.contains(hook.getUUID())) return vanillaXp;
+        if (!ClassicGate.allows(player, hook)) return vanillaXp;
         var skill = SkillId.parse("bigbangskills:fishing");
         if (!instance.skillConfig.rule(skill).enabled()) return vanillaXp;
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
@@ -1122,6 +1171,7 @@ public final class NeoForgeBootstrap {
         var instance = INSTANCE;
         var owner = hook.getPlayerOwner();
         if (instance == null || !(owner instanceof ServerPlayer player) || instance.progress == null) return new int[]{0, 0, 0, 0};
+        if (!ClassicGate.allows(player, hook)) return new int[]{0, 0, 0, 0};
         var skill = SkillId.parse("bigbangskills:fishing");
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("fishing.master_angler")).findFirst().orElse(null);
@@ -1139,6 +1189,7 @@ public final class NeoForgeBootstrap {
         var instance = INSTANCE;
         var owner = hook.getPlayerOwner();
         if (instance == null || !(owner instanceof ServerPlayer player) || !(hook.level() instanceof net.minecraft.server.level.ServerLevel level) || instance.progress == null) return;
+        if (!ClassicGate.allows(player, hook)) return;
         var skill = SkillId.parse("bigbangskills:fishing");
         var state = instance.progress.progress(player.getUUID()).flatMap(profile -> java.util.Optional.ofNullable(profile.get(skill))).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("fishing.ice_fishing")).findFirst().orElse(null);
@@ -1147,12 +1198,16 @@ public final class NeoForgeBootstrap {
         if (!level.getBlockState(pos.below(3)).is(net.minecraft.world.level.block.Blocks.WATER)) return;
         for (var x = -1; x <= 1; x++) for (var z = -1; z <= 1; z++) {
             var neighbor = pos.offset(x, 0, z);
+            if (!ClassicGate.area(level, neighbor)) continue;
             if (level.getBlockState(neighbor).is(net.minecraft.world.level.block.Blocks.ICE)) level.setBlock(neighbor, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
         }
     }
 
     private void onAnvilRepair(AnvilRepairEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && !event.getOutput().isEmpty() && event.getOutput().isDamageableItem()) {
+            if (!(player.containerMenu instanceof net.minecraft.world.inventory.AnvilMenu)
+                    || !(player.containerMenu instanceof AnvilAccess menu)
+                    || !menu.bigbangskills$getAccess().evaluate((world, pos) -> ClassicGate.allows(player, world, pos), false)) return;
             var input = event.getLeft();
             var repaired = input.getDamageValue() - event.getOutput().getDamageValue();
             var max = input.getMaxDamage();
@@ -1204,12 +1259,14 @@ public final class NeoForgeBootstrap {
 
     private void onAnimalTame(AnimalTameEvent event) {
         if (event.isCanceled() || !(event.getTamer() instanceof ServerPlayer player)) return;
+        if (!ClassicGate.allows(player, event.getAnimal())) return;
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(event.getAnimal().getType()).toString();
         awardActivity(player, SkillId.parse("bigbangskills:taming"), "animal_taming." + id, com.bigbangcraft.bigbangskills.api.XpSource.TAMING, false, true);
     }
 
     private void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
         if (event.isCanceled() || !(event.getEntity() instanceof ServerPlayer player)) return;
+        if (!ClassicGate.allows(player, event.getLevel(), event.getPos())) return;
         if (callOfWild(player, event.getLevel()) || blockCracker(player, event.getPos(), event.getLevel())) event.setCanceled(true);
     }
 
@@ -1219,6 +1276,7 @@ public final class NeoForgeBootstrap {
             var target = event.getPos().relative(event.getFace());
             player.level().getServer().execute(() -> markFluidPlacement(player.level(), target));
         }
+        if (!ClassicGate.allows(player, event.getLevel(), event.getPos())) return;
         if (remoteBlastMining(player, event.getPos(), event.getLevel())) { event.setCanceled(true); return; }
         if (activateBlockAbility(player, event.getLevel().getBlockState(event.getPos()))) event.setCanceled(true);
     }
@@ -1274,7 +1332,7 @@ public final class NeoForgeBootstrap {
                     formulas.value("taming.call_of_wild_max_horse_jump_strength")));
         }
         world.addFreshEntity(pet);
-        summonedPets.put(pet.getUUID(), new SummonedPet(pet, recipe.lifespanTicks()));
+        summonedPets.put(pet.getUUID(), new SummonedPet(player, pet, recipe.lifespanTicks()));
         awardActivity(player, skill, "call_of_the_wild", com.bigbangcraft.bigbangskills.api.XpSource.TAMING, false, true);
         return true;
     }
@@ -1304,6 +1362,7 @@ public final class NeoForgeBootstrap {
     }
 
     private boolean beastLore(ServerPlayer player, Entity entity) {
+        if (!ClassicGate.allows(player, entity)) return false;
         if (!player.isCrouching() || (!(entity instanceof net.minecraft.world.entity.TamableAnimal)
                 && !(entity instanceof net.minecraft.world.entity.animal.horse.AbstractHorse)) || progress == null) return false;
         var skill = SkillId.parse("bigbangskills:taming");
@@ -1332,6 +1391,7 @@ public final class NeoForgeBootstrap {
         if (event.isCanceled() || !(event.getEntity() instanceof ServerPlayer player)) return;
         if (event.getLevel().getBlockState(event.getPos()).getBlock() instanceof AbstractFurnaceBlock) recordSmeltingOwner(event.getPos(), event.getLevel(), player);
         if (event.getLevel().getBlockState(event.getPos()).getBlock() instanceof BrewingStandBlock) recordBrewingOwner(event.getPos(), event.getLevel(), player);
+        if (!ClassicGate.allows(player, event.getLevel(), event.getPos())) return;
         if (herbalismInteraction(player, event.getItemStack(), event.getPos(), event.getLevel())) { event.setCanceled(true); return; }
         var blockId = BuiltInRegistries.BLOCK.getKey(event.getLevel().getBlockState(event.getPos()).getBlock()).toString();
         if (blockId.equals(formulas.repairAnvilBlock()) && repair(player, event.getItemStack())) { event.setCanceled(true); return; }
@@ -1448,6 +1508,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onFall(LivingFallEvent event) {
+        if (!ClassicGate.allows(event.getEntity())) return;
         if (!(event.getEntity() instanceof ServerPlayer player) || progress == null) return;
         var profile = progress.progress(player.getUUID()).orElse(null);
         if (profile == null) return;
@@ -1458,9 +1519,9 @@ public final class NeoForgeBootstrap {
                 .multiply(BigDecimal.valueOf(Math.min(20, Math.max(0, event.getDistance() - 3))));
         if (hasFeatherFalling(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET))) amount = amount.multiply(gameplay.xpForAction(skill, "featherfall_multiplier"));
         var cooldown = acrobaticsTeleportCooldowns.computeIfPresent(player.getUUID(), (id, until) -> until > System.currentTimeMillis() ? until : null);
-        if (cooldown == null) progress.award(new SkillAwardAction(player.getUUID(), skill, amount,
-                com.bigbangcraft.bigbangskills.api.XpSource.FALL, "fall", ProgressionScope.server("default"), true, false, false, true));
-        if (effect.rollTriggered()) event.setDamageMultiplier((float) effect.damageMultiplier());
+        var result = cooldown == null ? progress.award(new SkillAwardAction(player.getUUID(), skill, amount,
+                com.bigbangcraft.bigbangskills.api.XpSource.FALL, "fall", ProgressionScope.server("default"), true, false, false, true)) : null;
+        if (result != null && result.accepted() && effect.rollTriggered()) event.setDamageMultiplier((float) effect.damageMultiplier());
     }
 
     private void awardActivity(ServerPlayer player, SkillId skill, String action, com.bigbangcraft.bigbangskills.api.XpSource source, boolean pvp, boolean pve) {
@@ -1509,6 +1570,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void replantHerbalism(ServerPlayer player, BlockState state, net.minecraft.core.BlockPos pos, net.minecraft.server.level.ServerLevel world) {
+        if (!ClassicGate.allows(player, world, pos)) return;
         if (progress == null || (formulas.value("herbalism.prevent_afk_leveling") > 0 && player.getVehicle() != null) || !herbalismMature(state)) return;
         var crop = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
         var replantKey = switch (crop) {
@@ -1773,6 +1835,7 @@ public final class NeoForgeBootstrap {
     }
 
     private int activateAbility(ServerPlayer player, String requestedSkill, String requestedAbility) {
+        if (!ClassicGate.allows(player)) return 0;
         var skill = parseSkill(requestedSkill);
         var definition = skill == null ? null : skills.get(skill).orElse(null);
         var current = progress == null ? null : progress.progress(player.getUUID()).orElse(null);
@@ -1894,6 +1957,7 @@ public final class NeoForgeBootstrap {
         breakAttempts.clear();
         var server = event.getServer();
         abilities.expire(Instant.now());
+        abilities.clearWhere(id -> !ClassicGate.allows(server.getPlayerList().getPlayer(id)));
         tickRuptures();
         tickSummonedPets();
         var tick = server.overworld().getGameTime();
@@ -1906,7 +1970,7 @@ public final class NeoForgeBootstrap {
     private void tickRuptures() {
         ruptures.entrySet().removeIf(entry -> {
             var rupture = entry.getValue();
-            if (!rupture.target.isAlive() || rupture.ticksRemaining-- <= 0) return true;
+            if (!rupture.target.isAlive() || !ClassicGate.allows(rupture.attacker, rupture.target) || rupture.ticksRemaining-- <= 0) return true;
             if (rupture.ticksRemaining % 10 == 0) rupture.target.hurt(rupture.target.damageSources().generic(), (float) rupture.damage);
             return false;
         });
@@ -1916,15 +1980,16 @@ public final class NeoForgeBootstrap {
         private final LivingEntity target;
         private double damage;
         private int ticksRemaining;
-        private RuptureState(LivingEntity target, double damage, int ticksRemaining) {
-            this.target = target; this.damage = damage; this.ticksRemaining = ticksRemaining;
+        private final ServerPlayer attacker;
+        private RuptureState(ServerPlayer attacker, LivingEntity target, double damage, int ticksRemaining) {
+            this.attacker = attacker; this.target = target; this.damage = damage; this.ticksRemaining = ticksRemaining;
         }
     }
 
     private void tickSummonedPets() {
         summonedPets.entrySet().removeIf(entry -> {
             var pet = entry.getValue();
-            if (!pet.entity.isAlive() || pet.ticksRemaining-- <= 0) {
+            if (!pet.entity.isAlive() || !ClassicGate.allows(pet.owner, pet.entity) || pet.ticksRemaining-- <= 0) {
                 if (pet.entity.isAlive()) pet.entity.discard();
                 return true;
             }
@@ -1935,8 +2000,9 @@ public final class NeoForgeBootstrap {
     private static final class SummonedPet {
         private final net.minecraft.world.entity.Entity entity;
         private int ticksRemaining;
-        private SummonedPet(net.minecraft.world.entity.Entity entity, int ticksRemaining) {
-            this.entity = entity; this.ticksRemaining = ticksRemaining;
+        private final ServerPlayer owner;
+        private SummonedPet(ServerPlayer owner, net.minecraft.world.entity.Entity entity, int ticksRemaining) {
+            this.owner = owner; this.entity = entity; this.ticksRemaining = ticksRemaining;
         }
     }
 

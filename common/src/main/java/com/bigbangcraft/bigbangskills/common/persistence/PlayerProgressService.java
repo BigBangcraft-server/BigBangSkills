@@ -89,6 +89,13 @@ public final class PlayerProgressService implements AutoCloseable {
     private volatile long lastDatabaseLatencyMillis;
     private ScheduledFuture<?> periodicFlush;
     private PendingXpLog recovery;
+    private java.util.function.Predicate<UUID> gameplayAllowed = id -> true;
+
+    /** Live game input only. Replay, SQL confirmations and explicit administration are not new gameplay. */
+    public void setGameplayGate(java.util.function.Predicate<UUID> gate) {
+        if (periodicFlush != null) throw new IllegalStateException("Already started");
+        gameplayAllowed = java.util.Objects.requireNonNull(gate);
+    }
     private CompletableFuture<Void> stop;
     private volatile boolean drainExpired;
 
@@ -201,6 +208,7 @@ public final class PlayerProgressService implements AutoCloseable {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
         if (entry.unloading || !accepting) return rejected("profile_unloading");
+        if (!gameplayAllowed.test(action.playerId())) return rejected("protected_activity");
         if (entry.progress == null || (recovery == null && entry.state == State.FAILED)) {
             if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return queueFull(entry, "profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(action, miningXp, woodcuttingXp, null));
@@ -214,6 +222,7 @@ public final class PlayerProgressService implements AutoCloseable {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
         if (entry.unloading || !accepting) return rejected("profile_unloading");
+        if (!gameplayAllowed.test(action.playerId())) return rejected("protected_activity");
         if (entry.progress == null || (recovery == null && entry.state == State.FAILED)) {
             if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return queueFull(entry, "profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(action, null, null, null));
@@ -227,6 +236,7 @@ public final class PlayerProgressService implements AutoCloseable {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
         if (entry.unloading || !accepting) return rejected("profile_unloading");
+        if (!gameplayAllowed.test(action.playerId())) return rejected("protected_activity");
         if (entry.progress == null || (recovery == null && entry.state == State.FAILED)) {
             if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return queueFull(entry, "profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(null, null, null, action));
