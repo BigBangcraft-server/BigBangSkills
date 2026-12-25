@@ -7,7 +7,7 @@ import subprocess as sp
 import time
 
 
-def throw_ball(client, xvfb, lab, game, xenv, verify):
+def throw_ball(client, xvfb, lab, game, xenv, verify, hold=0.15):
     display = xenv["DISPLAY"]
     verify(display, xvfb, display, xenv)
     path = Path("/proc") / str(client.pid)
@@ -55,7 +55,7 @@ def throw_ball(client, xvfb, lab, game, xenv, verify):
         time.sleep(.3)
         xtest.XTestFakeButtonEvent(d, 3, 1, 0)
         x11.XFlush(d)
-        time.sleep(.15)
+        time.sleep(hold)
         xtest.XTestFakeButtonEvent(d, 3, 0, 0)
         x11.XFlush(d)
     finally:

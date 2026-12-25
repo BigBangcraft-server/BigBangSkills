@@ -18,6 +18,7 @@ parser.add_argument("mods", type=Path, help="Read-only source mod JAR directory"
 parser.add_argument("--client-helper", type=Path, help="Existing offline client launcher with client_command")
 parser.add_argument("--case", choices=("without", "minimal", "complements"), action="append")
 parser.add_argument("--protected-jar", type=Path, action="append", default=[])
+parser.add_argument("--capture-only", action="store_true")
 args = parser.parse_args()
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
 lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml7-"))
@@ -125,32 +126,57 @@ def private_clients(server, server_log):
         raise TimeoutError(f"Client failed to join: {log}")
     try:
         a = create("SkillLabA", ":641")
-        b = create("SkillLabB", ":642")
         first = join("SkillLabA", a, 1)
-        join("SkillLabB", b, 1)
-        for name in ("SkillLabA", "SkillLabB"):
-            command(server, f"execute as {name} run skills pokemon")
-        command(server, "kick SkillLabA reconnect-check")
-        wait_log(server, server_log, "reconnect-check", 10)
-        stop_child(first)
-        first = join("SkillLabA", a, 2)
-        command(server, "list")
-        time.sleep(2)
-        print("Two clients joined; A reconnected", flush=True)
+        if not args.capture_only:
+            b = create("SkillLabB", ":642")
+            join("SkillLabB", b, 1)
+            for name in ("SkillLabA", "SkillLabB"):
+                command(server, f"execute as {name} run skills pokemon")
+            command(server, "kick SkillLabA reconnect-check")
+            wait_log(server, server_log, "reconnect-check", 10)
+            stop_child(first)
+            first = join("SkillLabA", a, 2)
+            command(server, "list")
+            time.sleep(2)
+            print("Two clients joined; A reconnected", flush=True)
         command(server, "fill -6 90 -6 6 90 6 minecraft:stone")
-        command(server, "tp SkillLabA 0.5 91 0.5 0 12")
-        command(server, "tp SkillLabB 5.5 91 0.5")
-        command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:master_ball")
-        command(server, "execute at SkillLabA positioned 0.5 91 4.5 run spawnpokemon bidoof level=2")
-        command(server, "execute at SkillLabA run tp SkillLabA ~ ~ ~ facing entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..10] eyes")
-        time.sleep(2)
+        command(server, "tp SkillLabA 0.5 91 0.5 0 25")
+        command(server, "givepokemonother SkillLabA caterpie level=5")
+        command(server, "givepokemonother SkillLabA weedle level=5")
+        command(server, "execute as SkillLabA run skills pokemon breeder comparar 1 2")
+        command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:master_ball 3")
+        command(server, "execute positioned 0.5 91 2.5 run spawnpokemon bidoof level=2")
+        command(server, "data merge entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,x=0,y=91,z=2,distance=..5] {NoAI:1b}")
+        aim = "execute at SkillLabA run tp SkillLabA ~ ~ ~ facing entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..8] eyes"
+        command(server, aim)
+        time.sleep(3)
         inp_spec = importlib.util.spec_from_file_location("capture_input", Path(__file__).with_name("pokemon-capture-input.py"))
         inp = importlib.util.module_from_spec(inp_spec)
         inp_spec.loader.exec_module(inp)
         _, game, xenv, xvfb = a
-        inp.throw_ball(first, xvfb, lab, game, xenv, verify)
-        wait_log(server, server_log, "Pokémon observed first hunter signal", 35)
+        for _ in range(3):
+            command(server, aim)
+            time.sleep(.4)
+            inp.throw_ball(first, xvfb, lab, game, xenv, verify)
+            try:
+                wait_log(server, server_log, "Pokémon observed first hunter signal", 8)
+                break
+            except TimeoutError:
+                command(server, "data get entity SkillLabA Inventory")
+        else:
+            raise AssertionError("Manual throw did not produce a capture signal")
         print("Real client completed a capture on a command-spawned fixture; observation only", flush=True)
+        command(server, "execute positioned 0.5 91 2.5 run spawnpokemon wooper level=2")
+        command(server, "data merge entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,x=0,y=91,z=2,distance=..5] {NoAI:1b}")
+        command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:pokedex_red")
+        command(server, aim)
+        time.sleep(2)
+        inp.throw_ball(first, xvfb, lab, game, xenv, verify, hold=5)
+        wait_log(server, server_log, "Pokémon observed first researcher signal", 12)
+        print("Native scan observed; command-spawned specimen must grant no XP", flush=True)
+        import sqlite3
+        with sqlite3.connect(lab / "minimal/world/bigbangskills-pokemon.sqlite") as store:
+            assert store.execute("SELECT count(*) FROM pokemon_action").fetchone()[0] == 0
     finally:
         stop_all()
 
