@@ -1,6 +1,7 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,7 +10,7 @@ import java.util.Locale;
 import java.util.Properties;
 
 record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer,
-                     boolean researcher, boolean clues, boolean activeContext) {
+                     boolean researcher, boolean clues, boolean compareIvs, boolean activeContext) {
     enum Mode {
         OFF("desligado"), OBSERVE("observação"), ACTIVE("piloto");
         final String label;
@@ -33,17 +34,18 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         // An installed activity requires a certified area/queue provider before active mode.
         // The active allowlist is intentionally limited to the minimal test stack.
         boolean minimal = FabricLoader.getInstance().getAllMods().stream()
-                .map(mod -> mod.getMetadata().getId())
                 .allMatch(PokemonConfig::minimalMod);
         return new PokemonConfig(Mode.valueOf(props.getProperty("mode", "observe").trim().toUpperCase(Locale.ROOT)),
                 flag(props, "hunter", true), flag(props, "breeder", true), flag(props, "trainer", true),
-                flag(props, "researcher", true), flag(props, "clues", false), minimal);
+                flag(props, "researcher", true), flag(props, "clues", false), flag(props, "compare-ivs", false), minimal);
     }
 
-    private static boolean minimalMod(String id) {
-        return id.startsWith("fabric-") || switch (id) {
-            case "java", "minecraft", "fabricloader", "cobblemon", "cobbreeding", "bigbangskills",
-                 "mixinextras", "sqlite-jdbc", "hikaricp", "mariadb_jdbc", "mysql_connector_j" -> true;
+    private static boolean minimalMod(ModContainer mod) {
+        var parent = mod.getContainingMod();
+        if (parent.isPresent()) return minimalMod(parent.orElseThrow());
+        return switch (mod.getMetadata().getId()) {
+            case "java", "minecraft", "fabricloader", "fabric-api", "fabric-language-kotlin",
+                 "cobblemon", "bigbangskills" -> true;
             default -> false;
         };
     }

@@ -21,7 +21,7 @@ public final class PokemonExtension {
     private final boolean compatible;
     private PokemonConfig config;
     private PokemonLedger ledger;
-    private AutoCloseable adapter;
+    private PokemonUi adapter;
 
     public PokemonExtension() {
         compatible = FabricLoader.getInstance().getModContainer("cobblemon")
@@ -39,7 +39,7 @@ public final class PokemonExtension {
             if (loaded.mode() == PokemonConfig.Mode.OFF) return;
             var type = Class.forName(ADAPTER);
             ledger = new PokemonLedger(server.getWorldPath(LevelResource.ROOT).resolve("bigbangskills-pokemon.sqlite"));
-            adapter = (AutoCloseable) type.getConstructor(MinecraftServer.class, PokemonConfig.class, PokemonLedger.class)
+            adapter = (PokemonUi) type.getConstructor(MinecraftServer.class, PokemonConfig.class, PokemonLedger.class)
                     .newInstance(server, loaded, ledger);
             config = loaded;
             LOG.info("BigBangSkills Pokémon mode={} adapter=1.8.4 activeContext={}", loaded.mode(), loaded.activeContext());
@@ -66,9 +66,28 @@ public final class PokemonExtension {
         if (!compatible) return;
         var pokemon = Commands.literal("pokemon").executes(c -> show(c.getSource(), null));
         for (var skill : PokemonSkill.values()) {
-            pokemon.then(Commands.literal(skill.id).executes(c -> show(c.getSource(), skill)));
+            var command = Commands.literal(skill.id).executes(c -> show(c.getSource(), skill));
+            if (skill == PokemonSkill.BREEDER) {
+                var slot = com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 6);
+                command.then(Commands.literal("comparar")
+                        .then(Commands.argument("primeiro", slot).then(Commands.argument("segundo", slot)
+                                .executes(c -> compare(c.getSource().getPlayerOrException(),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "primeiro"),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "segundo"))))));
+            }
+            pokemon.then(command);
         }
         root.then(pokemon);
+    }
+
+    private int compare(ServerPlayer player, int first, int second) {
+        if (adapter == null || config == null || !config.breeder() || !config.compareIvs()) {
+            player.sendSystemMessage(Component.literal("Comparação de IVs indisponível."));
+            return 0;
+        }
+        adapter.compare(player, first - 1, second - 1).forEach(
+                line -> player.sendSystemMessage(Component.literal(line)));
+        return 1;
     }
 
     public void appendLink(ServerPlayer player) {
@@ -101,7 +120,8 @@ public final class PokemonExtension {
                 int xp = rows.xp().getOrDefault(skill, 0);
                 int level = PokemonSkill.level(xp);
                 int next = level == 50 ? 0 : PokemonSkill.threshold(level + 1) - xp;
-                String state = current.skillEnabled(skill) ? "" : " · fonte suspensa";
+                String state = !current.skillEnabled(skill) ? " · desativada"
+                        : skill != PokemonSkill.RESEARCHER || !current.activeContext() ? " · somente observação" : "";
                 player.sendSystemMessage(Component.literal(skill.label + " · nível " + level
                         + " · " + xp + " XP · faltam " + next + state));
             }

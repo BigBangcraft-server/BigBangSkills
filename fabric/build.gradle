@@ -2,11 +2,25 @@ plugins { id 'fabric-loom' }
 
 base { archivesName = 'bigbangskills-fabric' }
 
+def cobblemonJar = providers.gradleProperty("cobblemonJar")
+def kotlinJar = providers.gradleProperty("cobblemonKotlinJar")
+if (cobblemonJar.isPresent() != kotlinJar.isPresent()) {
+    throw new GradleException("Set both -PcobblemonJar and -PcobblemonKotlinJar")
+}
+if (!cobblemonJar.isPresent()) {
+    sourceSets.main.java.exclude("**/pokemon/Cobblemon184.java")
+}
+
 dependencies {
+    if (cobblemonJar.isPresent()) {
+        modCompileOnly files(cobblemonJar.get())
+        compileOnly files(kotlinJar.get())
+    }
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.0'
     implementation project(':common')
     implementation project(':persistence-sql')
 
