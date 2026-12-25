@@ -284,6 +284,8 @@ def wild_battle(server, client, setup, verify, inp, nearby, balances, until_rece
         input_path = lab/f"battle-{step}.input"
         deadline = time.monotonic() + 45
         while not input_path.is_file() and time.monotonic() < deadline:
+            if any(skill == "trainer" for skill, _, _ in balances()):
+                break
             time.sleep(.3)
         if not input_path.is_file(): break
         x, y = map(int, input_path.read_text().split())
