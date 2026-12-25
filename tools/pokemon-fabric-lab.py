@@ -19,8 +19,9 @@ parser.add_argument("candidate", type=Path)
 parser.add_argument("runtime", type=Path, help="Disposable Fabric server runtime with classpath.txt")
 parser.add_argument("mods", type=Path, help="Read-only source mod JAR directory")
 parser.add_argument("--client-helper", type=Path, help="Existing offline client launcher with client_command")
-parser.add_argument("--case", choices=("without", "minimal", "complements"), action="append")
+parser.add_argument("--case", choices=("without", "minimal", "complements", "safari"), action="append")
 parser.add_argument("--protected-jar", type=Path, action="append", default=[])
+parser.add_argument("--safari-jar", type=Path, help="Unmodified BigBangSafari 0.1.0 for the native perimeter case")
 parser.add_argument("--capture-only", action="store_true")
 parser.add_argument("--natural", action="store_true")
 parser.add_argument("--battle", action="store_true", help="Enable and exercise experimental wild battle XP")
@@ -32,9 +33,11 @@ parser.add_argument("--display-base", type=int, default=641)
 args = parser.parse_args()
 assert 600 <= args.display_base <= 900
 assert not args.battle_only or args.battle and args.natural
+if args.case and "safari" in args.case and not (args.safari_jar and args.client_helper):
+    parser.error("The safari case requires --safari-jar and --client-helper")
 sys.dont_write_bytecode = True
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
-lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml9-"))
+lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-lab-"))
 print("Lab", lab, flush=True)
 env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "LANG") if key in os.environ}
 env.update(HOME=str(lab))
@@ -68,7 +71,7 @@ def stop_child(proc):
             proc.kill()
             proc.wait(timeout=5)
 
-def private_clients(server, server_log):
+def private_clients(server, server_log, case):
     spec = importlib.util.spec_from_file_location("offline_launcher", args.client_helper)
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
@@ -140,6 +143,9 @@ def private_clients(server, server_log):
     try:
         a = create("SkillLabA", f":{args.display_base}")
         first = join("SkillLabA", a, 1)
+        if case == "safari":
+            safari_perimeter(server, server_log, first)
+            return
         if not args.capture_only:
             b = create("SkillLabB", f":{args.display_base + 1}")
             join("SkillLabB", b, 1)
@@ -375,6 +381,52 @@ def spawn_pack(root):
             "presets":["natural"],"condition":{"canSeeSky":True,"biomes":["minecraft:plains"]}}]
     }))
 
+def safari_pack(root):
+    def position(x, y, z):
+        return {"x": x, "y": y, "z": z}
+
+    regions = [{"id": name, "name": name, "pads": [],
+                "species": [{"id": "cobblemon:caterpie", "weight": 1, "level": 5}]}
+               for name in ("floresta", "deserto", "oceano", "vale", "ruinas", "draconico")]
+    regions[0]["pads"].append({"id": "contexto_lab", "dimension": "minecraft:overworld",
+                               "min": position(8, 80, 8), "max": position(14, 96, 14),
+                               "entry": position(10, 91, 10), "encounter": position(13, 91, 13)})
+    (root / "config/bigbangsafari.json").write_text(json.dumps({
+        "seconds": 300, "attempts": 10, "weekendBonus": 3, "weekdayRegions": 6,
+        "pokeball": "cobblemon:safari_ball", "dailyFreeTicket": True, "regions": regions
+    }))
+
+
+def safari_perimeter(server, server_log, client):
+    client_log = lab / "SkillLabA-1.log"
+    command(server, "fill -2 90 -2 2 90 2 minecraft:stone")
+    command(server, "fill 8 90 8 14 90 14 minecraft:stone")
+    command(server, "tp SkillLabA 0.5 91 0.5")
+    command(server, "skillsadmin pokemon contexto SkillLabA")
+    wait_log(server, server_log, "bigbangsafari: UNKNOWN", 10)
+    command(server, "execute as SkillLabA run safari ingresso")
+    wait_log(client, client_log, "Ingresso diário retirado.", 10)
+    command(server, "execute as SkillLabA run safari entrar floresta")
+    wait_log(client, client_log, "/safari sair encerra a expedição", 15)
+    command(server, "skillsadmin pokemon contexto SkillLabA")
+    wait_log(server, server_log, "bigbangsafari: PROTECTED", 15)
+    command(server, "execute as SkillLabA run skills pokemon hunter pulso")
+    wait_log(client, client_log, "Pulso indisponível neste contexto.", 15)
+    command(server, "execute as SkillLabA run safari sair")
+    wait_log(client, client_log, "saída voluntária", 15)
+    command(server, "skillsadmin pokemon contexto SkillLabA")
+    for _ in range(30):
+        lines = [line for line in server_log.read_text().splitlines() if "bigbangsafari: " in line]
+        if len(lines) >= 3:
+            break
+        time.sleep(.3)
+    assert [line.split("bigbangsafari: ")[1].split()[0] for line in lines] == [
+        "UNKNOWN", "PROTECTED", "UNKNOWN"
+    ], lines
+    assert server_log.read_text().count("Contexto Pokemon: BLOQUEADO") == 3
+    print("Native Safari admission and exit: UNKNOWN → PROTECTED → UNKNOWN; Pulse denied", flush=True)
+
+
 def run_case(name, mods, use_clients=False):
     root = lab / name
     root.mkdir()
@@ -401,7 +453,9 @@ spawn-protection=0
     (root / "config/bigbangskills/pokemon.properties").write_text("mode=active\nclues=true\ncompare-ivs=true\n"
             + ("trainer-credit=true\n" if args.battle else "")
             + ("field-route=true\nacampamento=true\n" if args.benefits else "")
-            + ("pulso=true\n" if args.pulse else ""))
+            + ("pulso=true\n" if args.pulse or name == "safari" else ""))
+    if name == "safari":
+        safari_pack(root)
     if args.natural and name == "minimal":
         spawn_pack(root)
     log = root / "server.log"
@@ -422,8 +476,10 @@ spawn-protection=0
         else:
             assert not (root / "world/bigbangskills-pokemon.sqlite").exists()
             assert "adapter=1.8.4" not in log.read_text(errors="replace")
+            command(process, "skillsadmin pokemon contexto SkillLabA")
+            wait_log(process, log, "pokemon contexto SkillLabA<--[HERE]", 10)
         if use_clients:
-            private_clients(process, log)
+            private_clients(process, log, name)
         time.sleep(2)
         assert process.poll() is None
     finally:
@@ -436,6 +492,14 @@ spawn-protection=0
     assert process.returncode == 0
     assert "All dimensions are saved" in log.read_text(errors="replace")
     print(name, "boot, status and clean save passed", flush=True)
+    if name == "safari":
+        db = root / "world/bigbangskills-pokemon.sqlite"
+        with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
+            # A protected attempt never needs to initialize the ledger's lazy schema.
+            if conn.execute("SELECT 1 FROM sqlite_schema WHERE type='table'").fetchone():
+                assert conn.execute("SELECT count(*) FROM pokemon_action").fetchone() == (0,)
+                assert conn.execute("SELECT count(*) FROM pokemon_effect").fetchone() == (0,)
+        print("No Pokémon XP or effect reservation after the protected attempt", flush=True)
     if args.natural and name == "minimal" and use_clients:
         db = root / "world/bigbangskills-pokemon.sqlite"
         with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
@@ -451,14 +515,17 @@ spawn-protection=0
                 if args.pulse: wanted.append(("pulse", 1))
                 assert conn.execute("SELECT effect,count(*) FROM pokemon_effect GROUP BY effect ORDER BY effect").fetchall() == sorted(wanted)
                 print("Effect quotas survived server stop and readonly SQLite reopen", flush=True)
-        print("Capture and field receipts persisted across server stop and SQLite reopen", flush=True)
+        print("Expected field receipts persisted across server stop and SQLite reopen", flush=True)
 
 failed = []
 for name, mods, clients in (
     ("without", [api], False),
     ("minimal", core, bool(args.client_helper)),
     ("complements", core + complements + [str(p.resolve()) for p in args.protected_jar], False),
+    ("safari", core + [str(args.safari_jar.resolve())] if args.safari_jar else [], True),
 ):
+    if name == "safari" and (not args.safari_jar or not args.client_helper):
+        continue
     if args.case and name not in args.case:
         continue
     try:
