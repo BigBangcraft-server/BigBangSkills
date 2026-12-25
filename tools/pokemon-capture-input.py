@@ -30,7 +30,15 @@ def throw_ball(client, xvfb, lab, game, xenv, verify):
     xtest.XTestFakeButtonEvent.argtypes = xtest.XTestFakeKeyEvent.argtypes = [
         C.c_void_p, C.c_uint, C.c_int, C.c_ulong]
     x11.XKeysymToKeycode.argtypes = [C.c_void_p, C.c_ulong]
-    d = x11.XOpenDisplay(display.encode())
+    old_authority = os.environ.get("XAUTHORITY")
+    try:
+        os.environ["XAUTHORITY"] = xenv["XAUTHORITY"]
+        d = x11.XOpenDisplay(display.encode())
+    finally:
+        if old_authority is None:
+            os.environ.pop("XAUTHORITY", None)
+        else:
+            os.environ["XAUTHORITY"] = old_authority
     assert d
     try:
         x11.XSetInputFocus(d, window, 2, 0)
