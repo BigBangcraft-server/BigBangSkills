@@ -57,6 +57,19 @@ for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
           "progress.enableRecovery(", "progress.start(repository::initializeAsync)"))
     check(name + " shared gate", ordered(code, "ClassicGate.start(", "progress.setGameplayGate(",
           "progress.start(repository::initializeAsync)", "ClassicGate.stop("))
+    directory = root / name.lower() / "src/main"
+    hook = next(directory.glob("java/**/PlayerAttackMixin.java")).read_text()
+    config = next(directory.glob("resources/*mixins.json")).read_text()
+    check(name + " sample original strength and wrap primary only",
+          '"PlayerAttackMixin"' in config and ordered(hook, "getAttackStrengthScale(F)F", 'Share("strength")',
+          "sample.set(strength)", "return strength;", "WrapOperation", "entity/Entity;hurt(", 'Share("strength")',
+          "try (var hit = new DirectAttack(player, target, source, sample.get()))", "original.call(target, source, damage)"))
+    check(name + " deny synthetic hits and sweep before offensive effects", ordered(code,
+          "DirectAttack.claim(", "ClassicGate.damage(", "COMBAT_AREA.get()",
+          "getDirectEntity() == attacker && hit == null", "new CombatAction(",
+          "hit == null ? attacker.getAttackStrengthScale(0.5F) : hit.strength()", "combat.resolve("))
+    check(name + " receipt cannot outlive direct hit", ordered(code,
+          "value.hit() == null || value.hit().current()", "ClassicGate.damage(", "pending.receipt().settle("))
     check(name + " deny before combat calculation", ordered(code,
           "float modifyIncomingDamage(" if name == "Fabric" else "void onIncomingDamage(",
           "ClassicGate.damage(", "resolveDodge(", "combat.resolve(", "PENDING_COMBAT.get().addLast("))

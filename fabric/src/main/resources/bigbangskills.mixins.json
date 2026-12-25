@@ -2,5 +2,5 @@
   "required": true,
   "package": "com.bigbangcraft.bigbangskills.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["AnvilAccess", "FishingHookMixin", "TamableAnimalMixin", "LivingEntityMixin", "AnimalMixin", "MobMixin", "NetherPortalBlockMixin", "PistonBaseBlockMixin", "LiquidBlockMixin", "BlockMixin", "AnvilMenuMixin", "AbstractFurnaceBlockEntityMixin", "AbstractCookingRecipeMixin", "BrewingStandBlockEntityMixin", "HopperBlockEntityMixin", "AbstractArrowMixin", "ExplosionMixin", "ItemEntityMixin", "ServerPlayerMixin", "DamageCommandMixin", "FurnaceResultSlotMixin"]
+  "mixins": ["AnvilAccess", "FishingHookMixin", "TamableAnimalMixin", "LivingEntityMixin", "AnimalMixin", "MobMixin", "NetherPortalBlockMixin", "PistonBaseBlockMixin", "LiquidBlockMixin", "BlockMixin", "AnvilMenuMixin", "AbstractFurnaceBlockEntityMixin", "AbstractCookingRecipeMixin", "BrewingStandBlockEntityMixin", "HopperBlockEntityMixin", "AbstractArrowMixin", "ExplosionMixin", "ItemEntityMixin", "PlayerAttackMixin", "ServerPlayerMixin", "DamageCommandMixin", "FurnaceResultSlotMixin"]
 }

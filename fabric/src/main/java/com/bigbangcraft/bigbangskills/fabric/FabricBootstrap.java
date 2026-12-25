@@ -30,6 +30,7 @@ import com.bigbangcraft.bigbangskills.common.skill.SkillMessageFormatter;
 import com.bigbangcraft.bigbangskills.common.skill.SkillMessages;
 import com.bigbangcraft.bigbangskills.common.skill.SkillRegistry;
 import com.bigbangcraft.bigbangskills.common.skill.CombatAction;
+import com.bigbangcraft.bigbangskills.common.skill.DirectAttack;
 import com.bigbangcraft.bigbangskills.common.skill.CombatReceipt;
 import com.bigbangcraft.bigbangskills.common.skill.CombatSkillEngine;
 import com.bigbangcraft.bigbangskills.common.skill.AcrobaticsEngine;
@@ -500,6 +501,7 @@ public final class FabricBootstrap implements ModInitializer {
 
     public static float modifyIncomingDamage(LivingEntity entity, net.minecraft.world.damagesource.DamageSource source, float amount) {
         if (Boolean.TRUE.equals(ADMIN_DAMAGE.get())) return amount;
+        var hit = DirectAttack.claim(source.getDirectEntity(), entity, source);
         if (!(entity instanceof ServerPlayer) && !(entity instanceof net.minecraft.world.entity.TamableAnimal)
                 && attacker(source) == null) return amount;
         if (blockedShot(source.getDirectEntity()) || !ClassicGate.damage(entity, source)) return amount;
@@ -543,16 +545,18 @@ public final class FabricBootstrap implements ModInitializer {
         var attacker = attacker(source);
         if (attacker != null && attacker != entity && ClassicGate.allows(attacker) && instance.progress != null && !COMBAT_AREA.get()
                 && !attacker.isCreative() && !attacker.isSpectator() && !(attacker instanceof net.fabricmc.fabric.api.entity.FakePlayer)) {
+            // A sweep or synthetic direct hit has no primary sample. Preserve vanilla damage.
+            if (source.getDirectEntity() == attacker && hit == null) return reduced;
             var skill = instance.combatSkill(source, attacker);
             var combatProfile = progressProfile(instance, attacker);
             if (skill != null && combatProfile != null) {
                 var pvp = entity instanceof ServerPlayer;
                 var targetId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
                 var quality = armorQuality(entity);
-                var action = new CombatAction(attacker.getUUID(), skill, BuiltInRegistries.ITEM.getKey(attacker.getMainHandItem().getItem()).toString(), instance.combatXp(source, entity, targetId, skill, pvp), reduced, attacker.getAttackStrengthScale(0.5F), pvp, quality > 0, quality, instance.abilityActive(attacker, skill), ProgressionScope.server("default"));
+                var action = new CombatAction(attacker.getUUID(), skill, BuiltInRegistries.ITEM.getKey(attacker.getMainHandItem().getItem()).toString(), instance.combatXp(source, entity, targetId, skill, pvp), reduced, hit == null ? attacker.getAttackStrengthScale(0.5F) : hit.strength(), pvp, quality > 0, quality, instance.abilityActive(attacker, skill), ProgressionScope.server("default"));
                 var resolution = instance.combat.resolve(combatProfile, action);
                 PENDING_COMBAT.get().addLast(new PendingCombat(attacker, entity, source,
-                        new CombatReceipt(resolution, action.baseXp(), entity.getHealth())));
+                        new CombatReceipt(resolution, action.baseXp(), entity.getHealth()), hit));
                 return (float) ((reduced + resolution.effect().bonusDamage()) * resolution.effect().damageMultiplier());
             }
         }
@@ -1510,7 +1514,8 @@ public final class FabricBootstrap implements ModInitializer {
         PendingCombat pending = null;
         while (iterator.hasNext()) {
             var value = iterator.next();
-            if (value.attacker() == attacker && value.target() == target && value.source() == source) {
+            if (value.attacker() == attacker && value.target() == target && value.source() == source
+                    && (value.hit() == null || value.hit().current())) {
                 iterator.remove();
                 pending = value;
                 break;
@@ -1528,7 +1533,7 @@ public final class FabricBootstrap implements ModInitializer {
         }
     }
 
-    private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source, CombatReceipt receipt) {}
+    private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source, CombatReceipt receipt, DirectAttack hit) {}
 
     private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force, boolean allowed) {}
 

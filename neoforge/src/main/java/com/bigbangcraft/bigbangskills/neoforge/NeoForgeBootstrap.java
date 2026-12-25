@@ -30,6 +30,7 @@ import com.bigbangcraft.bigbangskills.common.skill.SkillMessageFormatter;
 import com.bigbangcraft.bigbangskills.common.skill.SkillMessages;
 import com.bigbangcraft.bigbangskills.common.skill.SkillRegistry;
 import com.bigbangcraft.bigbangskills.common.skill.CombatAction;
+import com.bigbangcraft.bigbangskills.common.skill.DirectAttack;
 import com.bigbangcraft.bigbangskills.common.skill.CombatReceipt;
 import com.bigbangcraft.bigbangskills.common.skill.CombatResolution;
 import com.bigbangcraft.bigbangskills.common.skill.CombatSkillEngine;
@@ -482,7 +483,7 @@ public final class NeoForgeBootstrap {
         return origin == null || !origin.allowed();
     }
     private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source,
-                                 CombatReceipt receipt) {}
+                                 CombatReceipt receipt, DirectAttack hit) {}
 
     private String brewingKey(net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos) {
         return world.dimension().location() + ":" + pos.asLong();
@@ -687,6 +688,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onIncomingDamage(LivingIncomingDamageEvent event) {
+        var hit = DirectAttack.claim(event.getSource().getDirectEntity(), event.getEntity(), event.getSource());
         if (!(event.getEntity() instanceof ServerPlayer) && !(event.getEntity() instanceof net.minecraft.world.entity.TamableAnimal)
                 && attacker(event.getSource()) == null) return;
         if (blockedShot(event.getSource().getDirectEntity()) || !ClassicGate.damage(event.getEntity(), event.getSource())) return;
@@ -755,6 +757,8 @@ public final class NeoForgeBootstrap {
         var attacker = attacker(event.getSource());
         if (attacker == null || !ClassicGate.allows(attacker) || progress == null || event.getEntity() == attacker || COMBAT_AREA.get()
                 || attacker.isCreative() || attacker.isSpectator() || attacker instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
+        // A sweep or synthetic direct hit has no primary sample. Preserve vanilla damage.
+        if (event.getSource().getDirectEntity() == attacker && hit == null) return;
         var skill = combatSkill(event.getSource(), attacker);
         if (skill == null) return;
         var profile = progress.progress(attacker.getUUID()).orElse(null);
@@ -767,18 +771,19 @@ public final class NeoForgeBootstrap {
         var action = new CombatAction(attacker.getUUID(), skill,
                 BuiltInRegistries.ITEM.getKey(attacker.getMainHandItem().getItem()).toString(),
                 baseXp, event.getAmount(),
-                attacker.getAttackStrengthScale(0.5F), pvp, quality > 0, quality,
+                hit == null ? attacker.getAttackStrengthScale(0.5F) : hit.strength(), pvp, quality > 0, quality,
                 abilityActive(attacker, skill), ProgressionScope.server("default"));
         CombatResolution resolution = combat.resolve(profile, action);
         var effect = resolution.effect();
         event.setAmount((event.getAmount() + (float) effect.bonusDamage()) * (float) effect.damageMultiplier());
         PENDING_COMBAT.get().addLast(new PendingCombat(attacker, target, event.getSource(),
-                new CombatReceipt(resolution, baseXp, target.getHealth())));
+                new CombatReceipt(resolution, baseXp, target.getHealth()), hit));
     }
 
     private void onDamagePost(LivingDamageEvent.Post event) {
         var pending = PENDING_COMBAT.get().reversed().stream()
-                .filter(value -> value.target() == event.getEntity() && value.source() == event.getSource())
+                .filter(value -> value.target() == event.getEntity() && value.source() == event.getSource()
+                        && (value.hit() == null || value.hit().current()))
                 .findFirst().orElse(null);
         if (pending == null || progress == null) return;
         PENDING_COMBAT.get().removeLastOccurrence(pending);
