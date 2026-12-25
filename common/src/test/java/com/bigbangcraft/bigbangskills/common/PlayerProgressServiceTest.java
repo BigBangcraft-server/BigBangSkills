@@ -49,6 +49,24 @@ class PlayerProgressServiceTest {
         service.shutdown();
     }
 
+    @Test void shutdownMustReportAnUnflushedBatch() {
+        var repository = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var service = new PlayerProgressService(repository, registry, new GameplayService(registry),
+                new RuntimePersistenceConfig(60, 1, 2, 8, List.of(Duration.ofSeconds(1))),
+                Runnable::run, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        service.start(() -> CompletableFuture.completedFuture(null));
+        var player = UUID.randomUUID();
+        service.load(player, SCOPE);
+        repository.load.complete(Optional.empty());
+        assertTrue(service.adminSet(player, MINING, BigDecimal.TEN, SCOPE, "test").toCompletableFuture().join().accepted());
+        // Deliberately never acknowledge repository.save.
+        var failure = assertThrows(java.util.concurrent.CompletionException.class,
+                () -> service.shutdown().toCompletableFuture().join());
+        assertInstanceOf(java.util.concurrent.TimeoutException.class, failure.getCause());
+        assertEquals(1, service.status().pendingOperations());
+    }
+
     @Test void adminSetUpdatesRuntimeCacheAndQueuesPersistence() {
         var repository = new ControlledRepository();
         var registry = DefaultSkills.registry();

@@ -423,11 +423,13 @@ public final class PlayerProgressService implements AutoCloseable {
         flush();
         var futures = entries.values().stream().map(entry -> entry.unload).toArray(CompletableFuture[]::new);
         var result = CompletableFuture.allOf(futures).orTimeout(config.shutdownFlushTimeoutSeconds(), TimeUnit.SECONDS);
-        return result.handle((ignored, failure) -> {
+        return result.whenComplete((ignored, failure) -> {
             if (failure != null) log.accept("BigBangSkills shutdown flush timed out; cached players=" + entries.size() + ", pending operations=" + status().pendingOperations());
-            repository.close();
-            scheduler.shutdown();
-            return null;
+            try {
+                repository.close();
+            } finally {
+                scheduler.shutdown();
+            }
         });
     }
 
