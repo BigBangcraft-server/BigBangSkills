@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Properties;
 
 record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer,
-                     boolean researcher, boolean clues, boolean compareIvs, boolean trainerCredit, boolean activeContext) {
+                     boolean researcher, boolean clues, boolean compareIvs, boolean trainerCredit, boolean fieldRoute, boolean camp, boolean pulse, boolean activeContext) {
     enum Mode {
         OFF("desligado"), OBSERVE("observação"), ACTIVE("piloto");
         final String label;
@@ -31,7 +31,7 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         if (Files.exists(file)) {
             try (var reader = Files.newBufferedReader(file)) { props.load(reader); }
         }
-        for (String effect : new String[]{"pulso", "reembolso", "incubacao", "bonus-xp", "acampamento", "eclosao-xp"}) {
+        for (String effect : new String[]{"reembolso", "incubacao", "bonus-xp", "eclosao-xp"}) {
             if (flag(props, effect, false)) throw new IllegalArgumentException("Efeito ainda não homologado: " + effect);
         }
         // An installed activity requires a certified area/queue provider before active mode.
@@ -41,7 +41,8 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         return new PokemonConfig(Mode.valueOf(props.getProperty("mode", "observe").trim().toUpperCase(Locale.ROOT)),
                 flag(props, "hunter", true), flag(props, "breeder", true), flag(props, "trainer", true),
                 flag(props, "researcher", true), flag(props, "clues", false), flag(props, "compare-ivs", false),
-                flag(props, "trainer-credit", false), minimal);
+                flag(props, "trainer-credit", false), flag(props, "field-route", false),
+                flag(props, "acampamento", false), flag(props, "pulso", false), minimal);
     }
 
     private static boolean minimalMod(ModContainer mod) {

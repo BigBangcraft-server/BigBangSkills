@@ -29,6 +29,9 @@ public final class PokemonExtension {
                 .orElse(false);
         if (compatible) {
             ServerLifecycleEvents.SERVER_STARTED.register(this::start);
+            net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+                if (adapter != null) adapter.tick();
+            });
             ServerLifecycleEvents.SERVER_STOPPING.register(server -> stop());
         }
     }
@@ -75,9 +78,32 @@ public final class PokemonExtension {
                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "primeiro"),
                                         com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "segundo"))))));
             }
+            if (skill == PokemonSkill.RESEARCHER) {
+                command.then(Commands.literal("rota")
+                        .then(Commands.argument("especie", net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                                .executes(c -> adapter == null ? unavailable(c.getSource()) : adapter.route(
+                                        c.getSource().getPlayerOrException(),
+                                        net.minecraft.commands.arguments.ResourceLocationArgument.getId(c, "especie").toString()))));
+            }
+            if (skill == PokemonSkill.TRAINER) {
+                command.then(Commands.literal("acampar")
+                        .then(Commands.argument("espaco", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 6))
+                                .executes(c -> adapter == null ? unavailable(c.getSource()) : adapter.camp(
+                                        c.getSource().getPlayerOrException(),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "espaco") - 1))));
+            }
+            if (skill == PokemonSkill.HUNTER) {
+                command.then(Commands.literal("pulso").executes(c -> adapter == null
+                        ? unavailable(c.getSource()) : adapter.pulse(c.getSource().getPlayerOrException())));
+            }
             pokemon.then(command);
         }
         root.then(pokemon);
+    }
+
+    private int unavailable(CommandSourceStack source) {
+        source.sendSystemMessage(Component.literal("Skills Pokémon indisponíveis."));
+        return 0;
     }
 
     private int compare(ServerPlayer player, int first, int second) {

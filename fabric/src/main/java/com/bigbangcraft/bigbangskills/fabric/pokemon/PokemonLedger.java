@@ -5,6 +5,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.time.DayOfWeek;
@@ -31,8 +32,20 @@ public final class PokemonLedger implements AutoCloseable {
                 return thread;
             });
 
+    private boolean schemaReady;
+
     PokemonLedger(Path path) {
-        url = "jdbc:sqlite:" + path.toAbsolutePath();
+        var file = path.toAbsolutePath();
+        try {
+            java.nio.file.Files.createFile(file);
+        } catch (java.nio.file.FileAlreadyExistsException present) {
+            if (!java.nio.file.Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IllegalArgumentException("Pokémon ledger must be a regular file", present);
+            }
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+        url = "jdbc:sqlite:" + file;
     }
 
     CompletableFuture<Result> submit(Action action) {
@@ -58,6 +71,75 @@ public final class PokemonLedger implements AutoCloseable {
             }
             return new View(Map.copyOf(xp), List.copyOf(habitats));
         });
+    }
+
+    enum Effect {
+        ROUTE("route", 10, Duration.ofHours(1)), CAMP("camp", 6, null), PULSE("pulse", 8, Duration.ofHours(1));
+        final String id;
+        final int limit;
+        final Duration window;
+        Effect(String id, int limit, Duration window) {
+            this.id = id;
+            this.limit = limit;
+            this.window = window;
+        }
+    }
+
+    enum Use { RESERVED, REPLAY, COOLDOWN, LIMIT, INELIGIBLE }
+
+    CompletableFuture<Use> reserveEffect(Effect effect, UUID player, String root, Instant time, Duration cooldown) {
+        return execute(c -> {
+            String owner = player.toString();
+            String day = time.atZone(ZONE).toLocalDate().toString();
+            String floor = Long.toString(time.minus(cooldown).toEpochMilli());
+            try (var tx = c.createStatement()) {
+                tx.execute("BEGIN IMMEDIATE");
+                try {
+                    Use result;
+                    if (count(c, "SELECT count(*) FROM pokemon_effect WHERE effect=? AND root=?", effect.id, root) > 0) {
+                        result = Use.REPLAY;
+                    } else if (!eligibleEffect(c, effect, owner, root)) {
+                        result = Use.INELIGIBLE;
+                    } else if (count(c, "SELECT count(*) FROM pokemon_effect WHERE player=? AND effect=? AND stamp>?",
+                            owner, effect.id, floor) > 0) {
+                        result = Use.COOLDOWN;
+                    } else if (effectCount(c, effect, owner, day, time) >= effect.limit) {
+                        result = Use.LIMIT;
+                    } else {
+                        try (var insert = c.prepareStatement("INSERT INTO pokemon_effect VALUES(?,?,?,?,?)")) {
+                            bind(insert, effect.id, root, owner, day);
+                            insert.setLong(5, time.toEpochMilli());
+                            if (insert.executeUpdate() != 1) throw new SQLException("Expected one effect reservation");
+                        }
+                        result = Use.RESERVED;
+                    }
+                    tx.execute("COMMIT");
+                    return result;
+                } catch (SQLException | RuntimeException failure) {
+                    try { tx.execute("ROLLBACK"); }
+                    catch (SQLException rollback) { failure.addSuppressed(rollback); }
+                    throw failure;
+                }
+            }
+        });
+    }
+
+    private static boolean eligibleEffect(Connection c, Effect effect, String player, String root) throws SQLException {
+        return switch (effect) {
+            case ROUTE -> count(c, "SELECT count(*) FROM pokemon_action WHERE player=? AND skill='researcher' AND xp>0",
+                    player) > 0;
+            case CAMP -> count(c, "SELECT count(*) FROM pokemon_action WHERE player=? AND skill='trainer' AND root=? AND xp>0",
+                    player, root) == 1;
+            case PULSE -> count(c, "SELECT coalesce(sum(xp), 0) FROM pokemon_action WHERE player=? AND skill='hunter'",
+                    player) >= PokemonSkill.threshold(10);
+        };
+    }
+
+    private static int effectCount(Connection c, Effect effect, String player, String day, Instant time) throws SQLException {
+        if (effect.window == null) return count(c, "SELECT count(*) FROM pokemon_effect WHERE player=? AND effect=? AND day=?",
+                player, effect.id, day);
+        return count(c, "SELECT count(*) FROM pokemon_effect WHERE player=? AND effect=? AND stamp>?",
+                player, effect.id, Long.toString(time.minus(effect.window).toEpochMilli()));
     }
 
     private Result apply(Connection c, Action a) throws SQLException {
@@ -179,7 +261,25 @@ public final class PokemonLedger implements AutoCloseable {
                 try (var c = DriverManager.getConnection(url); var statement = c.createStatement()) {
                     statement.execute("PRAGMA busy_timeout=3000");
                     statement.execute("PRAGMA synchronous=FULL");
-                    statement.execute("""
+                    if (!schemaReady) {
+                        initialize(statement);
+                        schemaReady = true;
+                    }
+                    future.complete(task.run(c));
+                } catch (SQLException | RuntimeException failure) {
+                    future.completeExceptionally(failure);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException busy) {
+            future.completeExceptionally(busy);
+        }
+        return future;
+    }
+
+    private static void initialize(java.sql.Statement statement) throws SQLException {
+        statement.execute("BEGIN IMMEDIATE");
+        try {
+            statement.execute("""
                             CREATE TABLE IF NOT EXISTS pokemon_action(
                               root TEXT PRIMARY KEY, player TEXT NOT NULL, skill TEXT NOT NULL,
                               subject TEXT NOT NULL, species TEXT NOT NULL, biome TEXT NOT NULL,
@@ -191,15 +291,19 @@ public final class PokemonLedger implements AutoCloseable {
                             CREATE INDEX IF NOT EXISTS pokemon_profile ON pokemon_action(player,skill,day,species,biome)
                             """);
                     statement.execute("CREATE INDEX IF NOT EXISTS pokemon_subject ON pokemon_action(subject,skill)");
-                    future.complete(task.run(c));
-                } catch (SQLException | RuntimeException failure) {
-                    future.completeExceptionally(failure);
-                }
-            });
-        } catch (java.util.concurrent.RejectedExecutionException busy) {
-            future.completeExceptionally(busy);
+                    statement.execute("""
+                            CREATE TABLE IF NOT EXISTS pokemon_effect(
+                              effect TEXT NOT NULL, root TEXT NOT NULL, player TEXT NOT NULL,
+                              day TEXT NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(effect,root)
+                            )
+                            """);
+                    statement.execute("CREATE INDEX IF NOT EXISTS pokemon_effect_quota ON pokemon_effect(player,effect,stamp)");
+            statement.execute("COMMIT");
+        } catch (SQLException failure) {
+            try { statement.execute("ROLLBACK"); }
+            catch (SQLException rollback) { failure.addSuppressed(rollback); }
+            throw failure;
         }
-        return future;
     }
 
     @Override public void close() {
