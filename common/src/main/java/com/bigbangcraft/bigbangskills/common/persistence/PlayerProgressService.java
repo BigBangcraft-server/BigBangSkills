@@ -267,6 +267,19 @@ public final class PlayerProgressService implements AutoCloseable {
 
     public State state(UUID playerId) { var entry = entries.get(playerId); return entry == null ? State.FAILED : entry.state; }
 
+    public record ResetSummary(int accepted, int requested) {}
+
+    /** Reports per-skill acceptance. Online writes still need their normal flush. */
+    public CompletionStage<ResetSummary> adminReset(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId requested,
+                                                     ProgressionScope scope) {
+        var ids = requested == null ? registry.snapshot().keySet().stream().filter(id -> !SkillRelationships.isChild(id))
+                : java.util.stream.Stream.of(requested);
+        var outcomes = ids.map(id -> adminSet(playerId, id, BigDecimal.ZERO, scope, "admin_reset")
+                .toCompletableFuture()).toList();
+        return CompletableFuture.allOf(outcomes.toArray(CompletableFuture[]::new)).thenApply(ignored ->
+                new ResetSummary((int) outcomes.stream().filter(result -> result.join().accepted()).count(), outcomes.size()));
+    }
+
     /** MAIN THREAD API; offline reads/writes stay on the repository executor. */
     public CompletionStage<AdminResult> adminSet(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, BigDecimal totalXp, ProgressionScope scope, String reason) {
         if (!accepting || !validAdminAmount(totalXp) || totalXp.signum() < 0) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "invalid_xp"));

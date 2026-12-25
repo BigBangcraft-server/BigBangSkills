@@ -1226,9 +1226,11 @@ public final class FabricBootstrap implements ModInitializer {
         if (player == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Unknown player; use an online name or cached UUID")); return 0; }
         var requested = requestedSkill == null ? null : parseSkill(requestedSkill);
         if (requestedSkill != null && requested == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Unknown skill")); return 0; }
-        var ids = requested == null ? skills.snapshot().keySet() : java.util.Set.of(requested);
-        var futures = ids.stream().map(skill -> progress.adminSet(player, skill, BigDecimal.ZERO, ProgressionScope.server("default"), "admin_reset").toCompletableFuture()).toArray(CompletableFuture[]::new);
-        CompletableFuture.allOf(futures).whenComplete((ignored, failure) -> source.getServer().execute(() -> source.sendSystemMessage(net.minecraft.network.chat.Component.literal(failure == null ? "BigBangSkills reset completed" : "BigBangSkills reset failed: " + failure.getMessage()))));
+        if (progress == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Skills unavailable")); return 0; }
+        progress.adminReset(player, requested, ProgressionScope.server("default")).whenComplete((summary, failure) ->
+                source.getServer().execute(() -> source.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                        failure == null ? "BigBangSkills reset accepted " + summary.accepted() + "/" + summary.requested()
+                                + " (online changes pending flush)" : "BigBangSkills reset failed, check individual skills"))));
         return 1;
     }
 

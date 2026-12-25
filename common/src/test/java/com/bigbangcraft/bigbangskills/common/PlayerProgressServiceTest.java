@@ -49,6 +49,30 @@ class PlayerProgressServiceTest {
         service.shutdown();
     }
 
+    @Test void resetCountsOnlyAcceptedWritesAndSkipsDerivedSkillsInBulk() {
+        var repository = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var service = new PlayerProgressService(repository, registry, new GameplayService(registry), config(),
+                Runnable::run, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        service.start(() -> CompletableFuture.completedFuture(null));
+        var player = UUID.randomUUID();
+        try {
+            service.load(player, SCOPE);
+            assertEquals(new PlayerProgressService.ResetSummary(0, 1),
+                    service.adminReset(player, MINING, SCOPE).toCompletableFuture().join());
+            repository.load.complete(Optional.empty());
+            assertEquals(new PlayerProgressService.ResetSummary(0, 1),
+                    service.adminReset(player, SkillId.parse("bigbangskills:salvage"), SCOPE).toCompletableFuture().join());
+            assertTrue(service.adminSet(player, MINING, BigDecimal.TEN, SCOPE, "test").toCompletableFuture().join().accepted());
+            assertEquals(new PlayerProgressService.ResetSummary(17, 17),
+                    service.adminReset(player, null, SCOPE).toCompletableFuture().join());
+            assertEquals(0, service.progress(player).orElseThrow().get(MINING).totalXp().signum());
+        } finally {
+            repository.save.complete(true);
+            service.shutdown().toCompletableFuture().join();
+        }
+    }
+
     @Test void shutdownMustReportAnUnflushedBatch() {
         var repository = new ControlledRepository();
         var registry = DefaultSkills.registry();
