@@ -1098,6 +1098,7 @@ public final class FabricBootstrap implements ModInitializer {
             if (progress != null) progress.load(handler.getPlayer().getUUID(), com.bigbangcraft.bigbangskills.api.ProgressionScope.server("default"));
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { lastAbilityFeedback.remove(handler.getPlayer().getUUID()); notifications.clear(handler.getPlayer().getUUID()); abilities.clear(handler.getPlayer().getUUID()); if (progress != null) progress.unload(handler.getPlayer().getUUID()); });
+        pokemonExtension = new com.bigbangcraft.bigbangskills.fabric.pokemon.PokemonExtension();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> registerCommands(dispatcher));
         LOGGER.info("BigBangSkills Fabric adapter loaded with gathering skill dispatch");
     }
@@ -1127,11 +1128,14 @@ public final class FabricBootstrap implements ModInitializer {
         if (progress != null) progress.shutdown().whenComplete((ignored, failure) -> { if (failure != null) LOGGER.error("BigBangSkills shutdown flush failed", failure); });
     }
 
+    private com.bigbangcraft.bigbangskills.fabric.pokemon.PokemonExtension pokemonExtension;
+
     private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         var skillsCommand = Commands.literal("skills").executes(context -> sendOverview(context.getSource().getPlayerOrException()));
         skillsCommand.then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendSkill(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"))));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"))))));
         skillsCommand.then(Commands.literal("top").executes(context -> sendTop(context.getSource(), "mining")).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendTop(context.getSource(), StringArgumentType.getString(context, "skill")))));
+        pokemonExtension.addCommands(skillsCommand);
         dispatcher.register(skillsCommand);
         dispatcher.register(adminCommands());
     }
@@ -1249,6 +1253,7 @@ public final class FabricBootstrap implements ModInitializer {
     private int sendOverview(ServerPlayer player) {
         if (progress == null || progress.progress(player.getUUID()).isEmpty()) { player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.loading", SkillMessages.locale(player.clientInformation().language())))); return 0; }
         SkillMessageFormatter.overview(progress.progress(player.getUUID()).orElseThrow(), skills, SkillMessages.locale(player.clientInformation().language())).forEach(line -> player.sendSystemMessage(net.minecraft.network.chat.Component.literal(line)));
+        pokemonExtension.appendLink(player);
         return 1;
     }
 
