@@ -712,19 +712,21 @@ public final class NeoForgeBootstrap {
         CombatResolution resolution = combat.resolve(profile, action);
         var effect = resolution.effect();
         event.setAmount((event.getAmount() + (float) effect.bonusDamage()) * (float) effect.damageMultiplier());
-        applyCombatEffect(attacker, event.getEntity(), effect, event.getSource(), event.getAmount(), skillConfig.rule(skill).pvp());
         PENDING_COMBAT.get().addLast(new PendingCombat(attacker, target, event.getSource(), baseXp, resolution));
     }
 
     private void onDamagePost(LivingDamageEvent.Post event) {
-        var pending = PENDING_COMBAT.get().stream()
+        var pending = PENDING_COMBAT.get().reversed().stream()
                 .filter(value -> value.target() == event.getEntity() && value.source() == event.getSource())
                 .findFirst().orElse(null);
         if (pending == null || progress == null) return;
-        PENDING_COMBAT.get().remove(pending);
+        PENDING_COMBAT.get().removeLastOccurrence(pending);
+        if (!(event.getNewDamage() > 0)) return;
         var result = progress.award(pending.resolution().withAwardAmount(combat.xpForDamage(pending.baseXp(), event.getNewDamage())).award());
         if (!result.accepted()) return;
         var attacker = pending.attacker();
+        applyCombatEffect(attacker, pending.target(), pending.resolution().effect(), event.getSource(),
+                event.getNewDamage(), skillConfig.rule(result.skillId()).pvp());
         notifications.recordXp(attacker.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(attacker, feedback));
     }
 
@@ -1855,6 +1857,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
+        PENDING_COMBAT.remove();
         breakAttempts.clear();
         var server = event.getServer();
         abilities.expire(Instant.now());

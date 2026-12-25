@@ -523,7 +523,7 @@ public final class FabricBootstrap implements ModInitializer {
                 var quality = armorQuality(entity);
                 var action = new CombatAction(attacker.getUUID(), skill, BuiltInRegistries.ITEM.getKey(attacker.getMainHandItem().getItem()).toString(), instance.combatXp(source, entity, targetId, skill, pvp), reduced, attacker.getAttackStrengthScale(0.5F), pvp, quality > 0, quality, instance.abilityActive(attacker, skill), ProgressionScope.server("default"));
                 var resolution = instance.combat.resolve(combatProfile, action);
-                PENDING_COMBAT.get().addLast(new PendingCombat(attacker, entity, resolution));
+                PENDING_COMBAT.get().addLast(new PendingCombat(attacker, entity, source, resolution));
                 return (float) ((reduced + resolution.effect().bonusDamage()) * resolution.effect().damageMultiplier());
             }
         }
@@ -1080,11 +1080,14 @@ public final class FabricBootstrap implements ModInitializer {
         PlayerBlockBreakEvents.CANCELED.register((world, player, pos, state, blockEntity) -> {
             breakAttempts.remove(new BreakAttempt(player.getUUID(), new BlockKey(worldId(world), pos.getX(), pos.getY(), pos.getZ())));
         });
-        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> processCombatXp(entity, source, damageTaken));
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
+            if (!blocked && damageTaken > 0) processCombatXp(entity, source, damageTaken);
+        });
         ServerLivingEntityEvents.AFTER_DEATH.register(FabricBootstrap::recordArrowRetrieval);
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> allowDamage(entity, source, amount));
         ServerLifecycleEvents.SERVER_STARTED.register(this::serverStarted);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            PENDING_COMBAT.remove();
             breakAttempts.clear(); // Fabric BEFORE and AFTER run synchronously in one tick.
             abilities.expire(Instant.now());
             tickRuptures();
@@ -1414,28 +1417,29 @@ public final class FabricBootstrap implements ModInitializer {
         var skill = combatSkill(source, attacker);
         var profile = skill == null ? null : progress.progress(attacker.getUUID()).orElse(null);
         if (skill == null || profile == null) return;
-        var pvp = target instanceof ServerPlayer;
-        var targetId = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
-        var baseXp = combatXp(source, target, targetId, skill, pvp);
-        var pending = PENDING_COMBAT.get().isEmpty() ? null : PENDING_COMBAT.get().peekLast();
-        var resolution = pending != null && pending.attacker() == attacker && pending.target() == target
-                ? PENDING_COMBAT.get().pollLast()
-                : null;
-        if (resolution == null) {
-            var quality = armorQuality(target);
-            var action = new CombatAction(attacker.getUUID(), skill, net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(attacker.getMainHandItem().getItem()).toString(), baseXp, damage, attacker.getAttackStrengthScale(0.5F), pvp, quality > 0, quality, abilityActive(attacker, skill), ProgressionScope.server("default"));
-            resolution = new PendingCombat(attacker, target, combat.resolve(profile, action));
-        } else {
-            resolution = new PendingCombat(attacker, target, resolution.resolution().withAwardAmount(combat.xpForDamage(baseXp, damage)));
+
+        var iterator = PENDING_COMBAT.get().descendingIterator();
+        PendingCombat pending = null;
+        while (iterator.hasNext()) {
+            var value = iterator.next();
+            if (value.attacker() == attacker && value.target() == target && value.source() == source) {
+                iterator.remove();
+                pending = value;
+                break;
+            }
         }
-        var result = progress.award(resolution.resolution().award());
+        if (pending == null || !pending.resolution().award().skillId().equals(skill)) return;
+        var targetId = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
+        var baseXp = combatXp(source, target, targetId, skill, target instanceof ServerPlayer);
+        var resolution = pending.resolution().withAwardAmount(combat.xpForDamage(baseXp, damage));
+        var result = progress.award(resolution.award());
         if (result.accepted()) {
-            applyCombatEffect(attacker, target, resolution.resolution().effect(), source, damage, skillConfig.rule(skill).pvp());
+            applyCombatEffect(attacker, target, resolution.effect(), source, damage, skillConfig.rule(skill).pvp());
             notifications.recordXp(attacker.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(attacker, feedback));
         }
     }
 
-    private record PendingCombat(ServerPlayer attacker, LivingEntity target, com.bigbangcraft.bigbangskills.common.skill.CombatResolution resolution) {}
+    private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source, com.bigbangcraft.bigbangskills.common.skill.CombatResolution resolution) {}
 
     private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force) {}
 
