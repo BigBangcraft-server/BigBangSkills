@@ -11,7 +11,11 @@ public final class AbilityService {
     private final CooldownService cooldowns;
     private static final String NAMESPACE = "bigbangskills:";
     private final Map<UUID, Map<String, Instant>> active = new ConcurrentHashMap<>();
-    public AbilityService(Clock clock) { cooldowns = new CooldownService(clock); }
+    public AbilityService(Clock clock) { this(new CooldownService(clock)); }
+    private AbilityService(CooldownService cooldowns) { this.cooldowns = cooldowns; }
+    public static AbilityService persistent(Clock clock, java.nio.file.Path file) {
+        return new AbilityService(new CooldownService(clock, new CooldownFile(file)));
+    }
     public static Duration levelDuration(int level, int capLevel, int increaseLevel) {
         if (capLevel < 1 || increaseLevel < 1) throw new IllegalArgumentException("Invalid ability duration formula");
         return Duration.ofSeconds(2L + Math.min(capLevel, Math.max(0, level)) / increaseLevel);

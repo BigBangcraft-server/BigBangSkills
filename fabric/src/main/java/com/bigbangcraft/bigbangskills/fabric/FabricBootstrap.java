@@ -132,7 +132,7 @@ public final class FabricBootstrap implements ModInitializer {
     private final SkillRegistry skills;
     private final GameplayService gameplay;
     private final NotificationService notifications = new NotificationService(Duration.ofMillis(500));
-    private final AbilityService abilities = new AbilityService(Clock.systemUTC());
+    private AbilityService abilities = new AbilityService(Clock.systemUTC());
     private final CombatSkillEngine combat;
     private final SkillFormulaConfig formulas;
     private final BlastMiningEngine blastMining;
@@ -1124,6 +1124,8 @@ public final class FabricBootstrap implements ModInitializer {
     private void serverStarted(MinecraftServer server) {
         try {
             StationOwnerPersistence.load(Path.of("config", "bigbangskills", "station-owners.properties"), brewingOwners, smeltingOwners);
+            abilities = AbilityService.persistent(Clock.systemUTC(), server.getWorldPath(LevelResource.ROOT)
+                    .resolve("data").resolve("bigbangskills-cooldowns.dat"));
             provenance = new BlockProvenanceService(200_000, server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("bigbangskills-provenance.dat"));
             provenance.loadAsync().whenComplete((ignored, failure) -> { if (failure != null) LOGGER.error("BigBangSkills provenance load failed; XP remains fail-closed", failure); });
             var config = DatabaseConfig.loadOrCreate(Path.of("config", "bigbangskills", "database.properties"));
@@ -1294,7 +1296,8 @@ public final class FabricBootstrap implements ModInitializer {
         var duration = skill == null || skillConfig.rule(skill).abilityDurationSeconds() == 0
                 ? AbilityService.levelDuration(level, (int) formulas.value("abilities.duration_cap_level"), (int) formulas.value("abilities.duration_increase_level"))
                 : Duration.ofSeconds(skillConfig.rule(skill).abilityDurationSeconds());
-        if ((skillConfig.abilityOnlyWhenSneaking() && !player.isCrouching()) || definition == null || ability == null || current == null || !skillConfig.rule(skill).enabled() || !skillConfig.rule(skill).abilitiesEnabled() || !abilities.activate(player.getUUID(), ability, level, Instant.now(), skillConfig.abilityCooldown(ability), duration)) {
+        if (!player.isAlive() || player.isCreative() || player.isSpectator() || player instanceof net.fabricmc.fabric.api.entity.FakePlayer
+                || (skillConfig.abilityOnlyWhenSneaking() && !player.isCrouching()) || definition == null || ability == null || current == null || !skillConfig.rule(skill).enabled() || !skillConfig.rule(skill).abilitiesEnabled() || !abilities.activate(player.getUUID(), ability, level, Instant.now(), skillConfig.abilityCooldown(ability), duration)) {
             var tick = player.level().getGameTime();
             if (tick - lastAbilityFeedback.getOrDefault(player.getUUID(), -20L) >= 10) {
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("ability.unavailable", SkillMessages.locale(player.clientInformation().language()))));
