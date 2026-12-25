@@ -40,7 +40,8 @@ with tempfile.TemporaryDirectory(prefix="bbs-pokemon-mysql-") as folder:
         else:
             raise TimeoutError("Disposable MySQL did not become ready")
         env = {**os.environ, "BIGBANGSKILLS_MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/bbs_hml7",
-               "BIGBANGSKILLS_MYSQL_USER": "root", "BIGBANGSKILLS_MYSQL_PASSWORD": ""}
+               "BIGBANGSKILLS_MYSQL_USER": "root", "BIGBANGSKILLS_MYSQL_PASSWORD": "",
+               "SKILLS_DISPOSABLE": "1"}
         sp.run(["./gradlew", "--offline", "--no-daemon", "--max-workers=2",
                 "-Pfabric_loader_version=0.20.1", "-Pfabric_api_version=0.116.19+1.21.1",
                 ":persistence-sql:test", "--rerun"], env=env, check=True)
