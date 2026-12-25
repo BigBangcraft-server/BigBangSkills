@@ -1,6 +1,7 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
 import com.bigbangcraft.bigbangskills.platform.InstanceActivity;
+import com.bigbangcraft.bigbangskills.platform.ClassicGate;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.server.MinecraftServer;
@@ -63,9 +64,16 @@ final class ActivityContexts {
         if (player.isSpectator()) results.add(new ActivityProbe.Result("minecraft",
                 ActivityProbe.State.PROTECTED, "modo espectador"));
         installed.forEach((id, version) -> {
-            var probe = probes.get(id);
-            results.add(probe == null ? new ActivityProbe.Result(id, UNKNOWN, "complemento sem cobertura")
-                    : probe.check(player, battle));
+            if (ClassicGate.researchProvider(id, version)) {
+                // The classic gate rechecks every covered provider and the player's current position.
+                // A negative or failed gate is never promoted to a permit.
+                var state = ClassicGate.allows(player) ? ActivityProbe.State.CLEAR : UNKNOWN;
+                results.add(new ActivityProbe.Result(id, state, "política clássica verificada"));
+            } else {
+                var probe = probes.get(id);
+                results.add(probe == null ? new ActivityProbe.Result(id, UNKNOWN, "complemento sem cobertura")
+                        : probe.check(player, battle));
+            }
         });
         return List.copyOf(results);
     }

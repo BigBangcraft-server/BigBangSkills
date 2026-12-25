@@ -48,7 +48,7 @@ class PilotCreditsTest {
 
     @Test void testKeysNeverAuthorizeUnknownContextsOrExperimentalEffects() throws Exception {
         Path p = dir.resolve("pokemon.properties");
-        String profile = "mode=active\ntest-keys=true\ntrainer-credit=true\n";
+        String profile = "mode=active\ntest-keys=true\ntrainer-credit=false\n";
         Files.writeString(p, profile);
         assertThrows(IllegalArgumentException.class, () -> PokemonConfig.load(p, true));
         var prod = PokemonConfig.load(p, false, true);
@@ -56,9 +56,9 @@ class PilotCreditsTest {
         assertFalse(prod.activeContext());
         assertFalse(prod.hunter());
         assertTrue(PokemonConfig.load(p, true, true).activeContext());
-        for (String effect : List.of("experimental-capture","pulso","reembolso","incubacao",
+        for (String effect : List.of("trainer-credit","experimental-capture","pulso","reembolso","incubacao",
                 "bonus-xp","eclosao-xp","acampamento","field-route","compare-ivs","clues")) {
-            Files.writeString(p, profile + effect + "=true\n");
+            Files.writeString(p, profile.replace("trainer-credit=false\n", "") + effect + "=true\n");
             assertThrows(IllegalArgumentException.class, () -> PokemonConfig.load(p, true, true));
         }
     }

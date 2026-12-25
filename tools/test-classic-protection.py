@@ -153,6 +153,10 @@ sources = {
             versions.put("rctapi","0.16.2-beta");
             versions.put("cobblemon","1.8.4+1.21.1");
             ClassicGate.start(server, cfg, versions::get);
+            check(ClassicGate.researchProvider("bigbang_tournaments","1.1.0"), "initialized tournament research coverage");
+            check(ClassicGate.researchProvider("cobblemonraiddens","0.14.7+1.21.1"), "initialized raid research coverage");
+            check(!ClassicGate.researchProvider("cobblemonraiddens","0.14.8+1.21.1"), "unknown raid research version");
+            check(!ClassicGate.researchProvider("bigbangcobbleevents","0.1.0"), "world event research unknown");
             var state = TournamentStateService.state;
             var arena = state.getArena();
             arena.setPos1(center(.5)); arena.setPos2(center(8.5)); arena.setSpectator(center(37.5));
@@ -243,13 +247,14 @@ sources = {
             Files.delete(cfg); versions.put("bigbang_tournaments","2.0");
             ClassicGate.start(server, cfg, versions::get);
             check(!ClassicGate.allows(p),"unknown provider version");
+            check(!ClassicGate.researchProvider("bigbang_tournaments","1.1.0"),"no coverage after failed startup");
             ClassicGate.stop(server);
             check(!ClassicGate.allows(p),"closed server");
         }
     }"""
 }
 with TemporaryDirectory(prefix="bbs-gate-") as tmp:
-    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate", "PilotAccess", "EssentialsSpawn", "ProductionActivity")]
+    files = [next(root.glob("*/src/main/java/**/" + n + ".java")) for n in ("ClassicScope", "ClassicGate", "PilotAccess", "ResearchCoverage", "EssentialsSpawn", "ProductionActivity")]
     files.append(bounds)
     for key, source in sources.items():
         package, _, name = key.rpartition(".")

@@ -1,0 +1,29 @@
+package com.bigbangcraft.bigbangskills.common.config;
+
+import java.util.Map;
+import java.util.Set;
+
+/** Only versions whose live player and location checks are handled by ClassicGate. */
+public final class ResearchCoverage {
+    private static final Map<String, Set<String>> COVERED = Map.ofEntries(
+            Map.entry("bigbang_tournaments", Set.of("1.1.0")),
+            Map.entry("cobblemonraiddens", Set.of("0.14.6+1.21.1", "0.14.7+1.21.1")),
+            Map.entry("bigbangsafari", Set.of("0.1.2")),
+            Map.entry("bigbanggyms", Set.of("0.5.4")),
+            Map.entry("bigbangdungeon", Set.of("1.7.4+pesca.1")),
+            Map.entry("bigminecraftaddons", Set.of("0.8.17+porto.3")),
+            Map.entry("bigbang_instances", Set.of("1.0.0")),
+            Map.entry("bigbangessentials", Set.of("1.0.2.6+build.1625")),
+            Map.entry("rctapi", Set.of("0.16.2-beta")),
+            Map.entry("rctmod", Set.of("0.19.2-beta"))
+    );
+    private ResearchCoverage() {}
+
+    public static boolean covers(String id, String version, Map<String, String> initialized) {
+        return id != null && version != null && initialized != null
+                && COVERED.getOrDefault(id, Set.of()).contains(version)
+                && version.equals(initialized.get(id));
+    }
+
+    public static Set<String> ids() { return COVERED.keySet(); }
+}

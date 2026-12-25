@@ -2,6 +2,7 @@ package com.bigbangcraft.bigbangskills.platform;
 
 import com.bigbangcraft.bigbangskills.common.config.ClassicScope;
 import com.bigbangcraft.bigbangskills.common.config.PilotAccess;
+import com.bigbangcraft.bigbangskills.common.config.ResearchCoverage;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.*;
@@ -25,8 +26,13 @@ public final class ClassicGate {
     private static volatile PilotAccess access = PilotAccess.CLOSED;
 
     public static PilotAccess access() { return access; }
+    public static boolean researchProvider(String id, String version) {
+        var gate = active;
+        return gate != null && ResearchCoverage.covers(id, version, gate.researchProviders);
+    }
     private final MinecraftServer server;
     private final ClassicScope scope;
+    private final Map<String,String> researchProviders;
     private final Map<String, Method> methods = new HashMap<>();
     private final boolean tournament, raid, safari, gym, dungeon, battle, temporaryInventory;
     private final InstanceActivity instances;
@@ -102,6 +108,13 @@ public final class ClassicGate {
         if (battle && !"1.8.4+1.21.1".equals(version.apply("cobblemon")))
             throw new IllegalStateException("Unsupported RCT battle provider");
         instances = present.contains("bigbang_instances") ? new InstanceActivity(getClass().getClassLoader()) : null;
+        var coverage = new HashMap<String,String>();
+        for (String id : ResearchCoverage.ids()) {
+            String actual = version.apply(id);
+            if (actual != null && (present.contains(id) || id.equals("bigbangessentials") && essentialsSpawn != null))
+                coverage.put(id, actual);
+        }
+        researchProviders = Map.copyOf(coverage);
         LOG.log(System.Logger.Level.INFO, "Classic protection providers " + present + ", scope " + scope);
     }
 

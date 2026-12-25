@@ -50,10 +50,20 @@ public final class PokemonExtension {
         };
     }
 
+    private static boolean researchMod(ModContainer mod) {
+        var meta = mod.getMetadata();
+        if (ClassicGate.researchProvider(meta.getId(), meta.getVersion().getFriendlyString())) return true;
+        var parent = mod.getContainingMod();
+        // Children of covered activity providers are not implicitly certified.
+        return parent.isPresent() ? minimalMod(parent.orElseThrow()) : minimalMod(mod);
+    }
+
     private void start(MinecraftServer server) {
         try {
             boolean minimal = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::minimalMod);
-            var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal, ClassicGate.access().restricted());
+            boolean researchContext = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::researchMod);
+            var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal,
+                    researchContext, ClassicGate.access().restricted());
             if (loaded.mode() == PokemonConfig.Mode.OFF) return;
             if (loaded.hunter()) LOG.warn("Experimental capture XP enabled for testing. Player storage and XP can diverge after a crash.");
             var type = Class.forName(ADAPTER);
