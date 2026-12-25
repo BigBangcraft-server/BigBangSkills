@@ -48,7 +48,7 @@ public final class Cobblemon184 implements PokemonUi {
             "cobblemon:patrat", "cobblemon:pidove", "cobblemon:bidoof", "cobblemon:wurmple");
     private record Encounter(UUID pokemon, String species, String biome) {}
     private record CaptureAttempt(ServerPlayer player, Pokemon pokemon, Encounter encounter, long tick) {}
-    private record WildBattle(PlayerBattleActor player, PokemonBattleActor opponent, Encounter encounter,
+    private record WildBattle(ServerPlayer session, PlayerBattleActor player, PokemonBattleActor opponent, Encounter encounter,
                               int opponentLevel, Map<UUID, Integer> levels) {}
     private record Pulse(ServerPlayer player, int level, int expiresAt, UUID target, int remaining) {}
     private record CampOffer(ServerPlayer player, String root, Set<UUID> partners, int expiresAt) {}
@@ -68,6 +68,7 @@ public final class Cobblemon184 implements PokemonUi {
     private final List<ObservableSubscription<?>> subscriptions = new ArrayList<>();
     private final WeakHashMap<PokemonEntity, Encounter> natural = new WeakHashMap<>();
     private final WeakHashMap<EmptyPokeBallEntity, CaptureAttempt> captures = new WeakHashMap<>();
+    private final ActivityProbe.Spectators<PokemonBattle> spectators = new ActivityProbe.Spectators<>();
     private final WeakHashMap<PokemonBattle, WildBattle> battles = new WeakHashMap<>();
     private final EnumMap<PokemonSkill, Long> seen = new EnumMap<>(PokemonSkill.class);
     private boolean disabled;
@@ -209,6 +210,7 @@ public final class Cobblemon184 implements PokemonUi {
         if (attempt == null || attempt.player() != player || attempt.pokemon() != pokemon
                 || !eligible(player, PokemonSkill.HUNTER) || ball.getOwner() != player
                 || player.level() != ball.level() || !player.getUUID().equals(pokemon.getOwnerUUID())
+                || player.level().getGameTime() < attempt.tick()
                 || player.level().getGameTime() - attempt.tick() > 300
                 || !attempt.encounter().pokemon().equals(pokemon.getUuid())
                 || !attempt.encounter().species().equals(species(pokemon))
@@ -225,6 +227,7 @@ public final class Cobblemon184 implements PokemonUi {
 
     private void battleStart(BattleStartedEvent.Post event) {
         var battle = event.getBattle();
+        spectators.started(battle);
         for (var participant : battle.getPlayers()) {
             var rest = rests.remove(participant.getUUID());
             if (rest != null) {
@@ -256,12 +259,13 @@ public final class Cobblemon184 implements PokemonUi {
                 levels.put(entry.getUuid(), original.getLevel());
             }
         }
-        battles.putIfAbsent(battle, new WildBattle(actor, opponent, encounter,
+        battles.putIfAbsent(battle, new WildBattle(player, actor, opponent, encounter,
                 opponent.getPokemon().getOriginalPokemon().getLevel(), Map.copyOf(levels)));
     }
 
     private void battle(BattleEndedEvent event) {
         var battle = event.getBattle();
+        spectators.ended(battle);
         var proof = battles.remove(battle);
         if (!event.getWasVictory() || !event.isPvW() || event.getWasCapture()
                 || event.getWasForfeit() || event.getWasFled() || event.getWasStopped()) return;
@@ -277,7 +281,7 @@ public final class Cobblemon184 implements PokemonUi {
             return;
         }
         var player = proof.player().getEntity();
-        if (player == null || !eligible(player, PokemonSkill.TRAINER)) return;
+        if (player == null || player != proof.session() || !eligible(player, PokemonSkill.TRAINER)) return;
         var opponent = proof.opponent().getPokemon();
         if (opponent.getHealth() > 0 || !proof.encounter().pokemon().equals(opponent.getUuid())) {
             LOG.info("Pokémon trainer pilot rejected victory: opponent identity or faint");
@@ -328,7 +332,8 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     private boolean eligible(ServerPlayer player, PokemonSkill skill) {
-        return config.mode() == PokemonConfig.Mode.ACTIVE && config.skillEnabled(skill)
+        return !disabled && config.activeContext() && config.mode() == PokemonConfig.Mode.ACTIVE
+                && config.skillEnabled(skill) && player.isAlive()
                 && online(player) && player.level().dimension() == Level.OVERWORLD && activityAllows(player);
     }
 
@@ -337,17 +342,24 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     private boolean activityAllows(ServerPlayer player) {
-        return ActivityProbe.allows(activities.inspect(player, currentBattle(player)));
+        return config.activeContext() && !watching(player)
+                && ActivityProbe.allows(activities.inspect(player, currentBattle(player)));
+    }
+
+    private boolean watching(ServerPlayer player) {
+        return spectators.watching(player.getUUID(), PokemonBattle::getEnded, PokemonBattle::getSpectators);
     }
 
     @Override public List<String> context(ServerPlayer player) {
         var battle = currentBattle(player);
         var results = activities.inspect(player, battle);
-        boolean field = !disabled && online(player) && player.isAlive()
+        boolean observing = watching(player);
+        boolean field = !disabled && !observing && config.activeContext() && online(player) && player.isAlive()
                 && player.level().dimension() == Level.OVERWORLD && battle == null && ActivityProbe.allows(results);
         List<String> lines = new ArrayList<>();
         lines.add(field ? "Contexto Pokemon: CAMPO" : "Contexto Pokemon: BLOQUEADO");
         if (battle != null) lines.add("Cobblemon: batalha em andamento");
+        if (observing) lines.add("Cobblemon: PROTECTED (espectador de batalha)");
         if (player.level().dimension() != Level.OVERWORLD) lines.add("Dimensão fora do campo da skill");
         if (disabled || !online(player) || !player.isAlive()) lines.add("Sessão indisponível para efeitos de campo");
         for (var result : results) {
@@ -477,9 +489,12 @@ public final class Cobblemon184 implements PokemonUi {
     @Override public void tick() {
         if (disabled) return;
         int tick = server.getTickCount();
+        battles.values().removeIf(proof -> !eligible(proof.session(), PokemonSkill.TRAINER));
         pulses.values().removeIf(pulse -> tick > pulse.expiresAt() || !inField(pulse.player(), PokemonSkill.HUNTER));
+        captures.values().removeIf(attempt -> !inField(attempt.player(), PokemonSkill.HUNTER)
+                || attempt.player().level().getGameTime() - attempt.tick() > 300);
         if (campOffers.isEmpty() && rests.isEmpty()) return;
-        campOffers.values().removeIf(offer -> tick > offer.expiresAt() || !online(offer.player()));
+        campOffers.values().removeIf(offer -> tick > offer.expiresAt() || !inField(offer.player(), PokemonSkill.TRAINER));
         var it = rests.values().iterator();
         while (it.hasNext()) {
             var rest = it.next();
@@ -607,8 +622,7 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     @Override public List<String> compare(ServerPlayer player, int first, int second) {
-        if (disabled || !online(player) || !activityAllows(player)
-                || currentBattle(player) != null) {
+        if (!inField(player, PokemonSkill.BREEDER)) {
             return List.of("Comparação disponível fora de atividades protegidas.");
         }
         if (first == second) return List.of("Selecione dois espaços diferentes da equipe.");
@@ -638,6 +652,7 @@ public final class Cobblemon184 implements PokemonUi {
         natural.clear();
         captures.clear();
         battles.clear();
+        spectators.clear();
         campOffers.clear();
         rests.clear();
         finishingRests.clear();

@@ -39,6 +39,42 @@ public class ActivityProbeTest {
         assertFalse(ActivityProbe.allows(List.of(clear, broken)));
     }
 
+    public record Point(String getDimension, double getX, double getY, double getZ) {}
+
+    @Test void arenaEdgeAndSpectatorRangeAreDimensionSpecificAndNeverGrantExit() throws Exception {
+        var center = new Point("minecraft:overworld", 2, 0, -1);
+        String dim = center.getDimension();
+        assertTrue(ActivityProbe.nearby(center, dim, 7, 0, -1, 5, false));
+        assertFalse(ActivityProbe.nearby(center, dim, 7.01, 0, -1, 5, false));
+        assertTrue(ActivityProbe.nearby(center, dim, 32, 0, -1, 5, true));
+        assertTrue(ActivityProbe.nearby(center, dim, 26, 0, -1, 1, true));
+        assertFalse(ActivityProbe.nearby(center, "minecraft:the_nether", 2, 0, -1, 5, true));
+        var outside = ActivityProbe.verdict("tour", "partial", false,
+                () -> ActivityProbe.nearby(center, dim, 33, 0, -1, 5, true));
+        assertEquals(UNKNOWN, outside.state());
+        assertFalse(ActivityProbe.allows(List.of(outside)));
+        assertEquals(UNKNOWN, ActivityProbe.verdict("tour", "bad", false,
+                () -> ActivityProbe.nearby(center, dim, 2, 0, -1, 0, true)).state());
+    }
+
+    @Test void spectatorCanEnterAndLeaveWithoutAnOldAuthorizationOrPermanentVeto() {
+        var watches = new ActivityProbe.Spectators<java.util.Set<java.util.UUID>>();
+        var battle = java.util.concurrent.ConcurrentHashMap.<java.util.UUID>newKeySet();
+        var player = java.util.UUID.randomUUID();
+        // Keep key identity stable while changing the set exposed by the provider.
+        var key = java.util.Set.of(java.util.UUID.randomUUID());
+        watches.started(key);
+        assertFalse(watches.watching(player, b -> false, b -> battle));
+        battle.add(player);
+        assertTrue(watches.watching(player, b -> false, b -> battle));
+        assertFalse(watches.watching(player, b -> true, b -> battle));
+        battle.remove(player);
+        assertFalse(watches.watching(player, b -> false, b -> battle));
+        battle.add(player);
+        watches.ended(key);
+        assertFalse(watches.watching(player, b -> false, b -> battle));
+    }
+
     public static boolean confirmed(int value) {
         return value == 42;
     }

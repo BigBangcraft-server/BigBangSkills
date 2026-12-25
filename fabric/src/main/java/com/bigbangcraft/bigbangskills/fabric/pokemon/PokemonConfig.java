@@ -46,6 +46,7 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
     }
 
     private static boolean minimalMod(ModContainer mod) {
+        if (ActivityContexts.ACTIVITY_MODS.contains(mod.getMetadata().getId())) return false;
         var parent = mod.getContainingMod();
         if (parent.isPresent()) return minimalMod(parent.orElseThrow());
         return switch (mod.getMetadata().getId()) {

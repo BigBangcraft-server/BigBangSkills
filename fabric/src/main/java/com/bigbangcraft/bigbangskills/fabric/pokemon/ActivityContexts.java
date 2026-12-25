@@ -20,6 +20,8 @@ import static com.bigbangcraft.bigbangskills.fabric.pokemon.ActivityProbe.State.
 final class ActivityContexts {
     private static final Set<String> BASE = Set.of("java", "minecraft", "fabricloader", "fabric-api",
             "fabric-language-kotlin", "cobblemon", "bigbangskills");
+    static final Set<String> ACTIVITY_MODS = Set.of("bigbang_instances", "bigbangsafari", "bigbangdungeon",
+            "bigbanggyms", "bigbang_tournaments", "cobblemonraiddens", "rctapi", "rctmod", "bigminecraftaddons");
     private static final String SAFARI = "com.bigbangcraft.safari.BigBangSafari";
     private static final String GYMS = "com.bigbangcraft.gyms.Hooks";
     private static final String RCT = "com.gitlab.srcmc.rctapi.api.battle.BattleState";
@@ -39,7 +41,7 @@ final class ActivityContexts {
         this.battleClass = battleClass;
         var roots = new java.util.TreeMap<String, String>();
         for (var mod : FabricLoader.getInstance().getAllMods()) {
-            var root = top(mod).getMetadata();
+            var root = (ACTIVITY_MODS.contains(mod.getMetadata().getId()) ? mod : top(mod)).getMetadata();
             if (!BASE.contains(root.getId())) roots.put(root.getId(), root.getVersion().getFriendlyString());
         }
         installed = java.util.Collections.unmodifiableMap(roots);
@@ -57,6 +59,8 @@ final class ActivityContexts {
             return List.of(new ActivityProbe.Result("servidor", UNKNOWN, "consulta fora da sessão válida"));
         }
         List<ActivityProbe.Result> results = new ArrayList<>();
+        if (player.isSpectator()) results.add(new ActivityProbe.Result("minecraft",
+                ActivityProbe.State.PROTECTED, "modo espectador"));
         installed.forEach((id, version) -> {
             var probe = probes.get(id);
             results.add(probe == null ? new ActivityProbe.Result(id, UNKNOWN, "complemento sem cobertura")
@@ -82,16 +86,19 @@ final class ActivityContexts {
                 ActivityProbe.verdict("bigbanggyms", "desafio/viagem; falta prontidão, fila e perímetro", false,
                         () -> call(GYMS, "locked", new Class<?>[]{ServerPlayer.class}, p),
                         () -> call(GYMS, "blockedTravel", new Class<?>[]{ServerPlayer.class}, p)));
-        add("bigbang_tournaments", "1.1.0", "partida/equipe; falta perímetro e espectadores", (p, b) ->
-                ActivityProbe.verdict("bigbang_tournaments", "partida/equipe; falta perímetro e espectadores", false,
+        add("bigbang_tournaments", "1.1.0", "arena, equipe e área de observação", (p, b) ->
+                ActivityProbe.verdict("bigbang_tournaments", "partida, equipe ou área da arena/observação, saída não certificada", false,
                         () -> call(TOURNAMENT + "TournamentBattleService", "isPlayerInBattleSession",
                                 new Class<?>[]{UUID.class}, p.getUUID()),
                         () -> call(TOURNAMENT + "TournamentStateService", "isPartyLockedForTournament",
-                                new Class<?>[]{MinecraftServer.class, UUID.class}, p.getServer(), p.getUUID())));
-        add("cobblemonraiddens", "0.14.7+1.21.1", "fila/participação; falta área e encerramento reconciliado", (p, b) ->
-                ActivityProbe.verdict("cobblemonraiddens", "fila/participação; falta área e encerramento reconciliado", false,
+                                new Class<?>[]{MinecraftServer.class, UUID.class}, p.getServer(), p.getUUID()),
+                        () -> tournamentArea(p)));
+        add("cobblemonraiddens", "0.14.7+1.21.1", "fila, participação e dimensão", (p, b) ->
+                ActivityProbe.verdict("cobblemonraiddens", "fila, participação ou dimensão de raid, saída não certificada", false,
                         () -> call(RAID, "isInQueue", new Class<?>[]{Player.class}, p),
-                        () -> call(RAID, "isParticipatingOrInQueue", new Class<?>[]{Player.class, boolean.class}, p, false)));
+                        () -> call(RAID, "isParticipating", new Class<?>[]{Player.class, boolean.class}, p, false),
+                        () -> p.level().dimension().equals(Class.forName("com.necro.raid.dens.common.dimensions.ModDimensions",
+                                false, loader).getField("RAID_DIMENSION").get(null))));
         add("rctapi", "0.16.2-beta", "batalha RCT; sem prova de admissão fora da batalha", (p, b) ->
                 ActivityProbe.verdict("rctapi", "batalha RCT; sem prova de admissão fora da batalha", false,
                         () -> b != null && rctBattle(b)));
@@ -125,6 +132,25 @@ final class ActivityContexts {
 
     private boolean call(String owner, String name, Class<?>[] params, Object... args) throws ReflectiveOperationException {
         return (boolean) method(owner, name, boolean.class, params).invoke(null, args);
+    }
+
+    private boolean tournamentArea(ServerPlayer player) throws ReflectiveOperationException {
+        String model = "com.bigbang_tournaments.model.";
+        String service = TOURNAMENT + "TournamentStateService";
+        var params = new Class<?>[]{MinecraftServer.class};
+        var state = method(service, "getState", Class.forName(model + "TournamentState", false, loader), params)
+                .invoke(null, player.getServer());
+        var config = method(service, "getConfig", Class.forName(model + "TournamentConfig", false, loader), params)
+                .invoke(null, player.getServer());
+        int radius = (int) config.getClass().getMethod("getArenaRadius").invoke(config);
+        var arena = state.getClass().getMethod("getArena").invoke(state);
+        var dimension = player.level().dimension().location().toString();
+        for (var getter : List.of("getPos1", "getPos2", "getSpectator")) {
+            var pos = arena.getClass().getMethod(getter).invoke(arena);
+            if (ActivityProbe.nearby(pos, dimension, player.getX(), player.getY(), player.getZ(),
+                    radius, getter.equals("getSpectator"))) return true;
+        }
+        return false;
     }
 
     private boolean rctBattle(Object battle) throws ReflectiveOperationException {
