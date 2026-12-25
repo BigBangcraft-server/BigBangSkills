@@ -47,6 +47,7 @@ public final class PlayerProgressService implements AutoCloseable {
         private State state = State.LOADING;
         private boolean loadStarted;
         private boolean unloading;
+        private boolean reloadRequested;
         private boolean flushInFlight;
         private int retryAttempt;
         private Instant retryAt = Instant.MIN;
@@ -133,11 +134,8 @@ public final class PlayerProgressService implements AutoCloseable {
         var entry = entries.computeIfAbsent(playerId, id -> new Entry(id, scope));
         if (!entry.scope.equals(scope)) throw new IllegalStateException("Progression scope changed while player is cached");
         if (entry.unloading) {
-            entry.unload.whenComplete((ignored, failure) -> mainExecutor.execute(() -> {
-                if (!accepting) return;
-                if (entries.get(playerId) == entry) { entry.progress = null; entry.state = State.LOADING; entry.retryAttempt = 0; startLoad(entry); }
-                else load(playerId, scope);
-            }));
+            // A second disconnect can cancel this request while the previous save is outstanding.
+            entry.reloadRequested = true;
             return;
         }
         if (initialized) startLoad(entry);
@@ -178,7 +176,7 @@ public final class PlayerProgressService implements AutoCloseable {
         }
         if (entry.saves.isEmpty()) {
             if (unloading) finishUnload(entry); else entry.state = State.READY;
-        } else if (unloading) flush();
+        } else if (unloading) startFlush(entry);
     }
 
     public GameplayService.Outcome blockBreak(BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp) {
@@ -454,15 +452,20 @@ public final class PlayerProgressService implements AutoCloseable {
     public CompletionStage<Void> unload(UUID playerId) {
         var entry = entries.get(playerId);
         if (entry == null) return CompletableFuture.completedFuture(null);
+        entry.reloadRequested = false;
         entry.unloading = true;
         entry.state = State.UNLOADING;
-        if (!entry.loadStarted && entry.progress != null && entry.saves.isEmpty()) finishUnload(entry); else flush();
+        if (entry.saves.isEmpty()) finishUnload(entry);
+        else if (!entry.flushInFlight && !clock.instant().isBefore(entry.retryAt)) startFlush(entry);
         return entry.unload;
     }
 
     private void finishUnload(Entry entry) {
         if (entry.flushInFlight || entry.loadStarted || entry.progress == null || !entry.saves.isEmpty()) return;
-        if (entries.remove(entry.playerId, entry)) entry.unload.complete(null);
+        if (entries.remove(entry.playerId, entry)) {
+            if (entry.reloadRequested) load(entry.playerId, entry.scope);
+            entry.unload.complete(null);
+        }
     }
 
     public CompletionStage<Void> shutdown() {

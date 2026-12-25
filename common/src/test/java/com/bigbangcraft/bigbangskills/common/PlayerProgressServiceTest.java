@@ -184,6 +184,36 @@ class PlayerProgressServiceTest {
         service.shutdown().toCompletableFuture().join();
     }
 
+    @Test void disconnectFlushesOnlyItsOwnQueueAndSecondLogoutCancelsRejoin() {
+        var repository = new ControlledRepository();
+        var registry = DefaultSkills.registry();
+        var service = new PlayerProgressService(repository, registry, new GameplayService(registry),
+                config(), Runnable::run, Executors.newSingleThreadScheduledExecutor(), ignored -> {});
+        var first = UUID.randomUUID();
+        var other = UUID.randomUUID();
+        service.start(() -> CompletableFuture.completedFuture(null));
+        repository.load.complete(Optional.empty());
+        try {
+            for (var player : List.of(first, other)) {
+                service.load(player, SCOPE);
+                assertTrue(service.blockBreak(action(player)).accepted());
+            }
+            var unloaded = service.unload(first);
+            service.load(first, SCOPE);
+            service.unload(first);
+            assertEquals(1, repository.saved.size());
+            repository.save.complete(true);
+            assertTrue(unloaded.toCompletableFuture().isDone());
+            assertTrue(service.progress(first).isEmpty());
+            assertEquals(1, service.status().pendingOperations());
+            assertEquals(PlayerProgressService.State.DIRTY, service.state(other));
+        } finally {
+            repository.save.complete(true);
+            service.shutdown().toCompletableFuture().join();
+        }
+        assertEquals(2, repository.saved.stream().distinct().count());
+    }
+
     private static RuntimePersistenceConfig config() { return new RuntimePersistenceConfig(60, 1, 4, 8, List.of(Duration.ofMillis(1))); }
     private static BlockBreakAction action(UUID player) { return new BlockBreakAction(player, "minecraft:iron_ore", "minecraft:overworld", true, false, true, false, false, true); }
 

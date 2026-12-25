@@ -1115,7 +1115,20 @@ public final class FabricBootstrap implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             if (progress != null) progress.load(handler.getPlayer().getUUID(), com.bigbangcraft.bigbangskills.api.ProgressionScope.server("default"));
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { lastAbilityFeedback.remove(handler.getPlayer().getUUID()); notifications.clear(handler.getPlayer().getUUID()); abilities.clear(handler.getPlayer().getUUID()); if (progress != null) progress.unload(handler.getPlayer().getUUID()); });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            // Fabric can invoke this callback on separate Netty threads during a group disconnect.
+            var leaving = handler.getPlayer();
+            server.execute(() -> {
+                if (!server.isSameThread() || server.isStopped()) return;
+                var id = leaving.getUUID();
+                var current = server.getPlayerList().getPlayer(id);
+                if (current != null && current != leaving) return;
+                lastAbilityFeedback.remove(id);
+                notifications.clear(id);
+                abilities.clear(id);
+                if (progress != null) progress.unload(id);
+            });
+        });
         pokemonExtension = new com.bigbangcraft.bigbangskills.fabric.pokemon.PokemonExtension();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> registerCommands(dispatcher));
         LOGGER.info("BigBangSkills Fabric adapter loaded with gathering skill dispatch");

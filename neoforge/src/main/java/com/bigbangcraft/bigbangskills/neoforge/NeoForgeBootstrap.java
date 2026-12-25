@@ -504,10 +504,19 @@ public final class NeoForgeBootstrap {
     }
 
     private void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        notifications.clear(event.getEntity().getUUID());
-        abilities.clear(event.getEntity().getUUID());
-        acrobaticsTeleportCooldowns.remove(event.getEntity().getUUID());
-        if (progress != null) progress.unload(event.getEntity().getUUID());
+        if (!(event.getEntity() instanceof ServerPlayer leaving)) return;
+        var server = leaving.getServer();
+        if (server == null) return;
+        server.execute(() -> {
+            if (!server.isSameThread() || server.isStopped()) return;
+            var id = leaving.getUUID();
+            var current = server.getPlayerList().getPlayer(id);
+            if (current != null && current != leaving) return;
+            notifications.clear(id);
+            abilities.clear(id);
+            acrobaticsTeleportCooldowns.remove(id);
+            if (progress != null) progress.unload(id);
+        });
     }
 
     private void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
