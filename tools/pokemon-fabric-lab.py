@@ -7,6 +7,7 @@ from pathlib import Path
 import secrets
 import shutil
 import socket
+import sys
 import subprocess as sp
 import tempfile
 import time
@@ -20,6 +21,7 @@ parser.add_argument("--case", choices=("without", "minimal", "complements"), act
 parser.add_argument("--protected-jar", type=Path, action="append", default=[])
 parser.add_argument("--capture-only", action="store_true")
 args = parser.parse_args()
+sys.dont_write_bytecode = True
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
 lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml7-"))
 print("Lab", lab, flush=True)
@@ -147,7 +149,7 @@ def private_clients(server, server_log):
         command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:master_ball 3")
         command(server, "execute positioned 0.5 91 2.5 run spawnpokemon bidoof level=2")
         command(server, "data merge entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,x=0,y=91,z=2,distance=..5] {NoAI:1b}")
-        aim = "execute at SkillLabA run tp SkillLabA ~ ~ ~ facing entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..8] eyes"
+        aim = "execute as SkillLabA at @s anchored eyes run tp @s ~ ~ ~ facing entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..8] eyes"
         command(server, aim)
         time.sleep(3)
         inp_spec = importlib.util.spec_from_file_location("capture_input", Path(__file__).with_name("pokemon-capture-input.py"))
