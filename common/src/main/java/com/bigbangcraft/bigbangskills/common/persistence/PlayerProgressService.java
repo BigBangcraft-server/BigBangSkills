@@ -278,26 +278,42 @@ public final class PlayerProgressService implements AutoCloseable {
             if (entry.unloading || !entry.scope.equals(scope) || entry.progress == null || entry.state == State.LOADING || entry.state == State.FAILED) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "profile_not_ready"));
             return CompletableFuture.completedFuture(applyAdmin(entry, skillId, totalXp, reason));
         }
-        return repository.load(playerId, skillId, scope).thenCompose(row -> {
-            var oldXp = row.map(ProgressRow::totalXp).orElse(BigDecimal.ZERO);
-            var oldLevel = definition.curve().levelAt(oldXp, definition.maxLevel());
-            var newLevel = definition.curve().levelAt(totalXp, definition.maxLevel());
-            var delta = totalXp.subtract(oldXp);
-            if (delta.signum() == 0) return CompletableFuture.completedFuture(new AdminResult(true, playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "unchanged"));
-            return repository.applyDelta(UUID.randomUUID(), playerId, skillId, scope, delta, XpSource.ADMIN, reason).thenApply(saved -> saved
-                ? new AdminResult(true, playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "accepted")
-                : new AdminResult(false, playerId, skillId, oldXp, oldXp, oldLevel, oldLevel, "persistence_rejected"));
-        });
+        return offlineAdmin(playerId, skillId, totalXp, scope, reason, false);
     }
 
     public CompletionStage<AdminResult> adminAdjust(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, BigDecimal delta, ProgressionScope scope, String reason) {
         if (!accepting || !validAdminAmount(delta)) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "invalid_xp"));
         var entry = entries.get(playerId);
-        if (entry != null && entry.progress != null && entry.state != State.LOADING && entry.state != State.FAILED) {
+        if (entry != null) {
+            if (entry.progress == null) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "profile_not_ready"));
             var current = entry.progress.get(skillId);
             return adminSet(playerId, skillId, (current == null ? BigDecimal.ZERO : current.totalXp()).add(delta), scope, reason);
         }
-        return repository.load(playerId, skillId, scope).thenCompose(row -> adminSet(playerId, skillId, row.map(ProgressRow::totalXp).orElse(BigDecimal.ZERO).add(delta), scope, reason));
+        return offlineAdmin(playerId, skillId, delta, scope, reason, true);
+    }
+
+    private CompletionStage<AdminResult> offlineAdmin(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId,
+            BigDecimal value, ProgressionScope scope, String reason, boolean relative) {
+        if (SkillRelationships.isChild(skillId)) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "derived_skill"));
+        var definition = registry.get(skillId).orElse(null);
+        if (definition == null) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "unknown_skill"));
+        return repository.load(playerId, skillId, scope).thenComposeAsync(row -> {
+            // Login during the read owns the cache. Never apply a stale offline value to it.
+            if (!accepting || entries.containsKey(playerId)) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "profile_changed"));
+            var oldXp = row.map(ProgressRow::totalXp).orElse(BigDecimal.ZERO);
+            var totalXp = relative ? oldXp.add(value) : value;
+            if (!validAdminAmount(totalXp) || totalXp.signum() < 0) return CompletableFuture.completedFuture(adminRejected(playerId, skillId, "invalid_xp"));
+            var oldLevel = definition.curve().levelAt(oldXp, definition.maxLevel());
+            var newLevel = definition.curve().levelAt(totalXp, definition.maxLevel());
+            var delta = totalXp.subtract(oldXp);
+            if (delta.signum() == 0) return CompletableFuture.completedFuture(new AdminResult(true, playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "unchanged"));
+            return repository.applyAdminDelta(UUID.randomUUID(), playerId, skillId, scope, delta, reason,
+                    row.map(ProgressRow::revision).orElse(0L)).thenApply(saved -> {
+                if (saved) leaderboardCache.remove(skillId + "|" + scope);
+                return saved ? new AdminResult(true, playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "accepted")
+                        : new AdminResult(false, playerId, skillId, oldXp, oldXp, oldLevel, oldLevel, "persistence_rejected");
+            });
+        }, mainExecutor);
     }
 
     public CompletionStage<List<LeaderboardRow>> leaderboard(com.bigbangcraft.bigbangskills.api.SkillId skillId, ProgressionScope scope, int limit) {

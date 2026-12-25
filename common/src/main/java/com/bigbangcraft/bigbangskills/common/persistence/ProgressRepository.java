@@ -23,5 +23,10 @@ public interface ProgressRepository extends AutoCloseable {
             ProgressionScope scope, BigDecimal delta, XpSource source, String reason) {
         return applyDelta(eventId, playerId, skillId, scope, delta, source, reason);
     }
+    /** Revision zero means the row must not exist. Do not fall back to an unconditional write. */
+    default CompletionStage<Boolean> applyAdminDelta(UUID eventId, UUID playerId, SkillId skillId,
+            ProgressionScope scope, BigDecimal delta, String reason, long expectedRevision) {
+        return CompletableFuture.completedFuture(false);
+    }
     @Override void close();
 }
