@@ -13,6 +13,12 @@ O suporte continua opcional. O arquivo de configuração e as instruções de co
 
 A origem do encontro é intencionalmente efêmera. Reinício, entidade descarregada ou troca de objeto não preservam prova de origem. Os recibos já gravados sobrevivem no SQLite. Prova de armazenamento da captura é do objeto em memória no caminho nativo de entrega. Cobblemon e Skills salvam em sistemas separados. Uma queda entre os dois commits não oferece atomicidade entre mods. Por isso, não se usa esse caminho para chaves ou reembolso.
 
+## Evidência do laboratório
+
+O cliente escaneou e capturou um Bidoof gerado pelo spawner do jogador. Os recibos do mesmo UUID mantiveram 18 XP de pesquisa e 12 XP de captura após a parada e a reabertura da SQLite. Uma vitória nativa de Machop nível 5 contra Bidoof natural nível 3 gravou um recibo de Treinador de 10 XP com a flag experimental habilitada. O ambiente de teste ajustou o peso do spawn por datapack e estabilizou o alvo para automatizar a entrada em tela virtual. Os comandos de preparação não criaram os alvos dos testes positivos. O estado protegido foi testado como veto da montagem, não como visita real a cada instância.
+
+Seis testes focalizados passaram, incluindo a repetição concorrente, a unicidade por presa, o rollback injetado e os limites diário e total. O build do adaptador foi testado sem Cobblemon, com Cobblemon em ambiente mínimo e com complementos. Sem êxito integral de eclosão E2E, o Criador fica em observação.
+
 ## Limite de integração do Cobbreeding 2.4.1
 
 O ponto de emissão tem de ser a produção em `PokemonPastureBlockEntityMixin.cobbreeding$addEgg`, antes da inserção nativa no pasto. `EggUtilities.getEggFromPokemonProperties` também pode atender outros fluxos e sozinho não comprova criação legítima. Registrar a origem com serial opaco novo, titular e pai/mãe reais antes da entrega. O item pode transportar apenas o serial. A autoridade continua em registro do servidor, que conserva emitido, reservado e consumido. Copiar o item não cria outro direito.

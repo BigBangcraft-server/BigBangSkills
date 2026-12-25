@@ -25,7 +25,9 @@ parser.add_argument("--capture-only", action="store_true")
 parser.add_argument("--natural", action="store_true")
 parser.add_argument("--battle", action="store_true", help="Enable and exercise experimental wild battle XP")
 parser.add_argument("--battle-only", action="store_true")
+parser.add_argument("--display-base", type=int, default=641)
 args = parser.parse_args()
+assert 600 <= args.display_base <= 900
 assert not args.battle_only or args.battle and args.natural
 sys.dont_write_bytecode = True
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
@@ -133,10 +135,10 @@ def private_clients(server, server_log):
             time.sleep(.4)
         raise TimeoutError(f"Client failed to join: {log}")
     try:
-        a = create("SkillLabA", ":641")
+        a = create("SkillLabA", f":{args.display_base}")
         first = join("SkillLabA", a, 1)
         if not args.capture_only:
-            b = create("SkillLabB", ":642")
+            b = create("SkillLabB", f":{args.display_base + 1}")
             join("SkillLabB", b, 1)
             for name in ("SkillLabA", "SkillLabB"):
                 command(server, f"execute as {name} run skills pokemon")
