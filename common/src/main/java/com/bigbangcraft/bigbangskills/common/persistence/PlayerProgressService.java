@@ -36,7 +36,13 @@ public final class PlayerProgressService implements AutoCloseable {
     public enum State { LOADING, READY, DIRTY, SAVING, FAILED, UNLOADING }
     public record AdminResult(boolean accepted, UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, BigDecimal oldXp, BigDecimal newXp, int oldLevel, int newLevel, String reason) {}
     private record PendingAction(BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp, SkillAwardAction award) {}
-    record PendingSave(UUID eventId, UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, ProgressionScope scope, BigDecimal amount, XpSource source, String reason) {}
+    record PendingSave(UUID eventId, UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, ProgressionScope scope, BigDecimal amount, XpSource source, String reason) {
+        CompletionStage<Void> persist(ProgressRepository repository) {
+            return repository.applyOrConfirmDelta(eventId, playerId, skillId, scope, amount, source, reason).thenAccept(saved -> {
+                if (!Boolean.TRUE.equals(saved)) throw new IllegalStateException("Unconfirmed XP write " + eventId);
+            });
+        }
+    }
     private record LeaderboardCache(List<LeaderboardRow> rows, Instant refreshedAt) {}
     private static final class Entry {
         private final UUID playerId;
@@ -49,6 +55,9 @@ public final class PlayerProgressService implements AutoCloseable {
         private boolean unloading;
         private boolean reloadRequested;
         private boolean flushInFlight;
+        private CompletionStage<Void> writing;
+        private int writingCount;
+        private Instant warnAfter = Instant.MIN;
         private int retryAttempt;
         private Instant retryAt = Instant.MIN;
         private CompletableFuture<Void> unload = new CompletableFuture<>();
@@ -80,6 +89,15 @@ public final class PlayerProgressService implements AutoCloseable {
     private volatile long lastDatabaseLatencyMillis;
     private ScheduledFuture<?> periodicFlush;
     private PendingXpLog recovery;
+    private CompletableFuture<Void> stop;
+    private volatile boolean drainExpired;
+
+    // Minecraft may execute callbacks inline on the caller during shutdown.
+    private void postWhileRunning(Runnable task) {
+        if (accepting) mainExecutor.execute(() -> {
+            if (accepting) task.run();
+        });
+    }
 
     /** Bind before start. Both game loaders use a world-local log tied to the server and database. */
     public void enableRecovery(java.nio.file.Path directory, String partition) {
@@ -103,7 +121,7 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     public void start(Supplier<CompletionStage<Void>> initializer) {
-        periodicFlush = scheduler.scheduleAtFixedRate(() -> mainExecutor.execute(this::flush), config.flushIntervalSeconds(), config.flushIntervalSeconds(), TimeUnit.SECONDS);
+        periodicFlush = scheduler.scheduleAtFixedRate(() -> postWhileRunning(this::flush), config.flushIntervalSeconds(), config.flushIntervalSeconds(), TimeUnit.SECONDS);
         attemptInitialization(initializer, 0);
     }
 
@@ -112,7 +130,7 @@ public final class PlayerProgressService implements AutoCloseable {
         CompletionStage<Void> result;
         try { result = initializer.get(); } catch (Throwable failure) { result = CompletableFuture.failedFuture(failure); }
         if (recovery != null) result = result.thenRunAsync(() -> recovery.recover(repository), scheduler);
-        result.whenComplete((ignored, failure) -> mainExecutor.execute(() -> {
+        result.whenComplete((ignored, failure) -> postWhileRunning(() -> {
             if (!accepting) return;
             if (failure == null) {
                 initialized = true;
@@ -145,7 +163,7 @@ public final class PlayerProgressService implements AutoCloseable {
         if (entry.progress != null || !initialized || entry.loadStarted || entry.state == State.READY || entry.state == State.DIRTY || entry.state == State.SAVING) return;
         entry.loadStarted = true;
         entry.state = State.LOADING;
-        repository.loadAll(entry.playerId, registry.snapshot().keySet(), entry.scope).whenComplete((rows, failure) -> mainExecutor.execute(() -> finishLoad(entry, rows, failure)));
+        repository.loadAll(entry.playerId, registry.snapshot().keySet(), entry.scope).whenComplete((rows, failure) -> postWhileRunning(() -> finishLoad(entry, rows, failure)));
     }
 
     private void finishLoad(Entry entry, List<ProgressRow> rows, Throwable failure) {
@@ -157,7 +175,7 @@ public final class PlayerProgressService implements AutoCloseable {
             entry.retryAt = clock.instant().plus(nextBackoff(entry.retryAttempt++));
             lastFailedFlush = "load: " + message(failure);
             log.accept("BigBangSkills profile load failed for " + entry.playerId + ": " + message(failure));
-            scheduler.schedule(() -> mainExecutor.execute(() -> { if (entries.get(entry.playerId) == entry) { databaseHealthy = true; startLoad(entry); } }), Math.max(1, Duration.between(clock.instant(), entry.retryAt).toSeconds()), TimeUnit.SECONDS);
+            scheduler.schedule(() -> postWhileRunning(() -> { if (entries.get(entry.playerId) == entry) { databaseHealthy = true; startLoad(entry); } }), Math.max(1, Duration.between(clock.instant(), entry.retryAt).toSeconds()), TimeUnit.SECONDS);
             return;
         }
         var unloading = entry.unloading;
@@ -183,12 +201,12 @@ public final class PlayerProgressService implements AutoCloseable {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
         if (entry.unloading || !accepting) return rejected("profile_unloading");
-        if (entry.state == State.LOADING || entry.state == State.FAILED) {
-            if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return rejected("profile_loading_queue_full");
+        if (entry.progress == null || (recovery == null && entry.state == State.FAILED)) {
+            if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return queueFull(entry, "profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(action, miningXp, woodcuttingXp, null));
             return rejected("profile_loading_queued");
         }
-        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
+        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
         return processAction(entry, new PendingAction(action, miningXp, woodcuttingXp, null));
     }
 
@@ -196,12 +214,12 @@ public final class PlayerProgressService implements AutoCloseable {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
         if (entry.unloading || !accepting) return rejected("profile_unloading");
-        if (entry.state == State.LOADING || entry.state == State.FAILED) {
-            if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return rejected("profile_loading_queue_full");
+        if (entry.progress == null || (recovery == null && entry.state == State.FAILED)) {
+            if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return queueFull(entry, "profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(action, null, null, null));
             return rejected("profile_loading_queued");
         }
-        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
+        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
         return processAction(entry, new PendingAction(action, null, null, null));
     }
 
@@ -209,13 +227,23 @@ public final class PlayerProgressService implements AutoCloseable {
         var entry = entries.get(action.playerId());
         if (entry == null) return rejected("profile_not_loaded");
         if (entry.unloading || !accepting) return rejected("profile_unloading");
-        if (entry.state == State.LOADING || entry.state == State.FAILED) {
-            if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return rejected("profile_loading_queue_full");
+        if (entry.progress == null || (recovery == null && entry.state == State.FAILED)) {
+            if (entry.preload.size() >= config.maxPreloadXpPerPlayer()) return queueFull(entry, "profile_loading_queue_full");
             entry.preload.addLast(new PendingAction(null, null, null, action));
             return rejected("profile_loading_queued");
         }
-        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
+        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
         return processAction(entry, new PendingAction(null, null, null, action));
+    }
+
+    private GameplayService.Outcome queueFull(Entry entry, String reason) {
+        var now = clock.instant();
+        if (!now.isBefore(entry.warnAfter)) {
+            entry.warnAfter = now.plusSeconds(10);
+            log.accept("BigBangSkills XP rejected " + reason + " for " + entry.playerId
+                    + ", pending=" + entry.saves.size() + ", preload=" + entry.preload.size());
+        }
+        return rejected(reason);
     }
 
     private GameplayService.Outcome processAction(Entry entry, PendingAction pending) {
@@ -243,7 +271,7 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     private GameplayService.Outcome evaluate(Entry entry, PendingAction pending) {
-        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
+        if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
         if (pending.award() != null && !entry.scope.equals(pending.award().scope())) return rejected("scope_mismatch");
         if (pending.award() != null && SkillRelationships.isChild(pending.award().skillId())) return processChildAward(entry, pending.award());
         var result = pending.award() != null
@@ -263,7 +291,7 @@ public final class PlayerProgressService implements AutoCloseable {
         var configurationRejection = gameplay.configurationRejection(child);
         if (configurationRejection != null) return rejected(configurationRejection);
         var parents = SkillRelationships.parents(child.skillId());
-        if (entry.saves.size() + parents.size() > config.maxPendingSaveEventsPerPlayer()) return rejected("persistence_queue_full");
+        if (entry.saves.size() + parents.size() > config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
         var before = entry.progress.get(child.skillId()) == null ? 1 : entry.progress.get(child.skillId()).level();
         var split = child.amount().divide(BigDecimal.valueOf(parents.size()), 8, java.math.RoundingMode.DOWN);
         var total = BigDecimal.ZERO;
@@ -393,6 +421,7 @@ public final class PlayerProgressService implements AutoCloseable {
     private static AdminResult adminRejected(UUID playerId, com.bigbangcraft.bigbangskills.api.SkillId skillId, String reason) { return new AdminResult(false, playerId, skillId, BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, reason); }
 
     public void flush() {
+        if (!accepting) return;
         var now = clock.instant();
         entries.values().forEach(entry -> { if (!entry.saves.isEmpty() && !entry.flushInFlight && !now.isBefore(entry.retryAt)) startFlush(entry); });
     }
@@ -404,18 +433,17 @@ public final class PlayerProgressService implements AutoCloseable {
         var batch = List.copyOf(entry.saves);
         var started = System.nanoTime();
         CompletionStage<Void> chain = CompletableFuture.completedFuture(null);
-        for (var event : batch) {
-            chain = chain.thenCompose(ignored -> repository.applyOrConfirmDelta(event.eventId(), event.playerId(),
-                    event.skillId(), event.scope(), event.amount(), event.source(), event.reason()).thenAccept(saved -> {
-                if (!Boolean.TRUE.equals(saved)) throw new IllegalStateException("Unconfirmed XP write " + event.eventId());
-            }));
-        }
-        chain.whenComplete((ignored, failure) -> mainExecutor.execute(() -> finishFlush(entry, batch, started, failure)));
+        for (var event : batch) chain = chain.thenCompose(ignored -> persistUnlessExpired(event));
+        entry.writing = chain;
+        entry.writingCount = batch.size();
+        chain.whenComplete((ignored, failure) -> postWhileRunning(() -> finishFlush(entry, batch, started, failure)));
     }
 
     private void finishFlush(Entry entry, List<PendingSave> batch, long started, Throwable failure) {
         var unloading = entry.unloading;
         entry.flushInFlight = false;
+        entry.writing = null;
+        entry.writingCount = 0;
         lastDatabaseLatencyMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         if (failure != null) {
             saveFailures.incrementAndGet();
@@ -424,8 +452,13 @@ public final class PlayerProgressService implements AutoCloseable {
             entry.retryAt = clock.instant().plus(nextBackoff(entry.retryAttempt++));
             lastFailedFlush = message(failure);
             log.accept("BigBangSkills flush failed for " + entry.playerId + ": " + message(failure) + "; pending events kept=" + entry.saves.size());
-            var delay = Math.max(1, Duration.between(clock.instant(), entry.retryAt).toSeconds());
-            scheduler.schedule(() -> mainExecutor.execute(this::flush), delay, TimeUnit.SECONDS);
+            // A retry belongs to this failed queue only. Rounding down could miss retryAt entirely.
+            var retry = entry.retryAt;
+            var delay = Math.max(1L, Duration.between(clock.instant(), retry).toMillis() + 1L);
+            scheduler.schedule(() -> postWhileRunning(() -> {
+                if (entries.get(entry.playerId) == entry && entry.retryAt.equals(retry)
+                        && !entry.flushInFlight && !clock.instant().isBefore(retry)) startFlush(entry);
+            }), delay, TimeUnit.MILLISECONDS);
             return;
         }
         var ids = batch.stream().map(PendingSave::eventId).collect(java.util.stream.Collectors.toSet());
@@ -450,6 +483,7 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     public CompletionStage<Void> unload(UUID playerId) {
+        if (stop != null) return stop;
         var entry = entries.get(playerId);
         if (entry == null) return CompletableFuture.completedFuture(null);
         entry.reloadRequested = false;
@@ -468,22 +502,64 @@ public final class PlayerProgressService implements AutoCloseable {
         }
     }
 
+    private CompletionStage<Void> persistUnlessExpired(PendingSave event) {
+        if (drainExpired) return CompletableFuture.failedFuture(new IllegalStateException("XP drain expired"));
+        return event.persist(repository);
+    }
+
+    /** Freeze on the game thread. No further server tick is required, even to finish an in-flight batch. */
     public CompletionStage<Void> shutdown() {
+        if (stop != null) return stop;
+        stop = new CompletableFuture<>();
         accepting = false;
         if (periodicFlush != null) periodicFlush.cancel(false);
-        entries.values().forEach(entry -> { entry.unloading = true; entry.state = State.UNLOADING; if (entry.saves.isEmpty()) finishUnload(entry); });
-        flush();
-        var futures = entries.values().stream().map(entry -> entry.unload).toArray(CompletableFuture[]::new);
-        var result = CompletableFuture.allOf(futures).orTimeout(config.shutdownFlushTimeoutSeconds(), TimeUnit.SECONDS);
-        return result.whenComplete((ignored, failure) -> {
-            if (failure != null) log.accept("BigBangSkills shutdown flush timed out; cached players=" + entries.size() + ", pending operations=" + status().pendingOperations());
+        int unvalidated = entries.values().stream().mapToInt(entry -> entry.preload.size()).sum();
+        if (unvalidated > 0) log.accept("BigBangSkills stopping, unvalidated actions without XP=" + unvalidated);
+        var events = entries.values().stream().flatMap(entry -> entry.saves.stream()).toList();
+        if (recovery != null) {
             try {
-                repository.close();
-            } finally {
-                scheduler.shutdown();
-                if (recovery != null) recovery.close();
+                recovery.close();
+            } catch (RuntimeException failure) {
+                log.accept("BigBangSkills XP journal sync failed, pending events=" + events.size() + ": " + message(failure));
             }
-        });
+        }
+        var pending = new java.util.ArrayList<CompletableFuture<Void>>();
+        var waiters = entries.values().stream().map(entry -> entry.unload).toList();
+        for (var entry : entries.values()) {
+            // The existing chain already owns this prefix, including SQL commits awaiting an ACK.
+            CompletionStage<Void> chain = entry.writing == null ? CompletableFuture.completedFuture(null) : entry.writing;
+            int skip = entry.writingCount;
+            for (var event : entry.saves) {
+                if (skip-- > 0) continue;
+                chain = chain.thenCompose(ignored -> persistUnlessExpired(event));
+            }
+            pending.add(chain.toCompletableFuture());
+        }
+        CompletableFuture.allOf(pending.toArray(CompletableFuture[]::new))
+                .orTimeout(config.shutdownFlushTimeoutSeconds(), TimeUnit.SECONDS)
+                .whenComplete((ignored, failure) -> drainExpired = true)
+                .whenCompleteAsync((ignored, failure) -> {
+                    try {
+                        if (failure == null) {
+                            if (recovery != null) recovery.acknowledge(events);
+                            saves.addAndGet(events.size());
+                            entries.clear();
+                        } else {
+                            log.accept("BigBangSkills shutdown flush failed, pending events=" + events.size() + ": " + message(failure));
+                        }
+                    } finally {
+                        try { repository.close(); }
+                        finally { scheduler.shutdownNow(); }
+                    }
+                }).whenComplete((ignored, failure) -> {
+                    for (var waiter : waiters) {
+                        if (failure == null) waiter.complete(null);
+                        else waiter.completeExceptionally(failure);
+                    }
+                    if (failure == null) stop.complete(null);
+                    else stop.completeExceptionally(failure);
+                });
+        return stop;
     }
 
     public PersistenceStatus status() {

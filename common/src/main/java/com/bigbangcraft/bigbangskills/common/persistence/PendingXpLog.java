@@ -44,6 +44,11 @@ final class PendingXpLog {
     // Invoked by the runtime scheduler before schema readiness opens any profile.
     void recover(ProgressRepository repository) {
         try {
+            // Never silently strand a checkpoint from the experimental shutdown-only build.
+            var legacy = directory.resolveSibling("bigbangskills-pending-xp.dat");
+            if (!Files.notExists(legacy, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Drain legacy bigbangskills-pending-xp.dat with its original build before startup");
+            }
             Files.createDirectories(directory);
             List<Path> paths;
             try (var files = Files.list(directory)) {
@@ -55,16 +60,16 @@ final class PendingXpLog {
                     throw new IOException("Invalid XP segment " + path.getFileName());
                 var events = decode(Files.readAllBytes(path));
                 for (var event : events) {
-                    if (!Boolean.TRUE.equals(repository.applyOrConfirmDelta(event.eventId(), event.playerId(),
-                            event.skillId(), event.scope(), event.amount(), event.source(), event.reason())
-                            .toCompletableFuture().join())) {
-                        throw new IOException("Unconfirmed recovered XP event " + event.eventId());
+                    try {
+                        event.persist(repository).toCompletableFuture().join();
+                    } catch (java.util.concurrent.CompletionException failure) {
+                        throw new IOException("Unconfirmed recovered XP event " + event.eventId(), failure);
                     }
                 }
                 Files.delete(path);
             }
         } catch (IOException failure) {
-            throw new UncheckedIOException("XP recovery incomplete", failure);
+            throw new UncheckedIOException("XP recovery incomplete: " + failure.getMessage(), failure);
         }
     }
 
@@ -171,6 +176,18 @@ final class PendingXpLog {
 
     synchronized void close() {
         disabled = true;
-        try { seal(); } catch (IOException failure) { throw new UncheckedIOException(failure); }
+        try {
+            try { seal(); }
+            finally {
+                // Include rotated, unacknowledged segments. No second checkpoint or fresh event IDs.
+                for (var segment : new HashSet<>(pending.values())) {
+                    try (var file = FileChannel.open(segment.file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                        file.force(true);
+                    }
+                }
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 }

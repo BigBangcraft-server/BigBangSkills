@@ -73,4 +73,19 @@ class PendingXpLogTest {
         new PendingXpLog(dir, "one").recover(repository);
         assertTrue(attempts.isEmpty());
     }
+
+    @Test void rotatedSegmentsPreserveOrderAcrossStopAndReplay() {
+        var log = new PendingXpLog(dir, "db1");
+        var expected = new ArrayList<PendingSave>();
+        for (int i = 0; i < 40; ++i) {
+            var e = new PendingSave(UUID.randomUUID(), actor, SkillId.parse("bigbangskills:mining"),
+                    scope, BigDecimal.ONE, XpSource.INTEGRATION, "x".repeat(16000));
+            assertTrue(log.append(List.of(e)));
+            expected.add(e);
+        }
+        log.close();
+        assertFalse(log.append(List.of(delta("mining"))));
+        new PendingXpLog(dir, "db1").recover(repository);
+        assertEquals(expected, attempts);
+    }
 }
