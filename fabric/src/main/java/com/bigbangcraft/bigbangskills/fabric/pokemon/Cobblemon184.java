@@ -50,7 +50,7 @@ public final class Cobblemon184 implements PokemonUi {
             "cobblemon:patrat", "cobblemon:pidove", "cobblemon:bidoof", "cobblemon:wurmple");
     private record Encounter(UUID pokemon, String species, String biome) {}
     private record CaptureAttempt(ServerPlayer player, Pokemon pokemon, Encounter encounter, long tick) {}
-    private record WildBattle(ServerPlayer session, PlayerBattleActor player, PokemonBattleActor opponent, Encounter encounter,
+    private record WildBattle(ServerPlayer session, PlayerBattleActor player, PokemonBattleActor opponent, PokemonEntity target, Encounter encounter,
                               int opponentLevel, Map<UUID, Integer> levels) {}
     private record Pulse(ServerPlayer player, int level, int expiresAt, UUID target, int remaining) {}
     private record CampOffer(ServerPlayer player, String root, Set<UUID> partners, int expiresAt) {}
@@ -263,7 +263,7 @@ public final class Cobblemon184 implements PokemonUi {
                 levels.put(entry.getUuid(), original.getLevel());
             }
         }
-        battles.putIfAbsent(battle, new WildBattle(player, actor, opponent, encounter,
+        battles.putIfAbsent(battle, new WildBattle(player, actor, opponent, opponent.getEntity(), encounter,
                 opponent.getPokemon().getOriginalPokemon().getLevel(), Map.copyOf(levels)));
     }
 
@@ -286,7 +286,7 @@ public final class Cobblemon184 implements PokemonUi {
         }
         var player = proof.player().getEntity();
         if (player == null || player != proof.session() || !eligible(player, PokemonSkill.TRAINER)) return;
-        if (!ClassicGate.allows(player, proof.opponent().getEntity())) return;
+        if (!ClassicGate.allows(player, proof.target())) return;
         var opponent = proof.opponent().getPokemon();
         if (opponent.getHealth() > 0 || !proof.encounter().pokemon().equals(opponent.getUuid())) {
             LOG.info("Pokémon trainer pilot rejected victory: opponent identity or faint");
