@@ -1,11 +1,15 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.api.SkillId;
+import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
 import com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig;
 
 import java.util.function.DoubleSupplier;
 
 /** Reference repair math; inventory/anvil mutation remains loader-owned. */
 public final class RepairEngine {
+    private static final int SUPER_REPAIR_LEVEL = DefaultAbilityCatalog.all().get(SkillId.parse("bigbangskills:repair"))
+            .stream().filter(ability -> ability.id().equals("repair.super_repair")).findFirst().orElseThrow().unlockLevel();
     private final SkillFormulaConfig formulas;
     private final DoubleSupplier randomUnit;
 
@@ -82,7 +86,7 @@ public final class RepairEngine {
         var mastery = formulas.value("repair.mastery_max_percent")
                 * Math.min(1.0, Math.max(0, level) / formulas.value("repair.mastery_max_level")) / 100.0;
         var amount = (int) Math.round(baseAmount * (1.0 + mastery));
-        if (SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("repair.super_repair_max_level"), formulas.value("repair.super_repair_max_percent")), randomUnit)) amount *= 2;
+        if (level >= SUPER_REPAIR_LEVEL && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("repair.super_repair_max_level"), formulas.value("repair.super_repair_max_percent")), randomUnit)) amount *= 2;
         return Math.min(currentDamage, Math.max(1, amount));
     }
 

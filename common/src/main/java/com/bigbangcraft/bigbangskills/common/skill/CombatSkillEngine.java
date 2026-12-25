@@ -156,7 +156,7 @@ public final class CombatSkillEngine {
         var armorImpact = unlocked(AXES, "armor_impact", level) && action.targetHasArmor()
                 && succeeds(formulas.value("combat.axes.armor_impact_percent") * strength);
         return new CombatEffect(multiplier, bonus + (greater ? formulas.value("combat.axes.greater_impact_bonus_damage") * strength : 0), aoe, false, false, false, false,
-                armorImpact ? Math.max(1, (int) (rank * formulas.value("combat.axes.armor_damage_per_rank"))) : 0,
+                armorImpact ? Math.max(1, (int) (rank(AXES, "armor_impact", level) * formulas.value("combat.axes.armor_damage_per_rank"))) : 0,
                 false, false, 40, 0, false, false, 0, 0, greater);
     }
 

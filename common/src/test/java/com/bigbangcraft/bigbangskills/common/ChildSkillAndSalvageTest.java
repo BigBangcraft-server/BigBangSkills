@@ -102,7 +102,7 @@ class ChildSkillAndSalvageTest {
         var engine = new com.bigbangcraft.bigbangskills.common.skill.RepairEngine(
                 com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.defaults(), () -> 0.0);
         assertEquals(30, engine.repairedDurability(30, 10, 100));
-        assertEquals(20, engine.repairedDurability(30, 10, 1));
+        assertEquals(10, engine.repairedDurability(30, 10, 1)); // Super Repair unlocks at 40.
         assertEquals(5, engine.arcaneForgingLevel(1, 7));
         var rolls = new double[] {0.0, 0.5};
         var index = new int[1];
