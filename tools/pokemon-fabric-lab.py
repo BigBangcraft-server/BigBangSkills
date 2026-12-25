@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Boot candidate in new loopback-only Fabric worlds. Optional private Xvfb clients."""
+import argparse
+import importlib.util
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess as sp
+import tempfile
+import time
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("candidate", type=Path)
+parser.add_argument("runtime", type=Path, help="Disposable Fabric server runtime with classpath.txt")
+parser.add_argument("mods", type=Path, help="Read-only source mod JAR directory")
+parser.add_argument("--client-helper", type=Path, help="Existing offline client launcher with client_command")
+args = parser.parse_args()
+assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
+lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml7-"))
+print("Lab", lab, flush=True)
+env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "LANG") if key in os.environ}
+env.update(HOME=str(lab))
+source = args.mods.resolve()
+api = "fabric-api-0.116.19-1.21.1.jar"
+core = [api, "Cobblemon-fabric-1.8.4+1.21.1.jar"]
+complements = ["Cobbreeding-fabric-2.4.1.jar", "architectury-13.0.12-fabric.jar",
+               "cloth-config-15.0.166-fabric.jar", "rctapi-fabric-1.21.1-0.16.2-beta.jar",
+               "rctmod-fabric-1.21.1-0.19.2-beta.jar", "ForgeConfigAPIPort-v21.1.6-1.21.1-Fabric.jar"]
+
+def wait_log(process, where, text, limit=120):
+    until = time.monotonic() + limit
+    while time.monotonic() < until:
+        if text in where.read_text(errors="replace"):
+            return
+        if process.poll() is not None:
+            raise RuntimeError(f"Process exited {process.returncode}: {where}")
+        time.sleep(.3)
+    raise TimeoutError(f"Missing {text}: {where}")
+
+def command(process, text):
+    process.stdin.write(text + "\n")
+    process.stdin.flush()
+
+def stop_child(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=12)
+        except sp.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+def private_clients(server, server_log):
+    spec = importlib.util.spec_from_file_location("offline_launcher", args.client_helper)
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    resources = []
+    def stop_all():
+        for process in reversed(resources):
+            stop_child(process)
+    def verify(display, proc, expected, xenv):
+        assert display == expected and proc.poll() is None
+        path = Path("/proc") / str(proc.pid)
+        assert path.joinpath("cwd").readlink() == lab and path.joinpath("comm").read_text().strip() == "Xvfb"
+        assert display.encode() in path.joinpath("cmdline").read_bytes().split(b"\0")
+        sockets = {os.readlink(fd) for fd in path.joinpath("fd").iterdir() if fd.is_symlink()}
+        assert any("socket:[" + row.split()[6] + "]" in sockets
+                   for row in path.joinpath("net/unix").read_text().splitlines()
+                   if row.endswith("/tmp/.X11-unix/X" + display[1:]))
+        assert sp.run(["xdpyinfo", "-display", display], env=xenv, capture_output=True, timeout=4).returncode == 0
+    def create(name, display):
+        assert not Path("/tmp/.X11-unix/X" + display[1:]).exists()
+        assert not Path("/tmp/.X" + display[1:] + "-lock").exists()
+        auth = lab / (name + ".auth")
+        auth.touch(mode=0o600)
+        sp.run(["xauth", "-f", str(auth), "add", display, ".", secrets.token_hex(16)], check=True, env=env)
+        xenv = {**env, "DISPLAY": display, "XAUTHORITY": str(auth), "LIBGL_ALWAYS_SOFTWARE": "1",
+                "LP_NUM_THREADS": "2", "ALSOFT_DRIVERS": "null"}
+        xvfb = sp.Popen(["Xvfb", display, "-screen", "0", "960x640x24", "-nolisten", "tcp", "-auth", str(auth)],
+                       cwd=lab, env=env, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        resources.append(xvfb)
+        for _ in range(40):
+            if Path("/tmp/.X11-unix/X" + display[1:]).exists(): break
+            time.sleep(.1)
+        verify(display, xvfb, display, xenv)
+        for wrong_display, wrong_proc in ((display + "0", xvfb), (display, server)):
+            try:
+                verify(wrong_display, wrong_proc, display, xenv)
+            except AssertionError:
+                continue
+            raise AssertionError("Wrong target accepted")
+        wrong = lab / (name + "-wrong.auth")
+        wrong.touch(mode=0o600)
+        assert sp.run(["xdpyinfo", "-display", display], env={**xenv, "XAUTHORITY": str(wrong)},
+                      capture_output=True, timeout=4).returncode != 0
+        print(name, "private display verified; wrong display, PID and auth denied", flush=True)
+        game = lab / name
+        game.mkdir()
+        (game / "mods").mkdir()
+        for jar in core:
+            shutil.copy2(source / jar, game / "mods" / jar)
+        (game / "options.txt").write_text("lang:pt_br\nrenderDistance:4\nsimulationDistance:5\nmaxFps:15\n")
+        helper.PLAYER = name
+        argv = helper.client_command(game)
+        argv[argv.index("-Xmx3G")] = "-Xmx1800m"
+        assert argv[-1] == "127.0.0.1:26180" and name in argv
+        return argv, game, xenv, xvfb
+    def join(name, setup, attempt):
+        argv, game, xenv, _ = setup
+        log = lab / f"{name}-{attempt}.log"
+        with log.open("w") as output:
+            client = sp.Popen(argv, cwd=game, env=xenv, stdout=output, stderr=sp.STDOUT)
+        resources.append(client)
+        before = server_log.read_text(errors="replace").count(name + " joined the game")
+        for _ in range(300):
+            if server_log.read_text(errors="replace").count(name + " joined the game") > before:
+                return client
+            if client.poll() is not None:
+                raise RuntimeError(f"Client exited: {log}")
+            time.sleep(.4)
+        raise TimeoutError(f"Client failed to join: {log}")
+    try:
+        a = create("SkillLabA", ":641")
+        b = create("SkillLabB", ":642")
+        first = join("SkillLabA", a, 1)
+        join("SkillLabB", b, 1)
+        for name in ("SkillLabA", "SkillLabB"):
+            command(server, f"execute as {name} run skills pokemon")
+        command(server, "kick SkillLabA reconnect-check")
+        wait_log(server, server_log, "reconnect-check", 10)
+        stop_child(first)
+        first = join("SkillLabA", a, 2)
+        command(server, "list")
+        time.sleep(2)
+        print("Two clients joined; A reconnected", flush=True)
+        command(server, "fill -6 90 -6 6 90 6 minecraft:stone")
+        command(server, "tp SkillLabA 0.5 91 0.5 0 12")
+        command(server, "tp SkillLabB 5.5 91 0.5")
+        command(server, "item replace entity SkillLabA hotbar.0 with cobblemon:master_ball")
+        command(server, "execute at SkillLabA positioned 0.5 91 4.5 run spawnpokemon bidoof level=2")
+        command(server, "execute at SkillLabA run tp SkillLabA ~ ~ ~ facing entity @e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..10] eyes")
+        time.sleep(2)
+        inp_spec = importlib.util.spec_from_file_location("capture_input", Path(__file__).with_name("pokemon-capture-input.py"))
+        inp = importlib.util.module_from_spec(inp_spec)
+        inp_spec.loader.exec_module(inp)
+        _, game, xenv, xvfb = a
+        inp.throw_ball(first, xvfb, lab, game, xenv, verify)
+        wait_log(server, server_log, "Pokémon observed first hunter signal", 35)
+        print("Real client completed a capture on a command-spawned fixture; observation only", flush=True)
+    finally:
+        stop_all()
+
+def run_case(name, mods, use_clients=False):
+    root = lab / name
+    root.mkdir()
+    runtime = args.runtime.resolve()
+    (root / "runtime").symlink_to(runtime, target_is_directory=True)
+    (root / "mods").mkdir()
+    for jar in mods:
+        shutil.copy2(source / jar, root / "mods" / jar)
+    shutil.copy2(args.candidate, root / "mods" / "candidate.jar")
+    (root / "eula.txt").write_text("eula=true\n")
+    (root / "server.properties").write_text("""server-ip=127.0.0.1
+server-port=26180
+online-mode=false
+enable-rcon=false
+enable-query=false
+view-distance=3
+simulation-distance=3
+level-type=minecraft:flat
+spawn-protection=0
+""")
+    (root / "config/bigbangskills").mkdir(parents=True)
+    (root / "config/bigbangskills/pokemon.properties").write_text("mode=active\nclues=true\ncompare-ivs=true\n")
+    log = root / "server.log"
+    with log.open("w") as output:
+        process = sp.Popen(["java", "-Xms256m", "-Xmx2800m", "-XX:ActiveProcessorCount=2",
+                            "-Djava.awt.headless=true", "-Duser.home=" + str(root),
+                            "-cp", (runtime / "classpath.txt").read_text().strip(),
+                            "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui"],
+                           cwd=root, stdout=output, stderr=sp.STDOUT, stdin=sp.PIPE, text=True, env=env)
+    try:
+        wait_log(process, log, "Done (")
+        command(process, "skillsadmin status")
+        # Brigadier resolves the literal only when a compatible adapter was detected.
+        command(process, "skills pokemon")
+        if len(mods) > 1:
+            wait_log(process, log, "adapter=1.8.4", 15)
+        if use_clients:
+            private_clients(process, log)
+        time.sleep(2)
+        assert process.poll() is None
+    finally:
+        if process.poll() is None:
+            try:
+                command(process, "stop")
+                process.wait(timeout=30)
+            except (OSError, sp.TimeoutExpired):
+                stop_child(process)
+    assert process.returncode == 0
+    assert "All dimensions are saved" in log.read_text(errors="replace")
+    print(name, "boot, status and clean save passed", flush=True)
+
+failed = []
+for name, mods, clients in (
+    ("without", [api], False),
+    ("minimal", core, bool(args.client_helper)),
+    ("complements", core + complements, False),
+):
+    try:
+        run_case(name, mods, clients)
+    except Exception as error:
+        print(name, "FAILED", error, flush=True)
+        failed.append(name)
+if failed:
+    raise SystemExit("Failed lab cases: " + ", ".join(failed))

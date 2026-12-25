@@ -1,0 +1,54 @@
+"""One private X11 client input for the disposable capture fixture."""
+import ctypes as C
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import time
+
+
+def throw_ball(client, xvfb, lab, game, xenv, verify):
+    display = xenv["DISPLAY"]
+    verify(display, xvfb, display, xenv)
+    path = Path("/proc") / str(client.pid)
+    actual_env = path.joinpath("environ").read_bytes().split(b"\0")
+    assert ("DISPLAY=" + display).encode() in actual_env
+    assert ("XAUTHORITY=" + xenv["XAUTHORITY"]).encode() in actual_env
+    assert client.poll() is None and path.joinpath("cwd").readlink() == game
+    assert game.parent == lab
+    tree = sp.check_output(["xwininfo", "-display", display, "-root", "-tree"], env=xenv, text=True, timeout=5)
+    windows = re.findall(r'^\s*(0x[0-9a-f]+) "Minecraft[^"]*"', tree, re.M)
+    assert len(windows) == 1, "Expected one Minecraft window in private display"
+    window = int(windows[0], 16)
+    x11 = C.CDLL("libX11.so.6")
+    xtest = C.CDLL("libXtst.so.6")
+    x11.XOpenDisplay.argtypes = [C.c_char_p]
+    x11.XOpenDisplay.restype = C.c_void_p
+    x11.XSetInputFocus.argtypes = [C.c_void_p, C.c_ulong, C.c_int, C.c_ulong]
+    x11.XGetInputFocus.argtypes = [C.c_void_p, C.POINTER(C.c_ulong), C.POINTER(C.c_int)]
+    x11.XFlush.argtypes = x11.XCloseDisplay.argtypes = [C.c_void_p]
+    xtest.XTestFakeButtonEvent.argtypes = xtest.XTestFakeKeyEvent.argtypes = [
+        C.c_void_p, C.c_uint, C.c_int, C.c_ulong]
+    x11.XKeysymToKeycode.argtypes = [C.c_void_p, C.c_ulong]
+    d = x11.XOpenDisplay(display.encode())
+    assert d
+    try:
+        x11.XSetInputFocus(d, window, 2, 0)
+        x11.XFlush(d)
+        time.sleep(.4)
+        focus, revert = C.c_ulong(), C.c_int()
+        x11.XGetInputFocus(d, C.byref(focus), C.byref(revert))
+        assert focus.value == window
+        key = x11.XKeysymToKeycode(d, ord("1"))
+        assert key
+        xtest.XTestFakeKeyEvent(d, key, 1, 0)
+        xtest.XTestFakeKeyEvent(d, key, 0, 0)
+        x11.XFlush(d)
+        time.sleep(.3)
+        xtest.XTestFakeButtonEvent(d, 3, 1, 0)
+        x11.XFlush(d)
+        time.sleep(.15)
+        xtest.XTestFakeButtonEvent(d, 3, 0, 0)
+        x11.XFlush(d)
+    finally:
+        x11.XCloseDisplay(d)
