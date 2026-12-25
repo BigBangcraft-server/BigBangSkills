@@ -16,6 +16,8 @@ parser.add_argument("candidate", type=Path)
 parser.add_argument("runtime", type=Path, help="Disposable Fabric server runtime with classpath.txt")
 parser.add_argument("mods", type=Path, help="Read-only source mod JAR directory")
 parser.add_argument("--client-helper", type=Path, help="Existing offline client launcher with client_command")
+parser.add_argument("--case", choices=("without", "minimal", "complements"), action="append")
+parser.add_argument("--protected-jar", type=Path, action="append", default=[])
 args = parser.parse_args()
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
 lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-hml7-"))
@@ -159,7 +161,8 @@ def run_case(name, mods, use_clients=False):
     (root / "runtime").symlink_to(runtime, target_is_directory=True)
     (root / "mods").mkdir()
     for jar in mods:
-        shutil.copy2(source / jar, root / "mods" / jar)
+        path = (source / jar).resolve()
+        shutil.copy2(path, root / "mods" / path.name)
     shutil.copy2(args.candidate, root / "mods" / "candidate.jar")
     (root / "eula.txt").write_text("eula=true\n")
     (root / "server.properties").write_text("""server-ip=127.0.0.1
@@ -187,7 +190,11 @@ spawn-protection=0
         # Brigadier resolves the literal only when a compatible adapter was detected.
         command(process, "skills pokemon")
         if len(mods) > 1:
-            wait_log(process, log, "adapter=1.8.4", 15)
+            expected = "true" if name == "minimal" else "false"
+            wait_log(process, log, "adapter=1.8.4 activeContext=" + expected, 15)
+        else:
+            assert not (root / "world/bigbangskills-pokemon.sqlite").exists()
+            assert "adapter=1.8.4" not in log.read_text(errors="replace")
         if use_clients:
             private_clients(process, log)
         time.sleep(2)
@@ -207,8 +214,10 @@ failed = []
 for name, mods, clients in (
     ("without", [api], False),
     ("minimal", core, bool(args.client_helper)),
-    ("complements", core + complements, False),
+    ("complements", core + complements + [str(p.resolve()) for p in args.protected_jar], False),
 ):
+    if args.case and name not in args.case:
+        continue
     try:
         run_case(name, mods, clients)
     except Exception as error:
