@@ -1071,9 +1071,9 @@ public final class FabricBootstrap implements ModInitializer {
             if (effect != null && effect.chainBreaks() > 0 && world instanceof net.minecraft.server.level.ServerLevel serverLevel) chainBreak(serverLevel, pos, state, serverPlayer, effect);
             if (world instanceof net.minecraft.server.level.ServerLevel serverLevel) {
                 var active = effect != null && effect.chainBreaks() == 8 && effect.chainSameType();
-                addExcavationTreasures(serverPlayer, state, active, drop -> Block.popResource(serverLevel, pos, drop));
-                addHerbalismTreasure(serverPlayer, state, drop -> Block.popResource(serverLevel, pos, drop));
-                replantHerbalism(serverPlayer, state, pos, serverLevel);
+                if (result.skillId().path().equals("excavation")) addExcavationTreasures(serverPlayer, state, active, drop -> Block.popResource(serverLevel, pos, drop));
+                if (result.skillId().path().equals("herbalism")) addHerbalismTreasure(serverPlayer, state, drop -> Block.popResource(serverLevel, pos, drop));
+                if (result.skillId().path().equals("herbalism")) replantHerbalism(serverPlayer, state, pos, serverLevel);
             }
         });
         PlayerBlockBreakEvents.CANCELED.register((world, player, pos, state, blockEntity) -> {

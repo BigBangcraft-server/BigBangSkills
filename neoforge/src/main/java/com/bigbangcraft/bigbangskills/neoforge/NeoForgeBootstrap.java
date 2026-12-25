@@ -140,7 +140,9 @@ public final class NeoForgeBootstrap {
     private final HerbalismEngine herbalism;
     private BlockProvenanceService provenance;
     private PlayerProgressService progress;
-    private final Map<BlockKey, BlockBreakEffect> pendingBlockEffects = new ConcurrentHashMap<>();
+    private record BreakAttempt(UUID actor, BlockKey key) {}
+    private record PendingBreak(BlockBreakAction action, BlockState state) {}
+    private final Map<BreakAttempt, PendingBreak> breakAttempts = new ConcurrentHashMap<>();
     private final Map<String, UUID> brewingOwners = new ConcurrentHashMap<>();
     private final Map<String, ItemStack[]> brewingInputs = new ConcurrentHashMap<>();
     private final Map<String, Long> hopperAlchemyTransfers = new ConcurrentHashMap<>();
@@ -182,8 +184,8 @@ public final class NeoForgeBootstrap {
         NeoForge.EVENT_BUS.addListener(this::onServerStopped);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLogin);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLogout);
-        NeoForge.EVENT_BUS.addListener(this::onBlockBreak);
-        NeoForge.EVENT_BUS.addListener(this::onBlockDrops);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onBlockBreak);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onBlockDrops);
         NeoForge.EVENT_BUS.addListener(this::onExplosionDetonate);
         NeoForge.EVENT_BUS.addListener(this::onBlockPlace);
         NeoForge.EVENT_BUS.addListener(this::onIncomingDamage);
@@ -482,6 +484,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
+        breakAttempts.clear();
         StationOwnerPersistence.save(Path.of("config", "bigbangskills", "station-owners.properties"), brewingOwners, smeltingOwners);
         var tracker = provenance;
         if (tracker != null) tracker.shutdown(java.time.Duration.ofSeconds(5)).whenComplete((ignored, failure) -> { if (failure != null) System.getLogger("BigBangSkills").log(System.Logger.Level.ERROR, "BigBangSkills provenance shutdown flush failed", failure); });
@@ -514,7 +517,8 @@ public final class NeoForgeBootstrap {
     }
 
     private void onBlockBreak(BlockEvent.BreakEvent event) {
-        if (!(event.getPlayer() instanceof ServerPlayer player)) return;
+        if (!(event.getPlayer() instanceof ServerPlayer player) || event.isCanceled()
+                || player.serverLevel() != event.getLevel()) return;
         BlockState state = event.getState();
         var pos = event.getPos();
         var key = new BlockKey(worldId(player), pos.getX(), pos.getY(), pos.getZ());
@@ -534,25 +538,34 @@ public final class NeoForgeBootstrap {
                 || (excavation && abilities.isActive(player.getUUID(), "bigbangskills:excavation.giga_drill_breaker", Instant.now()))
                 || (herbalism && abilities.isActive(player.getUUID(), "bigbangskills:herbalism.green_terra", Instant.now()));
         var action = new BlockBreakAction(player.getUUID(), state.getBlock().builtInRegistryHolder().key().location().toString(), player.level().dimension().location().toString(), mining, wood, true, event.isCanceled(), tracker != null && tracker.wasPlaced(key), tracker != null && tracker.reliable(), hasSilkTouch(player.getMainHandItem()), abilityActive, excavation, herbalism, player.getVehicle() != null);
-        var result = progress == null ? null : progress.blockBreak(action);
-        if (result != null && result.accepted() && (result.blockEffect().extraDrops() > 0 || result.blockEffect().abilityDurabilityCost() || result.blockEffect().chainBreaks() > 0)) pendingBlockEffects.put(key, result.blockEffect());
-        if (tracker != null) tracker.clear(key);
-        if (result != null && result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(player, feedback));
-        else if (result != null && "profile_loading_queued".equals(result.reason())) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.queued", SkillMessages.locale(player.clientInformation().language()))));
+        breakAttempts.put(new BreakAttempt(player.getUUID(), key), new PendingBreak(action, state));
     }
 
     private void onBlockDrops(BlockDropsEvent event) {
-        if (!(event.getBreaker() instanceof ServerPlayer player)) return;
+        if (!(event.getBreaker() instanceof ServerPlayer player) || player.serverLevel() != event.getLevel()) return;
         var pos = event.getPos();
         var key = new BlockKey(worldId(player), pos.getX(), pos.getY(), pos.getZ());
-        var effect = pendingBlockEffects.remove(key);
+        var attempt = breakAttempts.remove(new BreakAttempt(player.getUUID(), key));
+        if (attempt == null || event.isCanceled() || attempt.state() != event.getState()
+                || event.getLevel().getBlockState(pos) == attempt.state()) return;
+        var tracker = provenance;
+        var action = attempt.action();
+        if (tracker == null || !tracker.reliable() || tracker.wasPlaced(key) != action.placed()) return;
+        tracker.clear(key);
+        if (player.isCreative() || player.isSpectator()
+                || player instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
+        var result = progress == null ? null : progress.blockBreak(action);
+        if (result != null && result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(player, feedback));
+        else if (result != null && "profile_loading_queued".equals(result.reason())) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.queued", SkillMessages.locale(player.clientInformation().language()))));
+        if (result == null || !result.accepted()) return;
+        var effect = result.blockEffect();
         if (effect != null && effect.abilityDurabilityCost()) player.getMainHandItem().hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
         if (effect != null && effect.extraDrops() > 0) event.getDrops().forEach(drop -> drop.getItem().grow(drop.getItem().getCount() * effect.extraDrops()));
         if (effect != null && effect.chainBreaks() > 0) chainBreak(player, pos, event.getState(), effect);
         var active = effect != null && effect.chainBreaks() == 8 && effect.chainSameType();
-        addExcavationTreasures(player, event.getState(), active, drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
-        addHerbalismTreasure(player, event.getState(), drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
-        event.getLevel().getServer().execute(() -> replantHerbalism(player, event.getState(), pos, event.getLevel()));
+        if (result.skillId().path().equals("excavation")) addExcavationTreasures(player, event.getState(), active, drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
+        if (result.skillId().path().equals("herbalism")) addHerbalismTreasure(player, event.getState(), drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
+        if (result.skillId().path().equals("herbalism")) event.getLevel().getServer().execute(() -> replantHerbalism(player, event.getState(), pos, event.getLevel()));
     }
 
     private void onExplosionDetonate(ExplosionEvent.Detonate event) {
@@ -840,6 +853,8 @@ public final class NeoForgeBootstrap {
     }
 
     private void chainBreak(ServerPlayer player, net.minecraft.core.BlockPos origin, BlockState original, BlockBreakEffect effect) {
+        // Match Fabric until per-position protection is available.
+        if (!Boolean.getBoolean("bigbangskills.testing.allowUnprotectedChains")) return;
         var level = player.serverLevel();
         if (provenance == null || !provenance.reliable()) return;
         var treeFeller = effect.chainSameType();
@@ -1838,6 +1853,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onServerTick(ServerTickEvent.Post event) {
+        breakAttempts.clear();
         var server = event.getServer();
         abilities.expire(Instant.now());
         tickRuptures();
