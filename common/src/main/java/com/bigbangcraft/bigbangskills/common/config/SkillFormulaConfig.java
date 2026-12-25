@@ -293,7 +293,11 @@ public final class SkillFormulaConfig {
                     continue;
                 }
                 var value = new BigDecimal(valueLine.substring(separator + 1).trim()).doubleValue();
+                boolean probability = key.contains("_chance") || (key.endsWith("_max_percent") && !key.equals("repair.mastery_max_percent"));
+                boolean denominator = key.endsWith("_max_level") || key.equals("abilities.duration_cap_level")
+                        || key.equals("abilities.duration_increase_level") || key.equals("fishing.exploit_over_fish_limit");
                 if (!defaults.values.containsKey(key) || !Double.isFinite(value) || value < 0
+                        || (probability && value > 100) || (denominator && (value < 1 || value > Integer.MAX_VALUE))
                         || (key.endsWith("_divisor") && value <= 0)
                         || ((key.startsWith("fishing.exploit_") || key.endsWith("_max_blocks") || key.endsWith("_max_level") || key.endsWith("_duration_ticks") || key.equals("mining.blast_remote_detonation_distance")
                         || key.equals("abilities.duration_cap_level") || key.equals("abilities.duration_increase_level")) && value != Math.rint(value))) throw new IllegalArgumentException("Unknown or invalid formula: " + key);
@@ -315,7 +319,7 @@ public final class SkillFormulaConfig {
     public Map<String, Double> values() { return values; }
 
     private String serialize() {
-        var output = new StringBuilder("# BigBangSkills formula/proc constants; values are validated on startup.\n");
+        var output = new StringBuilder("# Probabilidades de 0 a 100. Limites de nivel e divisores positivos. repair.mastery_max_percent e um bonus.\n");
         output.append("repair.anvil_block=").append(repairAnvilBlock).append('\n');
         output.append("salvage.anvil_block=").append(salvageAnvilBlock).append('\n');
         output.append("mining.detonator_item=").append(miningDetonatorItem).append('\n');
