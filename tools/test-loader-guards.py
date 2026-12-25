@@ -55,6 +55,29 @@ for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
           "notifications.profileWarning(", "!result.accepted()) return;", "var effect = result.blockEffect();"))
     check(name + " persistence wired", ordered(code, "AbilityService.persistent(", "bigbangskills-cooldowns.dat",
           "progress.enableRecovery(", "progress.start(repository::initializeAsync)"))
+    check(name + " shared gate", ordered(code, "ClassicGate.start(", "progress.setGameplayGate(",
+          "progress.start(repository::initializeAsync)", "ClassicGate.stop("))
+    check(name + " deny before combat calculation", ordered(code,
+          "float modifyIncomingDamage(" if name == "Fabric" else "void onIncomingDamage(",
+          "ClassicGate.damage(", "resolveDodge(", "combat.resolve(", "PENDING_COMBAT.get().addLast("))
+    check(name + " combat authorization renewed before XP", ordered(code,
+          "void processCombatXp(" if name == "Fabric" else "void onDamagePost(",
+          "ClassicGate.damage(", "pending.receipt().settle(", "progress.award(", "applyCombatEffect("))
+    check(name + " placement preserved and drops gated", ordered(code, "!attempt.authorized() || !ClassicGate.allows(",
+          "progress.blockBreak(action)", "!result.accepted()) return;", "result.blockEffect()"))
+    check(name + " area and delayed damage", ordered(code, "void applyCombatEffect(", "ClassicGate.allows(attacker, target)",
+          "ClassicGate.allows(attacker, entity)", "void tickRuptures(", "ClassicGate.allows(rupture.attacker, rupture.target)",
+          "rupture.target.hurt(", "ClassicGate.allows(pet.owner, pet.entity)"))
+    check(name + " blast preflight", ordered(code, "boolean processBlastExplosion(", "ClassicGate.allows(player, tnt)",
+          "ClassicGate.area(level, pos)", "level.setBlock("))
+    check(name + " no protected activation", ordered(code, "int activateAbility(", "ClassicGate.allows(player)",
+          "abilities.activate(") and "abilities.clearWhere(" in code)
+    check(name + " station and meal checks", code.count("ClassicGate.station(") == 4
+          and "menu.bigbangskills$getAccess().evaluate(" in code and ordered(code, "void recordFood(",
+          "ClassicGate.allows(player)", "getFoodData("))
+    check(name + " fishing modifiers", ordered(code, "int modifyFishingXp(", "ClassicGate.allows(player, hook)",
+          "int[] fishingWaitReduction(", "ClassicGate.allows(player, hook)", "void iceFishing(",
+          "ClassicGate.area(level, neighbor)", "level.setBlock(neighbor"))
 pokemon = read("Cobblemon184")
 check("optional adapter disabled before linkage or storage", ordered(read("PokemonExtension"),
       "if (loaded.mode() == PokemonConfig.Mode.OFF) return;", "Class.forName(ADAPTER)", "new PokemonLedger("))
