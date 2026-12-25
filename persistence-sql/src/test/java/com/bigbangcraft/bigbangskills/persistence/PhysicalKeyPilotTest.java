@@ -227,7 +227,7 @@ class PhysicalKeyPilotTest {
     @Test void noPaidAfkAdminSilkOrDerived(@TempDir Path dir) throws Exception {
         db = new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("deny.db"));
         var p = new PhysicalKeyPilot(db,KeyPolicy.parse(DEFAULTS.replace("mode=OFF","mode=FIXED")
-                .replace("fishing.enabled=0","fishing.enabled=1")),id -> Optional.ofNullable(journal.get(id)), () -> fail());
+                .replace("fishing.enabled=0","fishing.enabled=1")),id -> Optional.ofNullable(journal.get(id)), () -> fail(), scope, "lab");
         UUID root = UUID.randomUUID();
         for (Origin origin : Origin.values()) for (Source source : Source.values()) {
             if (origin == Origin.VERIFIED_FREE && (source == Source.ORE || source == Source.VANILLA_FISH)) continue;
