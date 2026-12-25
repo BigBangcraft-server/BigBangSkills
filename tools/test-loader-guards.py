@@ -45,4 +45,15 @@ hook = next(root.glob("fabric/src/main/java/**/FishingHookMixin.java")).read_tex
 check("gate fishing item, orb and XP together",
       ordered(hook, "bigbangskills$eligible ?", "modifyFishingXp(", "acceptFishingCatch(", "bigbangskills$eligible ?",
               "prepareFishingCatch(", "bigbangskills$eligible &&", "recordFishing(serverPlayer", "bigbangskills$eligible = false;"))
+check("Fabric lethal receipt", ordered(fabric, "AFTER_DAMAGE.register", "blocked ? 0 : damageTaken, false",
+      "AFTER_DEATH.register", "processCombatXp(entity, source, 0, true)", "recordArrowRetrieval(entity, source)",
+      "pending.receipt().settle(", "if (!died && target.isAlive()) applyCombatEffect("))
+for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
+    check(name + " persistence wired", ordered(code, "AbilityService.persistent(", "bigbangskills-cooldowns.dat",
+          "progress.enableRecovery(", "progress.start(repository::initializeAsync)"))
+pokemon = read("Cobblemon184")
+check("session bound and spectator veto", ordered(pokemon, "spectators.started(battle)", "spectators.ended(battle)",
+      "player != proof.session()", "!disabled && config.activeContext()", "!watching(player)", "PokemonBattle::getSpectators"))
+check("pending activity invalidation", ordered(pokemon, "void tick()", "battles.values().removeIf(",
+      "pulses.values().removeIf(", "captures.values().removeIf(", "campOffers.values().removeIf("))
 raise SystemExit(1 if failed else 0)
