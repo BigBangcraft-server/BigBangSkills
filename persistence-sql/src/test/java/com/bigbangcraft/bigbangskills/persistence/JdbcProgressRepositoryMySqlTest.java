@@ -20,6 +20,8 @@ class JdbcProgressRepositoryMySqlTest {
             var event = UUID.randomUUID();
             assertTrue(repository.applyDelta(event, player, skill, scope, BigDecimal.valueOf(50), XpSource.BLOCK_BREAK, "ore").toCompletableFuture().get());
             assertFalse(repository.applyDelta(event, player, skill, scope, BigDecimal.valueOf(50), XpSource.BLOCK_BREAK, "ore").toCompletableFuture().get());
+            assertTrue(repository.applyOrConfirmDelta(event, player, skill, scope, BigDecimal.valueOf(50), XpSource.BLOCK_BREAK, "ore").toCompletableFuture().join());
+            assertFalse(repository.applyOrConfirmDelta(event, player, skill, scope, BigDecimal.ONE, XpSource.BLOCK_BREAK, "ore").toCompletableFuture().join());
             assertTrue(repository.applyDelta(UUID.randomUUID(), other, skill, scope, BigDecimal.valueOf(30), XpSource.BLOCK_BREAK, "ore").toCompletableFuture().get());
             assertEquals(0, BigDecimal.valueOf(50).compareTo(repository.load(player, skill, scope).toCompletableFuture().get().orElseThrow().totalXp()));
             assertEquals(player, repository.leaderboard(skill, scope, 1).toCompletableFuture().get().getFirst().playerId());

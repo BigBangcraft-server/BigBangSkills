@@ -342,7 +342,12 @@ public final class PlayerProgressService implements AutoCloseable {
         var batch = List.copyOf(entry.saves);
         var started = System.nanoTime();
         CompletionStage<Void> chain = CompletableFuture.completedFuture(null);
-        for (var event : batch) chain = chain.thenCompose(ignored -> repository.applyDelta(event.eventId(), event.playerId(), event.skillId(), event.scope(), event.amount(), event.source(), event.reason()).thenApply(saved -> null));
+        for (var event : batch) {
+            chain = chain.thenCompose(ignored -> repository.applyOrConfirmDelta(event.eventId(), event.playerId(),
+                    event.skillId(), event.scope(), event.amount(), event.source(), event.reason()).thenAccept(saved -> {
+                if (!Boolean.TRUE.equals(saved)) throw new IllegalStateException("Unconfirmed XP write " + event.eventId());
+            }));
+        }
         chain.whenComplete((ignored, failure) -> mainExecutor.execute(() -> finishFlush(entry, batch, started, failure)));
     }
 

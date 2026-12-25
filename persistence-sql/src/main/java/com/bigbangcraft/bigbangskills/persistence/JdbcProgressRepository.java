@@ -94,6 +94,29 @@ public final class JdbcProgressRepository implements ProgressRepository {
         }, executor);
     }
 
+    @Override public CompletionStage<Boolean> applyOrConfirmDelta(UUID eventId, UUID playerId, SkillId skillId,
+            ProgressionScope scope, BigDecimal delta, XpSource source, String reason) {
+        return applyDelta(eventId, playerId, skillId, scope, delta, source, reason).thenCompose(applied -> {
+            if (applied) return CompletableFuture.completedFuture(true);
+            // A prior attempt may have committed before a later write failed. Never acknowledge an ID alone.
+            return CompletableFuture.supplyAsync(() -> {
+                try (var c = dataSource.getConnection(); var q = c.prepareStatement("""
+                        SELECT player_uuid,skill_id,scope_type,scope_id,delta_xp,source,reason,server_id
+                        FROM xp_ledger WHERE event_id=?
+                        """)) {
+                    q.setString(1, eventId.toString());
+                    try (var row = q.executeQuery()) {
+                        return row.next() && playerId.toString().equals(row.getString(1))
+                                && skillId.toString().equals(row.getString(2)) && scope.type().name().equals(row.getString(3))
+                                && scope.id().equals(row.getString(4)) && delta.compareTo(row.getBigDecimal(5)) == 0
+                                && source.name().equals(row.getString(6)) && java.util.Objects.equals(reason, row.getString(7))
+                                && serverId.equals(row.getString(8));
+                    }
+                } catch (SQLException failure) { throw new CompletionException(failure); }
+            }, executor);
+        });
+    }
+
     @Override public CompletionStage<Boolean> applyDelta(UUID eventId, UUID playerId, SkillId skillId, ProgressionScope scope, BigDecimal delta, XpSource source, String reason) {
         if (delta == null || delta.signum() == 0) return CompletableFuture.failedFuture(new IllegalArgumentException("delta must be non-zero"));
         return CompletableFuture.supplyAsync(() -> {
@@ -106,7 +129,7 @@ public final class JdbcProgressRepository implements ProgressRepository {
                         throw new SQLException("ledger write did not affect one row");
                     }
                 } catch (SQLException duplicate) {
-                    if (isConstraint(duplicate)) { c.rollback(); return false; }
+                    if (isDuplicate(duplicate)) { c.rollback(); return false; }
                     throw duplicate;
                 }
                 var updated = 0;
@@ -121,7 +144,7 @@ public final class JdbcProgressRepository implements ProgressRepository {
                         throw new SQLException("insert write did not affect one row");
                     }
                 } catch (SQLException concurrentInsert) {
-                    if (!isConstraint(concurrentInsert)) throw concurrentInsert;
+                    if (!isDuplicate(concurrentInsert)) throw concurrentInsert;
                     try (var retry = c.prepareStatement("UPDATE player_progress SET total_xp=total_xp+?, revision=revision+1, updated_at=? WHERE player_uuid=? AND skill_id=? AND scope_type=? AND scope_id=? AND total_xp+? >= 0")) {
                         retry.setBigDecimal(1, delta); retry.setTimestamp(2, Timestamp.from(Instant.now())); retry.setString(3, playerId.toString()); retry.setString(4, skillId.toString()); retry.setString(5, scope.type().name()); retry.setString(6, scope.id()); retry.setBigDecimal(7, delta);
                         // Only a competing insert followed by a real update can recover this transaction.
@@ -136,7 +159,12 @@ public final class JdbcProgressRepository implements ProgressRepository {
         }, executor);
     }
 
-    private static boolean isConstraint(SQLException failure) { return failure.getSQLState() != null && failure.getSQLState().startsWith("23") || String.valueOf(failure.getMessage()).toUpperCase(Locale.ROOT).matches(".*(UNIQUE|PRIMARY KEY|CONSTRAINT).*" ); }
+    private static boolean isDuplicate(SQLException failure) {
+        if (failure.getErrorCode() == 1062 && "23000".equals(failure.getSQLState())) return true;
+        var message = String.valueOf(failure.getMessage());
+        return failure.getErrorCode() == 19 && (message.contains("SQLITE_CONSTRAINT_PRIMARYKEY")
+                || message.contains("SQLITE_CONSTRAINT_UNIQUE"));
+    }
     private static boolean isAlreadyExists(SQLException failure) { return String.valueOf(failure.getMessage()).toLowerCase(Locale.ROOT).contains("already exists") || String.valueOf(failure.getMessage()).toLowerCase(Locale.ROOT).contains("duplicate key name"); }
     @Override public void close() { executor.shutdown(); if (dataSource instanceof AutoCloseable closeable) try { closeable.close(); } catch (Exception ignored) {} }
 }

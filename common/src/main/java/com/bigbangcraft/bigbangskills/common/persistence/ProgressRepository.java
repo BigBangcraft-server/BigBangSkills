@@ -18,5 +18,10 @@ public interface ProgressRepository extends AutoCloseable {
     }
     default CompletionStage<List<LeaderboardRow>> leaderboard(SkillId skillId, ProgressionScope scope, int limit) { return CompletableFuture.completedFuture(List.of()); }
     CompletionStage<Boolean> applyDelta(UUID eventId, UUID playerId, SkillId skillId, ProgressionScope scope, BigDecimal delta, XpSource source, String reason);
+    /** True only for a new commit or a verified replay of precisely the same operation. */
+    default CompletionStage<Boolean> applyOrConfirmDelta(UUID eventId, UUID playerId, SkillId skillId,
+            ProgressionScope scope, BigDecimal delta, XpSource source, String reason) {
+        return applyDelta(eventId, playerId, skillId, scope, delta, source, reason);
+    }
     @Override void close();
 }
