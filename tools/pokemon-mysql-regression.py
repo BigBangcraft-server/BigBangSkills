@@ -8,6 +8,11 @@ import tempfile
 import time
 
 assert socket.if_nameindex() == [(1, "lo")]
+startup_user = []
+if os.geteuid() == 0:
+    mapping = Path("/proc/self/uid_map").read_text().split()
+    assert len(mapping) == 3 and mapping[0] == "0" and int(mapping[1]) > 0 and mapping[2] == "1"
+    startup_user = ["--user=root"]
 with tempfile.TemporaryDirectory(prefix="bbs-pokemon-mysql-") as folder:
     root = Path(folder)
     with socket.socket() as available:
@@ -22,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix="bbs-pokemon-mysql-") as folder:
     proc = sp.Popen(["mysqld", "--no-defaults", f"--datadir={data}", f"--socket={sock}",
                      f"--pid-file={root/'db.pid'}", f"--log-error={root/'db.log'}",
                      f"--init-file={init}", "--mysqlx=OFF", "--innodb-buffer-pool-size=32M",
-                     "--bind-address=127.0.0.1", f"--port={port}", "--skip-log-bin"])
+                     "--bind-address=127.0.0.1", f"--port={port}", "--skip-log-bin", *startup_user])
     try:
         for _ in range(120):
             assert proc.poll() is None
