@@ -29,6 +29,7 @@ final class ActivityContexts {
     private final Map<String, Probe> probes = new LinkedHashMap<>();
     private final ClassLoader loader = ActivityContexts.class.getClassLoader();
     private final Class<?> battleClass;
+    private InstanceActivity instances;
 
     private interface Probe {
         ActivityProbe.Result check(ServerPlayer player, Object battle);
@@ -65,6 +66,12 @@ final class ActivityContexts {
     }
 
     private void install() {
+        String instanceCoverage = "membros, observadores e perímetro de sessão; outros modos ainda dependem do provedor";
+        add("bigbang_instances", "1.0.0", instanceCoverage, (p, b) ->
+                ActivityProbe.verdict("bigbang_instances", instanceCoverage, false, () -> {
+                    if (instances == null) instances = new InstanceActivity(loader);
+                    return instances.protects(p);
+                }));
         add("bigbangsafari", "0.1.0", "participação/perímetro via restrict; prontidão e alvo externos sem prova", (p, b) ->
                 ActivityProbe.verdict("bigbangsafari", "perímetro/participação; falta prontidão e escopo do alvo", false,
                         () -> call(SAFARI, "restrict", new Class<?>[]{Player.class}, p)));

@@ -19,9 +19,11 @@ parser.add_argument("candidate", type=Path)
 parser.add_argument("runtime", type=Path, help="Disposable Fabric server runtime with classpath.txt")
 parser.add_argument("mods", type=Path, help="Read-only source mod JAR directory")
 parser.add_argument("--client-helper", type=Path, help="Existing offline client launcher with client_command")
-parser.add_argument("--case", choices=("without", "minimal", "complements", "safari"), action="append")
+parser.add_argument("--case", choices=("without", "minimal", "complements", "safari", "instances"), action="append")
 parser.add_argument("--protected-jar", type=Path, action="append", default=[])
 parser.add_argument("--safari-jar", type=Path, help="Unmodified BigBangSafari 0.1.0 for the native perimeter case")
+parser.add_argument("--instances-jars", nargs=2, type=Path, metavar=("API", "EXAMPLE"),
+                    help="Unmodified Big Bang Instances 1.0.0 and its example mod")
 parser.add_argument("--capture-only", action="store_true")
 parser.add_argument("--natural", action="store_true")
 parser.add_argument("--battle", action="store_true", help="Enable and exercise experimental wild battle XP")
@@ -35,6 +37,8 @@ assert 600 <= args.display_base <= 900
 assert not args.battle_only or args.battle and args.natural
 if args.case and "safari" in args.case and not (args.safari_jar and args.client_helper):
     parser.error("The safari case requires --safari-jar and --client-helper")
+if args.case and "instances" in args.case and not (args.instances_jars and args.client_helper):
+    parser.error("The instances case requires --instances-jars and --client-helper")
 sys.dont_write_bytecode = True
 assert socket.if_nameindex() == [(1, "lo")], "Run inside a fresh network namespace"
 lab = Path(tempfile.mkdtemp(prefix="bbs-pokemon-lab-"))
@@ -123,7 +127,7 @@ def private_clients(server, server_log, case):
         (game / "options.txt").write_text("lang:pt_br\nrenderDistance:4\nsimulationDistance:5\nmaxFps:15\ntutorialStep:none\n")
         helper.PLAYER = name
         argv = helper.client_command(game)
-        argv[argv.index("-Xmx3G")] = "-Xmx1800m"
+        argv[argv.index("-Xmx3G")] = "-Xmx1400m" if case == "instances" else "-Xmx1800m"
         assert argv[-1] == "127.0.0.1:26180" and name in argv
         return argv, game, xenv, xvfb
     def join(name, setup, attempt):
@@ -133,7 +137,8 @@ def private_clients(server, server_log, case):
             client = sp.Popen(argv, cwd=game, env=xenv, stdout=output, stderr=sp.STDOUT)
         resources.append(client)
         before = server_log.read_text(errors="replace").count(name + " joined the game")
-        for _ in range(300):
+        deadline = time.monotonic() + (180 if case == "instances" else 120)
+        while time.monotonic() < deadline:
             if server_log.read_text(errors="replace").count(name + " joined the game") > before:
                 return client
             if client.poll() is not None:
@@ -145,6 +150,9 @@ def private_clients(server, server_log, case):
         first = join("SkillLabA", a, 1)
         if case == "safari":
             safari_perimeter(server, server_log, first)
+            return
+        if case == "instances":
+            instance_boundary(server, server_log, first)
             return
         if not args.capture_only:
             b = create("SkillLabB", f":{args.display_base + 1}")
@@ -427,6 +435,46 @@ def safari_perimeter(server, server_log, client):
     print("Native Safari admission and exit: UNKNOWN → PROTECTED → UNKNOWN; Pulse denied", flush=True)
 
 
+def instance_boundary(server, server_log, client):
+    client_log = lab / "SkillLabA-1.log"
+
+    def state(expected, count):
+        command(server, "skillsadmin pokemon contexto SkillLabA")
+        for _ in range(40):
+            seen = [line.split("bigbang_instances: ")[1].split()[0]
+                    for line in server_log.read_text().splitlines() if "bigbang_instances: " in line]
+            if len(seen) >= count:
+                assert seen[count - 1] == expected, seen
+                return
+            time.sleep(.25)
+        raise AssertionError(f"Missing Big Bang Instances verdict {expected}")
+
+    command(server, "fill -2 90 -2 2 90 2 minecraft:stone")
+    command(server, "forceload add 64 0")
+    command(server, "tp SkillLabA 0.5 91 0.5")
+    state("UNKNOWN", 1)
+    command(server, "bbiexample open SkillLabA")
+    wait_log(server, server_log, "BBI opened ", 10)
+    session = next(line.split("BBI opened ")[1].strip()
+                   for line in server_log.read_text().splitlines() if "BBI opened " in line)
+    command(server, "bbi inspect SkillLabA")
+    wait_log(server, server_log, "sessão mundo comum", 10)
+    state("PROTECTED", 2)
+    command(server, "execute as SkillLabA run skills pokemon hunter pulso")
+    wait_log(client, client_log, "Pulso indisponível neste contexto.", 10)
+    command(server, f"bbiexample join {session} SkillLabA")
+    command(server, "bbi inspect SkillLabA")
+    wait_log(server, server_log, "sessão " + session, 10)
+    state("PROTECTED", 3)
+    command(server, f"bbiexample leave {session} SkillLabA")
+    state("PROTECTED", 4)
+    command(server, "fill 63 90 0 65 90 2 minecraft:stone")
+    command(server, "tp SkillLabA 64.5 91 0.5")
+    state("UNKNOWN", 5)
+    command(server, f"bbiexample close {session}")
+    print("Native Big Bang Instances API: visitor and member protected, Pulse refused, outside unknown", flush=True)
+
+
 def run_case(name, mods, use_clients=False):
     root = lab / name
     root.mkdir()
@@ -453,14 +501,15 @@ spawn-protection=0
     (root / "config/bigbangskills/pokemon.properties").write_text("mode=active\nclues=true\ncompare-ivs=true\n"
             + ("trainer-credit=true\n" if args.battle else "")
             + ("field-route=true\nacampamento=true\n" if args.benefits else "")
-            + ("pulso=true\n" if args.pulse or name == "safari" else ""))
+            + ("pulso=true\n" if args.pulse or name in {"safari", "instances"} else ""))
     if name == "safari":
         safari_pack(root)
     if args.natural and name == "minimal":
         spawn_pack(root)
     log = root / "server.log"
     with log.open("w") as output:
-        process = sp.Popen(["java", "-Xms256m", "-Xmx2800m", "-XX:ActiveProcessorCount=2",
+        heap = "-Xmx1500m" if name == "instances" else "-Xmx2800m"
+        process = sp.Popen(["java", "-Xms256m", heap, "-XX:ActiveProcessorCount=2",
                             "-Djava.awt.headless=true", "-Duser.home=" + str(root),
                             "-cp", (runtime / "classpath.txt").read_text().strip(),
                             "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui"],
@@ -492,7 +541,7 @@ spawn-protection=0
     assert process.returncode == 0
     assert "All dimensions are saved" in log.read_text(errors="replace")
     print(name, "boot, status and clean save passed", flush=True)
-    if name == "safari":
+    if name in {"safari", "instances"}:
         db = root / "world/bigbangskills-pokemon.sqlite"
         with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
             # A protected attempt never needs to initialize the ledger's lazy schema.
@@ -523,8 +572,11 @@ for name, mods, clients in (
     ("minimal", core, bool(args.client_helper)),
     ("complements", core + complements + [str(p.resolve()) for p in args.protected_jar], False),
     ("safari", core + [str(args.safari_jar.resolve())] if args.safari_jar else [], True),
+    ("instances", core + [str(p.resolve()) for p in args.instances_jars] if args.instances_jars else [], True),
 ):
     if name == "safari" and (not args.safari_jar or not args.client_helper):
+        continue
+    if name == "instances" and (not args.instances_jars or not args.client_helper):
         continue
     if args.case and name not in args.case:
         continue
