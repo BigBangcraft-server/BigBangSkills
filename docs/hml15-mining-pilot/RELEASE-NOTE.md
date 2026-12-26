@@ -1,0 +1,11 @@
+# Proposta de beta: XP de Mineração
+
+Estado: **staging, sem instalação**. Pedro autorizou beta real e aceita iteração; a restrição objetiva ainda pendente é impedir XP em áreas especiais que o gate não consulta. Este perfil preserva os gates clássicos do HML14 e exige uma lista de até quatro UUIDs. O arquivo de exemplo é vazio e, portanto, nega todos os jogadores até a configuração explícita.
+
+Ativa somente XP e níveis de Mineração. As outras 18 skills, habilidades ativas, recompensas de PvP, drops especiais de pesca, Pokémon e chaves ficam desligados. As probabilidades de Double Drops e Mother Lode e os bônus de explosão da Mineração ficam em zero. Desligar habilidades ativas por si só não desliga passivas: os valores de fórmula são parte obrigatória do perfil.
+
+O teste focal `tools/test-mining-profile.sh` carrega cópias dos arquivos de exemplo no código comum real. Verifica XP sem drops extras, cadeia ou custo de habilidade em níveis 0/100/1000, com e sem Toque Suave, e rejeita bloco colocado, origem desconhecida, jogador falso, cancelamento e outra skill desabilitada. Não é teste do Fabric, de rede, das regiões ou de todos os efeitos do jogo.
+
+O pack real foi iniciado em laboratório isolado e o índice Essentials/FTB passou testes de borda e claim 1 → 0 → 1. O gate clássico foi consultado com observador adicional: dentro negado, fora permitido, índice vazio negado. Safari/Gyms/Dungeon usam contratos internos e ainda faltam as negativas com ator real e o efeito da Mineração em suas áreas. Sem prova de um contexto, manter o veto; não usar claims comuns como sinônimo de proteção nem alterar UNKNOWN para CLEAR.
+
+Bloqueador: o gate não consulta explicitamente a Torre de Batalha nem futuras áreas de BigBangEventos; pode classificá-las como livres. O caminho mínimo é adicionar um perímetro de mundo comum autorizado por configuração, comprovadamente fora dessas áreas, e negar todo o restante, ou integrar suas APIs autoritativas mantendo UNKNOWN fechado. Fazer uma verificação focal dessa única mudança, sem repetir a bateria geral. Depois conferir hashes, fazer backup se existir, escrever configuração antes do JAR por rename atômico e aguardar restart normal; watchdog de produção pode reiniciar após falha. Não reiniciar manualmente nem apagar dados de outros sistemas.

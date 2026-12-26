@@ -1,0 +1,1 @@
+# Adicione ate quatro UUIDs autorizados, um por linha. Lista vazia nega todo jogador.
