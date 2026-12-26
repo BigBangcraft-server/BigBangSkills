@@ -18,11 +18,11 @@ public final class VitrinePack {
     record Pin(String version, String sha256) {}
     static final Map<String,Pin> PINS = Map.of(
             "bigbangdungeon", new Pin("1.7.5", "083e31d4e3edff5f1e897db548108a11e860ca4fb161c6341f9dc526d6989148"),
-            "bigbangessentials", new Pin("1.0.2.6+build.1636", "9a1b04b1fc2c5fb4994da16336ebe4f019e0c3687d49f339055bde6df30698cd"),
+            "bigbangessentials", new Pin("1.0.2.6+build.1641", "5814376d76035f28a8bce4364585a91f80431bbe8a40be1670a3647e53cfa931"),
             "bigbangfishing", new Pin("0.3.6", "d0ab60ec4713c59edb8c847ddd33c36dbab2775a9de10a659ae81f3932344f67"),
             "bigbangleaderboards", new Pin("0.1.0", "b00c2526bcc182a1dcd6c54352cf1c81055c18211083fae94e4254c4a8f659c8"),
             "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
-            "bigminecraftaddons", new Pin("0.8.17+vitrine.2", "aaae3bbeef90f770c0bb3e1172cee85dfb6bfa5940de3c0d3af2d4c013f0f754"));
+            "bigminecraftaddons", new Pin("0.8.17+vitrine.2", "3239c1e1caebfbd472de5ccc5368c620aa81d12c85e657843be8b23a64f23ab1"));
 
     static boolean requested(Map<String,String> mods) {
         return PINS.get("bigbangessentials").version().equals(mods.get("bigbangessentials"))
@@ -56,7 +56,7 @@ public final class VitrinePack {
                 var meta = mod.getMetadata();
                 if (!meta.getId().equals("bigbangskills")) mods.put(meta.getId(), meta.getVersion().getFriendlyString());
             }
-            if ("0.1.0-hml.19-public".equals(version.apply("bigbangskills")) || requested(mods)) {
+            if ("0.1.0-hml.20-public".equals(version.apply("bigbangskills")) || requested(mods)) {
                 verify(mods, id -> loader.getModContainer(id).orElseThrow().getOrigin().getPaths());
             }
             return version;
