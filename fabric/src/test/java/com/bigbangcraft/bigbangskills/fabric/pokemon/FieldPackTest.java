@@ -49,7 +49,7 @@ class FieldPackTest {
         var vitrine = new TreeMap<>(ranked);
         vitrine.put("bigbangessentials", "1.0.2.6+build.1675");
         assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(vitrine));
-        vitrine.put("bigminecraftaddons", "0.8.17+vitrine.2");
+        vitrine.put("bigminecraftaddons", "0.8.21+porto.colecao.3");
         assertTrue(FieldPack.difference(vitrine).isEmpty());
         assertFalse(FieldPack.difference(ranked, true).isEmpty());
         assertThrows(java.io.IOException.class, () -> VitrinePack.verify(vitrine, id -> List.of()));
