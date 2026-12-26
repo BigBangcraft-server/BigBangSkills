@@ -24,6 +24,12 @@ public final class ClassicBroadProfileProbe {
         var outcome=service.blockBreak(progress,natural,ProgressionScope.server("lab"));
         if (!outcome.accepted() || outcome.amount().signum()<=0 || outcome.blockEffect().extraDrops()<=0) throw new AssertionError("natural benefit " + outcome);
         if (service.blockBreak(progress,placed,ProgressionScope.server("lab")).accepted()) throw new AssertionError("placed block");
+        var acrobatics=SkillId.parse("bigbangskills:acrobatics");
+        var unarmed=SkillId.parse("bigbangskills:unarmed");
+        progress.put(new SkillProgress(acrobatics,BigDecimal.ZERO,1000,0));
+        progress.put(new SkillProgress(unarmed,BigDecimal.ZERO,1000,0));
+        if (new AcrobaticsEngine(formulas,()->0.0).resolveDodge(progress).dodgeTriggered()) throw new AssertionError("dodge enabled");
+        if (new CombatSkillEngine(formulas,cfg,()->0.0).arrowDeflect(progress)) throw new AssertionError("deflect enabled");
         var swords=SkillId.parse("bigbangskills:swords");
         progress.put(new SkillProgress(swords,BigDecimal.ZERO,100,0));
         var combat=new CombatSkillEngine(formulas,cfg,()->0.0);
@@ -31,6 +37,6 @@ public final class ClassicBroadProfileProbe {
         var pve=combat.resolve(progress,new CombatAction(player,swords,"minecraft:diamond_sword",BigDecimal.ONE,10,1,false,false,true,ProgressionScope.server("lab")));
         if (pvp.award().amount().signum()!=0 || !pvp.effect().equals(CombatEffect.none())) throw new AssertionError("pvp effects");
         if (pve.award().amount().signum()<=0 || pve.effect().aoeDamage()<=0) throw new AssertionError("pve benefit");
-        System.out.println("PASS 19 enabled; direct PvP combat engine blocked; PvE/mining benefits; placed block rejected");
+        System.out.println("PASS 19 enabled; direct PvP, dodge and deflection off; PvE/mining benefits; placed block rejected");
     }
 }
