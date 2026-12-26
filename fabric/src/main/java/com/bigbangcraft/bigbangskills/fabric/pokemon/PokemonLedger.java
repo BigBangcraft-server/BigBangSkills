@@ -231,7 +231,11 @@ public final class PokemonLedger implements AutoCloseable {
                 yield prey > 0 || sameSpecies >= 3 || recent(c, a, 60) >= 2 ? 0 : 10;
             }
             case RESEARCHER -> research(c, a, day, week);
-            case BREEDER -> 0;
+            case BREEDER -> a.root().equals("egg/" + a.subject()) && a.biome().equals("cobbreeding:egg")
+                    && recent(c, a, 60) < 2 && count(c, """
+                        SELECT count(*) FROM pokemon_action
+                        WHERE player=? AND skill='breeder' AND species=? AND day=? AND xp>0
+                        """, player, a.species(), day) < 3 ? 10 : 0;
         };
     }
 

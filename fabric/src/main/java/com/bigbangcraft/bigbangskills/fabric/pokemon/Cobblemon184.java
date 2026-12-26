@@ -79,7 +79,7 @@ public final class Cobblemon184 implements PokemonUi {
         this.server = server;
         this.config = config;
         this.ledger = ledger;
-        this.activities = new ActivityContexts(PokemonBattle.class);
+        this.activities = new ActivityContexts(PokemonBattle.class, config.pack());
         try {
             listen(CobblemonEvents.POKEMON_ENTITY_SPAWN, this::spawn);
             listen(CobblemonEvents.POKEMON_SCANNED, this::scan);
@@ -90,6 +90,7 @@ public final class Cobblemon184 implements PokemonUi {
             }
             listen(CobblemonEvents.BATTLE_STARTED_POST, this::battleStart);
             listen(CobblemonEvents.BATTLE_ENDED, this::battle);
+            if (config.hatchCredit()) listen(CobblemonEvents.HATCH_EGG_PRE, this::beforeHatch);
             listen(CobblemonEvents.HATCH_EGG_POST, this::hatch);
         } catch (RuntimeException | LinkageError failure) {
             close();
@@ -145,7 +146,7 @@ public final class Cobblemon184 implements PokemonUi {
                 || currentBattle(player) != null
                 || !ball.getPokeBall().getName().getNamespace().equals("cobblemon")) return;
         var encounter = currentEncounter(target);
-        if (encounter == null) return;
+        if (encounter == null || !ClassicGate.allows(target)) return;
         captures.putIfAbsent(ball, new CaptureAttempt(player, target.getPokemon(), encounter,
                 player.level().getGameTime()));
     }
@@ -190,7 +191,7 @@ public final class Cobblemon184 implements PokemonUi {
         if (attempt == null || attempt.player() != player || attempt.pokemon() != target.getPokemon()
                 || player.level() != ball.level() || player.level() != target.level() || ball.getOwner() != player
                 || !ball.getPokeBall().getName().toString().equals("cobblemon:poke_ball")
-                || currentEncounter(target) != attempt.encounter()
+                || !ClassicGate.allows(target) || currentEncounter(target) != attempt.encounter()
                 || target.getPokemon().getForm() != target.getPokemon().getSpecies().getStandardForm()
                 || pulse.target() != null && !pulse.target().equals(attempt.encounter().pokemon())) return;
         float rate = event.getCatchRate();
@@ -213,7 +214,7 @@ public final class Cobblemon184 implements PokemonUi {
         var pokemon = event.getPokemon();
         if (attempt == null || attempt.player() != player || attempt.pokemon() != pokemon
                 || !eligible(player, PokemonSkill.HUNTER) || ball.getOwner() != player
-                || player.level() != ball.level() || !player.getUUID().equals(pokemon.getOwnerUUID())
+                || !ClassicGate.allows(ball) || player.level() != ball.level() || !player.getUUID().equals(pokemon.getOwnerUUID())
                 || player.level().getGameTime() < attempt.tick()
                 || player.level().getGameTime() - attempt.tick() > 300
                 || !attempt.encounter().pokemon().equals(pokemon.getUuid())
@@ -243,7 +244,7 @@ public final class Cobblemon184 implements PokemonUi {
         }
         if (!config.trainerCredit() || !battle.isPvW() || battle.getPlayers().size() != 1) return;
         var player = battle.getPlayers().getFirst();
-        if (!eligible(player, PokemonSkill.TRAINER)
+        if (!eligible(player, PokemonSkill.TRAINER, battle)
                 || !(battle.getActor(player) instanceof PlayerBattleActor actor)) return;
         PokemonBattleActor opponent = null;
         int actors = 0;
@@ -252,7 +253,7 @@ public final class Cobblemon184 implements PokemonUi {
             if (member instanceof PokemonBattleActor wild) opponent = wild;
         }
         if (actors != 2 || opponent == null || opponent.getEntity() == null
-                || !ClassicGate.allows(player, opponent.getEntity()) || opponent.getEntity().level() != player.level()) return;
+                || !ClassicGate.allows(opponent.getEntity()) || opponent.getEntity().level() != player.level()) return;
         var encounter = currentEncounter(opponent.getEntity());
         if (encounter == null) return;
         var party = Cobblemon.INSTANCE.getStorage().getParty(player);
@@ -285,8 +286,8 @@ public final class Cobblemon184 implements PokemonUi {
             return;
         }
         var player = proof.player().getEntity();
-        if (player == null || player != proof.session() || !eligible(player, PokemonSkill.TRAINER)) return;
-        if (!ClassicGate.allows(player, proof.target())) return;
+        if (player == null || player != proof.session() || !eligible(player, PokemonSkill.TRAINER, battle)) return;
+        if (!ClassicGate.allows(proof.target()) || player.level() != proof.target().level()) return;
         var opponent = proof.opponent().getPokemon();
         if (opponent.getHealth() > 0 || !proof.encounter().pokemon().equals(opponent.getUuid())) {
             LOG.info("Pokémon trainer pilot rejected victory: opponent identity or faint");
@@ -312,7 +313,7 @@ public final class Cobblemon184 implements PokemonUi {
             }
         }
         int expires = server.getTickCount() + 1200;
-        submit(PokemonSkill.TRAINER, root, player, proof.encounter(), "Vitória de campo registrada.", () -> {
+        submit(PokemonSkill.TRAINER, root, player, proof.encounter(), "Vitória de campo registrada.", battle, () -> {
             if (config.camp() && !partners.isEmpty() && inField(player, PokemonSkill.TRAINER)) {
                 campOffers.put(player.getUUID(), new CampOffer(player, root, Set.copyOf(partners), expires));
                 tell(player, "Acampamento disponível por 60 s: /skills pokemon trainer acampar <espaço>");
@@ -337,22 +338,32 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     private boolean eligible(ServerPlayer player, PokemonSkill skill) {
+        return eligible(player, skill, null);
+    }
+
+    private boolean eligible(ServerPlayer player, PokemonSkill skill, PokemonBattle wild) {
         return !disabled && config.activeContext() && config.mode() == PokemonConfig.Mode.ACTIVE
                 && config.skillEnabled(skill) && player.isAlive()
-                && online(player) && player.level().dimension() == Level.OVERWORLD && activityAllows(player);
+                && online(player) && player.level().dimension() == Level.OVERWORLD && activityAllows(player, wild);
     }
 
     private PokemonBattle currentBattle(ServerPlayer player) {
         return Cobblemon.INSTANCE.getBattleRegistry().getBattleByParticipatingPlayer(player);
     }
 
-    private boolean activityAllows(ServerPlayer player) {
-        return config.activeContext() && ClassicGate.allows(player) && !watching(player)
-                && ActivityProbe.allows(activities.inspect(player, currentBattle(player)));
+    private boolean activityAllows(ServerPlayer player, PokemonBattle wild) {
+        return config.activeContext() && !watching(player)
+                && (config.pack() || ClassicGate.allows(player))
+                && ActivityProbe.allows(activities.inspect(player, currentBattle(player), wild));
     }
 
     private boolean watching(ServerPlayer player) {
         return spectators.watching(player.getUUID(), PokemonBattle::getEnded, PokemonBattle::getSpectators);
+    }
+
+    @Override public boolean fieldAvailable(ServerPlayer player) {
+        return !disabled && online(player) && player.isAlive() && player.level().dimension() == Level.OVERWORLD
+                && currentBattle(player) == null && activityAllows(player, null);
     }
 
     @Override public List<String> context(ServerPlayer player) {
@@ -374,12 +385,12 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     private void submit(PokemonSkill skill, String root, ServerPlayer player, Encounter encounter, String feedback) {
-        submit(skill, root, player, encounter, feedback, () -> {});
+        submit(skill, root, player, encounter, feedback, null, () -> {});
     }
 
     private void submit(PokemonSkill skill, String root, ServerPlayer player, Encounter encounter, String feedback,
-                        Runnable committed) {
-        if (!eligible(player, skill)) return;
+                        PokemonBattle wild, Runnable committed) {
+        if (!eligible(player, skill, wild)) return;
         var action = new PokemonLedger.Action(root, skill, player.getUUID(), encounter.pokemon(),
                 encounter.species(), encounter.biome(), Instant.now());
         ledger.submit(action).whenComplete((result, failure) -> {
@@ -495,7 +506,13 @@ public final class Cobblemon184 implements PokemonUi {
     @Override public void tick() {
         if (disabled) return;
         int tick = server.getTickCount();
-        battles.values().removeIf(proof -> !eligible(proof.session(), PokemonSkill.TRAINER));
+        battles.entrySet().removeIf(entry -> !eligible(entry.getValue().session(), PokemonSkill.TRAINER, entry.getKey()));
+        eggs.clear();
+        if (!hatched.isEmpty()) {
+            var completed = List.copyOf(hatched);
+            hatched.clear();
+            for (var proof : completed) confirmHatch(proof);
+        }
         pulses.values().removeIf(pulse -> tick > pulse.expiresAt() || !inField(pulse.player(), PokemonSkill.HUNTER));
         captures.values().removeIf(attempt -> !inField(attempt.player(), PokemonSkill.HUNTER)
                 || attempt.player().level().getGameTime() - attempt.tick() > 300);
@@ -600,9 +617,56 @@ public final class Cobblemon184 implements PokemonUi {
         return 1;
     }
 
+    // Cobbreeding 2.4.1 posts PRE and POST synchronously before consuming the stack.
+    // Use the original egg data for replay protection, never an offspring UUID as an egg serial.
+    private record Egg(ServerPlayer player, net.minecraft.world.item.ItemStack stack, UUID fingerprint,
+                       HatchEggEvent.Pre pre) {}
+    private record Hatched(Egg egg, Pokemon pokemon) {}
+    private final Map<ServerPlayer, Egg> eggs = new HashMap<>();
+    private final List<Hatched> hatched = new ArrayList<>();
+
+    private static boolean fromCobbreeding() {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
+                frame.getClassName().equals("ludichat.cobbreeding.PokemonEgg") && frame.getMethodName().equals("hatchEgg")));
+    }
+
+    private void beforeHatch(HatchEggEvent.Pre event) {
+        var player = event.getPlayer();
+        eggs.remove(player);
+        if (player == null || event.isCanceled() || !fromCobbreeding() || !inField(player, PokemonSkill.BREEDER)) return;
+        var registry = net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE;
+        var timer = registry.get(net.minecraft.resources.ResourceLocation.parse("cobbreeding:timer"));
+        var info = registry.get(net.minecraft.resources.ResourceLocation.parse("cobbreeding:egg_info"));
+        if (timer == null || info == null) return;
+        Egg candidate = null;
+        for (var stack : player.getInventory().items) {
+            if (!stack.getItem().getClass().getName().equals("ludichat.cobbreeding.PokemonEgg")
+                    || !(stack.get(timer) instanceof Integer left) || left >= 0) continue;
+            if (candidate != null || stack.getCount() != 1 || !(stack.get(info) instanceof String data) || data.isBlank()) return;
+            candidate = new Egg(player, stack, UUID.nameUUIDFromBytes(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)), event);
+        }
+        if (candidate != null) eggs.put(player, candidate);
+    }
+
     private void hatch(HatchEggEvent.Post event) {
-        if (event.getPlayer() != null && online(event.getPlayer())) observed(PokemonSkill.BREEDER);
-        // Never infer a serial from the offspring UUID.
+        var player = event.getPlayer();
+        var egg = eggs.remove(player);
+        if (player == null || !online(player) || !observed(PokemonSkill.BREEDER)) return;
+        if (egg != null && !egg.pre().isCanceled() && fromCobbreeding() && inField(player, PokemonSkill.BREEDER))
+            hatched.add(new Hatched(egg, event.getPokemon()));
+    }
+
+    private void confirmHatch(Hatched proof) {
+        var egg = proof.egg();
+        var player = egg.player();
+        var pokemon = proof.pokemon();
+        if (!egg.stack().isEmpty() || !inField(player, PokemonSkill.BREEDER)
+                || !player.getUUID().equals(pokemon.getOwnerUUID())) return;
+        var storage = Cobblemon.INSTANCE.getStorage();
+        if (storage.getParty(player).get(pokemon.getUuid()) != pokemon
+                && storage.getPC(player).get(pokemon.getUuid()) != pokemon) return;
+        submit(PokemonSkill.BREEDER, "egg/" + egg.fingerprint(), player,
+                new Encounter(egg.fingerprint(), species(pokemon), "cobbreeding:egg"), "Eclosão de campo registrada.");
     }
 
     private boolean observed(PokemonSkill skill) {
@@ -655,6 +719,8 @@ public final class Cobblemon184 implements PokemonUi {
         disabled = true;
         subscriptions.forEach(ObservableSubscription::unsubscribe);
         subscriptions.clear();
+        eggs.clear();
+        hatched.clear();
         natural.clear();
         captures.clear();
         battles.clear();

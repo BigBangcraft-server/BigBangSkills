@@ -7,7 +7,7 @@ import java.util.Locale;
 import java.util.Properties;
 
 record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer,
-                     boolean researcher, boolean clues, boolean compareIvs, boolean trainerCredit, boolean fieldRoute, boolean camp, boolean pulse, boolean activeContext, boolean testKeys) {
+                     boolean researcher, boolean clues, boolean compareIvs, boolean trainerCredit, boolean fieldRoute, boolean camp, boolean pulse, boolean activeContext, boolean testKeys, boolean pack, boolean hatchCredit) {
     enum Mode {
         OFF("desligado"), OBSERVE("observação"), ACTIVE("piloto");
         final String label;
@@ -36,28 +36,38 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
     }
 
     static PokemonConfig load(Path file, boolean minimal, boolean researchContext, boolean restricted, boolean publicBeta) throws IOException {
+        return load(file, minimal, researchContext, restricted, publicBeta, false);
+    }
+
+    static PokemonConfig load(Path file, boolean minimal, boolean researchContext, boolean restricted,
+                              boolean publicBeta, boolean matched) throws IOException {
         var props = new Properties();
         if (Files.exists(file)) {
             try (var reader = Files.newBufferedReader(file)) { props.load(reader); }
         }
-        for (String effect : new String[]{"reembolso", "incubacao", "bonus-xp", "eclosao-xp"}) {
+        boolean requested = flag(props, "bigmon-field", false);
+        boolean pack = requested && matched && publicBeta && !restricted;
+        boolean effects = requested ? pack : minimal;
+        boolean hatch = flag(props, "eclosao-xp", false);
+        if (hatch && !requested) throw new IllegalArgumentException("Eclosão requer BigMon");
+        for (String effect : new String[]{"reembolso", "incubacao", "bonus-xp"}) {
             if (flag(props, effect, false)) throw new IllegalArgumentException("Efeito ainda não homologado: " + effect);
         }
         var mode = Mode.valueOf(props.getProperty("mode", "off").trim().toUpperCase(Locale.ROOT));
         // In-memory party/PC membership does not prove durable ownership. Legacy flags cannot opt in.
         boolean hunter = flag(props, "hunter", true);
-        boolean capture = flag(props, "experimental-capture", false) && hunter && minimal && mode == Mode.ACTIVE;
+        boolean capture = flag(props, "experimental-capture", false) && hunter && effects && mode == Mode.ACTIVE;
         boolean pulse = flag(props, "pulso", false) && capture;
         boolean testKeys = flag(props, "test-keys", false);
         if (testKeys && !restricted && !publicBeta) throw new IllegalArgumentException("Test credits require a pilot roster or public test build");
-        if ((restricted || publicBeta) && (flag(props, "trainer-credit", false) || flag(props, "experimental-capture", false) || flag(props, "pulso", false)
+        if ((restricted || publicBeta && !requested) && (flag(props, "trainer-credit", false) || flag(props, "experimental-capture", false) || flag(props, "pulso", false)
                 || flag(props, "acampamento", false) || flag(props, "field-route", false)
                 || flag(props, "compare-ivs", false) || flag(props, "clues", false)))
             throw new IllegalArgumentException("Experimental effects disabled in pilot");
         return new PokemonConfig(mode, capture, flag(props, "breeder", true), flag(props, "trainer", true),
-                flag(props, "researcher", true), flag(props, "clues", false) && minimal, flag(props, "compare-ivs", false) && minimal,
-                flag(props, "trainer-credit", false) && minimal, flag(props, "field-route", false) && minimal,
-                flag(props, "acampamento", false) && minimal, pulse, researchContext, testKeys);
+                flag(props, "researcher", true), flag(props, "clues", false) && effects, flag(props, "compare-ivs", false) && effects,
+                flag(props, "trainer-credit", false) && effects, flag(props, "field-route", false) && effects,
+                flag(props, "acampamento", false) && effects, pulse, requested ? pack : researchContext, testKeys, pack, pack && hatch);
     }
 
     private static boolean flag(Properties props, String name, boolean fallback) {

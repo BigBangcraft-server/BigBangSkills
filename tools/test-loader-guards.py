@@ -98,18 +98,20 @@ check("guard all capture subscriptions", ordered(pokemon, "if (config.hunter()) 
       "THROWN_POKEBALL_HIT", "if (config.pulse())", "POKEMON_CATCH_RATE", "POKEMON_CAPTURED",
       "BATTLE_STARTED_POST") and pokemon.count("POKEMON_CAPTURED") == 1)
 check("unknown cannot authorize a field effect", ordered(pokemon, "boolean activityAllows(",
-      "config.activeContext() && ClassicGate.allows(player) && !watching(player)", "ActivityProbe.allows("))
+      "config.activeContext() && !watching(player)", "config.pack() || ClassicGate.allows(player)", "ActivityProbe.allows(")
+      and ordered(read("ActivityContexts"), "if (pack)", "ClassicGate.allows(player)", "ClassicGate.allowsWildParticipant(player, wild)",
+                  "eventActive(player.getUUID())", "hasActiveSession", "battle != wild", "rctBattle(wild)"))
 check("covered parent does not certify unknown nested mod", "parent.isPresent() ? minimalMod(parent.orElseThrow()) : minimalMod(mod)" in read("PokemonExtension"))
 check("research uses verified initialized classic provider", ordered(read("ActivityContexts"),
       "ClassicGate.researchProvider(id, version)", "ClassicGate.allows(player) ? ActivityProbe.State.CLEAR : UNKNOWN",
       'new ActivityProbe.Result(id, UNKNOWN, "complemento sem cobertura")'))
 check("session bound and spectator veto", ordered(pokemon, "spectators.started(battle)", "spectators.ended(battle)",
       "player != proof.session()", "!disabled && config.activeContext()", "!watching(player)", "PokemonBattle::getSpectators"))
-check("pending activity invalidation", ordered(pokemon, "void tick()", "battles.values().removeIf(",
+check("pending activity invalidation", ordered(pokemon, "void tick()", "battles.entrySet().removeIf(",
       "pulses.values().removeIf(", "captures.values().removeIf(", "campOffers.values().removeIf("))
 check("pilot filters login and skills commands", ordered(fabric, "ClassicGate.access().admits(handler.getPlayer().getUUID())",
       'Commands.literal("skills")', "ClassicGate.access().admits(p.getUUID())"))
 check("pilot requires genuine protected target checks", ordered(pokemon, "void scan(", "ClassicGate.allows(player, entity)",
-      "void battleStart(", "ClassicGate.allows(player, opponent.getEntity())", "void battle(",
-      "ClassicGate.allows(player, proof.target())", "if (!eligible(player, skill)) return;", "ledger.submit("))
+      "void battleStart(", "eligible(player, PokemonSkill.TRAINER, battle)", "ClassicGate.allows(opponent.getEntity())", "opponent.getEntity().level() != player.level()", "void battle(",
+      "eligible(player, PokemonSkill.TRAINER, battle)", "ClassicGate.allows(proof.target())", "player.level() != proof.target().level()", "if (!eligible(player, skill, wild)) return;", "ledger.submit("))
 raise SystemExit(1 if failed else 0)

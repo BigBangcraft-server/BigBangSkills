@@ -66,8 +66,20 @@ public final class PokemonExtension {
             boolean minimal = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::minimalMod);
             boolean researchContext = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::researchMod);
             boolean publicBeta = PokemonExtension.class.getResource("/bigbangskills-public-test.marker") != null;
+            boolean matched = false;
+            if (publicBeta) {
+                var mods = new java.util.TreeMap<String,String>();
+                for (var mod : FabricLoader.getInstance().getAllMods()) {
+                    var meta = mod.getMetadata();
+                    if (!meta.getId().equals("bigbangskills")) mods.put(meta.getId(), meta.getVersion().getFriendlyString());
+                }
+                var drift = FieldPack.difference(mods);
+                matched = drift.isEmpty() && com.bigbangcraft.bigbangskills.common.config.ResearchCoverage.ids()
+                        .stream().allMatch(id -> ClassicGate.researchProvider(id, mods.get(id)));
+                if (!matched) LOG.warn("BigMon field unavailable: check initialized providers and mod changes {}", drift);
+            }
             var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal,
-                    researchContext, ClassicGate.access().restricted(), publicBeta);
+                    researchContext, ClassicGate.access().restricted(), publicBeta, matched);
             if (loaded.mode() == PokemonConfig.Mode.OFF) return;
             if (loaded.hunter()) LOG.warn("Experimental capture XP enabled for testing. Player storage and XP can diverge after a crash.");
             var type = Class.forName(ADAPTER);
@@ -180,12 +192,12 @@ public final class PokemonExtension {
                 return;
             }
             boolean field = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
-                    && ClassicGate.allows(player);
+                    && adapter != null && adapter.fieldAvailable(player);
             reply.accept(java.util.Arrays.stream(PokemonSkill.values()).map(skill -> {
                 int xp = rows.xp().getOrDefault(skill, 0);
                 int level = PokemonSkill.level(xp);
                 String status = !current.skillEnabled(skill) ? "Desativada"
-                        : !field || skill == PokemonSkill.BREEDER || skill == PokemonSkill.TRAINER && !current.trainerCredit()
+                        : !field || skill == PokemonSkill.BREEDER && !current.hatchCredit() || skill == PokemonSkill.TRAINER && !current.trainerCredit()
                         ? "Somente observação" : "Piloto";
                 return new Track(skill.id, skill.label, status, level, xp, PokemonSkill.threshold(level),
                         level == 50 ? null : PokemonSkill.threshold(level + 1));
@@ -223,16 +235,15 @@ public final class PokemonExtension {
                 player.sendSystemMessage(Component.literal("Progresso Pokémon temporariamente indisponível."));
                 return;
             }
+            boolean field = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
+                    && adapter != null && adapter.fieldAvailable(player);
             if (current.testKeys() && selected == null) {
-                String state = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
-                        && ClassicGate.allows(player) ? "sem resgate" : "somente consulta";
+                String state = field ? "sem resgate" : "somente consulta";
                 player.sendSystemMessage(Component.literal("Chaves de teste · " + state
                         + " · teste1 " + rows.teste1() + " · teste2 " + rows.teste2()
                         + " · marcas " + rows.marks() + "/7"));
                 if (keysOnly) return;
             }
-            boolean field = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
-                    && ClassicGate.allows(player);
             player.sendSystemMessage(Component.literal("Pokémon · " + (field ? current.mode().label : "somente observação")));
             for (PokemonSkill skill : PokemonSkill.values()) {
                 if (selected != null && skill != selected) continue;
@@ -241,7 +252,7 @@ public final class PokemonExtension {
                 int next = level == 50 ? 0 : PokemonSkill.threshold(level + 1) - xp;
                 String state = !current.skillEnabled(skill) ? " · desativada"
                         : !field
-                            || skill == PokemonSkill.BREEDER || skill == PokemonSkill.TRAINER && !current.trainerCredit() ? " · somente observação" : "";
+                            || skill == PokemonSkill.BREEDER && !current.hatchCredit() || skill == PokemonSkill.TRAINER && !current.trainerCredit() ? " · somente observação" : "";
                 player.sendSystemMessage(Component.literal(skill.label + " · nível " + level
                         + " · " + xp + " XP · faltam " + next + state));
             }

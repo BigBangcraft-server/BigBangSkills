@@ -33,13 +33,15 @@ final class ActivityContexts {
     private final Map<String, Probe> probes = new LinkedHashMap<>();
     private final ClassLoader loader = ActivityContexts.class.getClassLoader();
     private final Class<?> battleClass;
+    private final boolean pack;
     private InstanceActivity instances;
 
     private interface Probe {
         ActivityProbe.Result check(ServerPlayer player, Object battle);
     }
 
-    ActivityContexts(Class<?> battleClass) {
+    ActivityContexts(Class<?> battleClass, boolean pack) {
+        this.pack = pack;
         this.battleClass = battleClass;
         var roots = new java.util.TreeMap<String, String>();
         for (var mod : FabricLoader.getInstance().getAllMods()) {
@@ -56,6 +58,10 @@ final class ActivityContexts {
     }
 
     List<ActivityProbe.Result> inspect(ServerPlayer player, Object battle) {
+        return inspect(player, battle, null);
+    }
+
+    List<ActivityProbe.Result> inspect(ServerPlayer player, Object battle, Object wild) {
         var server = player.getServer();
         if (server == null || !server.isSameThread() || server.getPlayerList().getPlayer(player.getUUID()) != player) {
             return List.of(new ActivityProbe.Result("servidor", UNKNOWN, "consulta fora da sessão válida"));
@@ -63,6 +69,22 @@ final class ActivityContexts {
         List<ActivityProbe.Result> results = new ArrayList<>();
         if (player.isSpectator()) results.add(new ActivityProbe.Result("minecraft",
                 ActivityProbe.State.PROTECTED, "modo espectador"));
+        if (pack) {
+            // Exact inventory is a drift check only. The classic gate covers its ten providers
+            // in one pass, while these additional vetoes are evaluated live for every action.
+            boolean allowed = wild == null ? ClassicGate.allows(player) : ClassicGate.allowsWildParticipant(player, wild);
+            results.add(new ActivityProbe.Result("BigMon", allowed ? ActivityProbe.State.CLEAR : UNKNOWN, "gate clássico"));
+            results.add(ActivityProbe.verdict("bigbangeventos", "sessões, inclusive CobbleEvents", true,
+                    () -> eventActive(player.getUUID())));
+            String tower = "battle.tower.battle.BattleTowerManager";
+            results.add(ActivityProbe.verdict("tower", "sessão e chefe", true,
+                    () -> call(tower, "hasActiveSession", new Class<?>[]{UUID.class}, player.getUUID()),
+                    () -> call(tower, "isPlayerInActiveBossEncounter", new Class<?>[]{UUID.class}, player.getUUID())));
+            results.add(ActivityProbe.verdict("battle", "somente PvW natural sem RCT", true,
+                    () -> battle != null && battle != wild,
+                    () -> wild != null && rctBattle(wild)));
+            return List.copyOf(results);
+        }
         installed.forEach((id, version) -> {
             if (ClassicGate.researchProvider(id, version)) {
                 // The classic gate rechecks every covered provider and the player's current position.
@@ -169,6 +191,21 @@ final class ActivityContexts {
             var pos = arena.getClass().getMethod(getter).invoke(arena);
             if (ActivityProbe.nearby(pos, dimension, player.getX(), player.getY(), player.getZ(),
                     radius, getter.equals("getSpectator"))) return true;
+        }
+        return false;
+    }
+
+    private boolean eventActive(UUID player) throws ReflectiveOperationException {
+        var api = Class.forName("com.pedrodalben.bigbangeventos.BigBangEventos", false, loader)
+                .getMethod("api").invoke(null);
+        var type = api.getClass();
+        if (((java.util.Optional<?>) type.getMethod("getSessionByPlayer", UUID.class).invoke(api, player)).isPresent())
+            return true;
+        // Deny the entire field during an event, including nonparticipants and spectators.
+        var active = type.getMethod("getActiveSession", String.class);
+        for (var event : (java.util.Collection<?>) type.getMethod("getEvents").invoke(api)) {
+            var id = event.getClass().getMethod("id").invoke(event);
+            if (((java.util.Optional<?>) active.invoke(api, id)).isPresent()) return true;
         }
         return false;
     }

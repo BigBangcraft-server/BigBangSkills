@@ -54,3 +54,8 @@ tasks.named('jar', Jar) {
     from project(':persistence-sql').sourceSets.main.output
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
+
+// Exercise the public inventory without changing the production artifact or activating the public marker.
+tasks.named('processTestResources') {
+    from('src/public-test') { include 'bigmon-field.tsv' }
+}

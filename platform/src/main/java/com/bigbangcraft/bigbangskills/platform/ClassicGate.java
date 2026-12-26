@@ -73,30 +73,25 @@ public final class ClassicGate {
         var essentials = version.apply("bigbangessentials");
         if (essentials == null && scope.required().contains("bigbangessentials"))
             throw new IllegalStateException("Required Essentials is missing");
-        if (essentials != null && !Set.of("1.0.2.6+build.1625", "1.0.2.6+build.1628").contains(essentials))
+        if (essentials != null && !ResearchCoverage.supported("bigbangessentials", essentials))
             throw new IllegalStateException("Unsupported Essentials version");
         essentialsSpawn = essentials == null ? null : new EssentialsSpawn(getClass().getClassLoader());
         var known = new HashSet<>(providers.keySet());
         known.add("bigbangessentials");
         if (!known.containsAll(scope.required())) throw new IllegalArgumentException("Unknown required provider");
         var present = new HashSet<String>();
-        var exact = Map.of("bigbangsafari", "0.1.2", "bigbanggyms", "0.5.4",
-                "bigbangdungeon", "1.7.4+pesca.1", "bigminecraftaddons", "0.8.17+porto.3");
         providers.forEach((id, expected) -> {
             var actual = version.apply(id);
             boolean regions = id.equals("bigbangregions");
             if (regions && scope.regions().isEmpty() && !scope.required().contains(id)) return;
             if (actual == null && !scope.required().contains(id) && !regions) return;
-            // Both verified Fabric builds expose the same RaidJoinHelper and ModDimensions.
-            boolean raid146 = id.equals("cobblemonraiddens") && "0.14.6+1.21.1".equals(actual);
-            boolean verified = exact.containsKey(id) && exact.get(id).equals(actual)
-                    || id.equals("bigminecraftaddons") && "0.8.17+porto.5".equals(actual);
-            if ((!expected.equals(actual) && !raid146 && !verified) || (regions && scope.regions().isEmpty()))
+            boolean verified = ResearchCoverage.supported(id, actual);
+            if ((!expected.equals(actual) && !verified) || (regions && scope.regions().isEmpty()))
                 throw new IllegalStateException("Check provider, version and scope: " + id + " " + actual);
             present.add(id);
         });
         productionActivity = new ProductionActivity(server, getClass().getClassLoader(),
-                "0.1.2".equals(version.apply("bigbangsafari")),
+                ResearchCoverage.supported("bigbangsafari", version.apply("bigbangsafari")),
                 "0.5.4".equals(version.apply("bigbanggyms")),
                 "1.7.4+pesca.1".equals(version.apply("bigbangdungeon")));
         tournament = present.contains("bigbang_tournaments");
@@ -150,14 +145,25 @@ public final class ClassicGate {
                 && (direct == null || direct == attacker || (target.level() == direct.level() && allows(direct)));
     }
 
+    // The adapter supplies the exact single wild battle, never a general battle exemption.
+    public static boolean allowsWildParticipant(ServerPlayer player, Object wild) {
+        var gate = active;
+        return gate != null && wild != null && player.level() instanceof ServerLevel level
+                && gate.clear(level, player.blockPosition(), player, wild);
+    }
+
     private boolean clear(ServerLevel level, BlockPos pos, Entity entity) {
+        return clear(level, pos, entity, null);
+    }
+
+    private boolean clear(ServerLevel level, BlockPos pos, Entity entity, Object wild) {
         if (server != level.getServer() || !server.isSameThread()) return false;
         var dimension = level.dimension().location().toString();
         if (scope.dimensions().contains(dimension)) return false;
         try {
             if (entity instanceof ServerPlayer player) {
                 if (!access.admits(player.getUUID()) || server.getPlayerList().getPlayer(player.getUUID()) != player || player.isSpectator()
-                        || player.isCreative() || player.getClass() != ServerPlayer.class || inActivity(player)) return false;
+                        || player.isCreative() || player.getClass() != ServerPlayer.class || inActivity(player, wild)) return false;
             }
             if (essentialsSpawn != null && essentialsSpawn.protects(level.dimension().location(), pos.getX(), pos.getZ())) return false;
             if (productionActivity.protects(level, pos, entity instanceof ServerPlayer p ? p : null)) return false;
@@ -184,7 +190,7 @@ public final class ClassicGate {
         }
     }
 
-    private boolean inActivity(ServerPlayer player) throws ReflectiveOperationException {
+    private boolean inActivity(ServerPlayer player, Object wild) throws ReflectiveOperationException {
         var id = player.getUUID();
         if (tournament && (test("com.bigbang_tournaments.service.TournamentBattleService", "isPlayerInBattleSession",
                 new Class<?>[]{UUID.class}, id) || test(TOUR, "isPartyLockedForTournament",
@@ -205,7 +211,8 @@ public final class ClassicGate {
             var lookup = method("com.cobblemon.mod.common.battles.BattleRegistry", "getBattleByParticipatingPlayer", ServerPlayer.class);
             if (!lookup.getReturnType().getName().equals("com.cobblemon.mod.common.api.battles.model.PokemonBattle"))
                 throw new NoSuchMethodException(lookup.toString());
-            if (lookup.invoke(null, player) != null) return true;
+            var current = lookup.invoke(null, player);
+            if (current != null && current != wild) return true;
         }
         return false;
     }

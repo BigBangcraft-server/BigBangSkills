@@ -1,0 +1,78 @@
+package com.bigbangcraft.bigbangskills.fabric.pokemon;
+
+import java.nio.file.*;
+import java.time.Instant;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class FieldPackTest {
+    @TempDir Path temp;
+
+    @Test void absentCobblemonDoesNotRegisterCommandsOrLoadAdapter() throws Exception {
+        assertThrows(ClassNotFoundException.class, () -> Class.forName("com.cobblemon.mod.common.Cobblemon"));
+        var extension = new PokemonExtension();
+        extension.addCommands(null);
+        extension.addAdminCommands(null);
+    }
+
+    @Test void inventoryRejectsMissingNestedExtraOrChangedMods() throws Exception {
+        var mods = new TreeMap<String,String>();
+        var manifest = Path.of("src/public-test/bigmon-field.tsv");
+        if (!Files.exists(manifest)) manifest = Path.of("fabric").resolve(manifest);
+        for (var line : Files.readAllLines(manifest)) {
+            var pair = line.split("\t", 2);
+            assertNull(mods.put(pair[0], pair[1]));
+        }
+        assertEquals(239, mods.size());
+        assertTrue(FieldPack.difference(mods).isEmpty());
+        mods.put("bigbangessentials", "1.0.2.6+build.1630");
+        mods.put("bigbangsafari", "0.1.2+vitrine.1");
+        mods.put("bigminecraftaddons", "0.8.17+vitrine.1");
+        assertTrue(FieldPack.difference(mods).isEmpty());
+        mods.put("bigbangessentials", "unknown");
+        mods.remove("cardinal-components-base");
+        mods.put("unknown-addon", "1");
+        assertEquals(Set.of("bigbangessentials", "cardinal-components-base", "unknown-addon"), FieldPack.difference(mods));
+    }
+
+    @Test void optInRequiresPublicBuildAndExactContext() throws Exception {
+        var file = temp.resolve("pokemon.properties");
+        Files.writeString(file, """
+                bigmon-field=true
+                mode=active
+                experimental-capture=true
+                pulso=true
+                trainer-credit=true
+                acampamento=true
+                eclosao-xp=true
+                compare-ivs=true
+                field-route=true
+                clues=true
+                """);
+        for (boolean matched : List.of(false,true)) for (boolean pub : List.of(false,true)) {
+            var c = PokemonConfig.load(file, false, false, false, pub, matched);
+            for (boolean enabled : List.of(c.activeContext(), c.hunter(), c.pulse(), c.trainerCredit(),
+                    c.camp(), c.hatchCredit(), c.compareIvs(), c.fieldRoute(), c.clues()))
+                assertEquals(pub && matched, enabled);
+        }
+        assertThrows(IllegalArgumentException.class, () -> PokemonConfig.load(file,false,false,true,true,true));
+    }
+
+    @Test void hatchRequiresEggReceiptAndCannotPayTwice() {
+        try (var ledger = new PokemonLedger(temp.resolve("test.db"), Set.of(), true, true)) {
+            var owner = UUID.randomUUID();
+            var egg = UUID.randomUUID();
+            var a = new PokemonLedger.Action("egg/" + egg, PokemonSkill.BREEDER, owner, egg,
+                    "cobblemon:wooper", "cobbreeding:egg", Instant.now());
+            assertEquals(PokemonLedger.Result.APPLIED, ledger.submit(a).join());
+            assertEquals(PokemonLedger.Result.REPLAY, ledger.submit(a).join());
+            assertEquals(PokemonLedger.Result.CAPPED, ledger.submit(new PokemonLedger.Action(
+                    "hatch/" + egg, a.skill(), owner, egg, a.species(), a.biome(), a.time())).join());
+            var view = ledger.view(owner).join();
+            assertEquals(10, view.xp().get(PokemonSkill.BREEDER));
+            assertEquals(0, view.teste1() + view.teste2() + view.marks());
+        }
+    }
+}
