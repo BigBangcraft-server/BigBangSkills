@@ -1211,6 +1211,7 @@ public final class FabricBootstrap implements ModInitializer {
                     serverId() + "|" + config.safeDescription());
             progress.setDatabaseDriver(config.type().name());
             progress.setGameplayGate(id -> ClassicGate.allows(server.getPlayerList().getPlayer(id)));
+            progress.setHeadRate((id, skill) -> HeadRate.percent(server.getPlayerList().getPlayer(id), skill));
             progress.start(repository::initializeAsync);
             LOGGER.info("BigBangSkills database: {}", config.safeDescription());
         } catch (Exception failure) {

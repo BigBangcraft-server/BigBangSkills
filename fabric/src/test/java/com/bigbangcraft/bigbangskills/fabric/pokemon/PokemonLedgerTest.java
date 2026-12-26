@@ -15,6 +15,25 @@ class PokemonLedgerTest {
     @TempDir Path temp;
     private static final Instant TIME = Instant.parse("2026-12-21T18:00:00Z");
 
+    @Test void headRateUsesOneReceiptAndRespectsDailyRoom() {
+        UUID owner = UUID.randomUUID(), other = UUID.randomUUID();
+        try (var ledger = new PokemonLedger(temp.resolve("head.sqlite"))) {
+            for (int i = 0; i < 57; i++) {
+                UUID animal = UUID.randomUUID();
+                var action = new PokemonLedger.Action("capture/" + animal, PokemonSkill.HUNTER, owner,
+                        animal, "cobblemon:fixture" + i, "minecraft:plains", TIME.plusSeconds(i * 61L));
+                assertEquals(i < 56 ? PokemonLedger.Result.APPLIED : PokemonLedger.Result.CAPPED,
+                        ledger.submit(action, 10).join());
+                assertEquals(PokemonLedger.Result.REPLAY, ledger.submit(action, 0).join());
+                assertEquals(Math.min(720, 13 * (i + 1)), ledger.view(owner).join().xp().get(PokemonSkill.HUNTER));
+            }
+            var scan = scan(other, UUID.randomUUID(), "swamp", TIME);
+            assertEquals(PokemonLedger.Result.APPLIED, ledger.submit(scan, 99).join());
+            assertEquals(18, ledger.view(other).join().xp().get(PokemonSkill.RESEARCHER));
+            assertEquals(0, ledger.view(other).join().xp().get(PokemonSkill.HUNTER));
+        }
+    }
+
     @Test void curveHitsAllFiftyThresholds() {
         for (int level = 1; level <= 50; level++) {
             int xp = PokemonSkill.threshold(level);

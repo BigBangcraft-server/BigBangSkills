@@ -89,6 +89,18 @@ public final class PlayerProgressService implements AutoCloseable {
     private volatile long lastDatabaseLatencyMillis;
     private ScheduledFuture<?> periodicFlush;
     private PendingXpLog recovery;
+    private java.util.function.ToIntBiFunction<UUID, String> headRate = (player, skill) -> 0;
+
+    public void setHeadRate(java.util.function.ToIntBiFunction<UUID, String> rate) {
+        if (periodicFlush != null) throw new IllegalStateException("Already started");
+        headRate = java.util.Objects.requireNonNull(rate);
+    }
+
+    private int rate(UUID player, com.bigbangcraft.bigbangskills.api.SkillId skill) {
+        if (skill == null || !"bigbangskills".equals(skill.namespace()) || SkillRelationships.isChild(skill)) return 0;
+        try { return headRate.applyAsInt(player, skill.path()); }
+        catch (RuntimeException | LinkageError unavailable) { return 0; }
+    }
     private java.util.function.Predicate<UUID> gameplayAllowed = id -> true;
 
     /** Live game input only. Replay, SQL confirmations and explicit administration are not new gameplay. */
@@ -229,7 +241,8 @@ public final class PlayerProgressService implements AutoCloseable {
             return rejected("profile_loading_queued");
         }
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
-        return processAction(entry, new PendingAction(action, null, null, null));
+        return processAction(entry, new PendingAction(action, null, null, null),
+                rate(action.playerId(), GameplayService.skillFor(action)));
     }
 
     public GameplayService.Outcome award(SkillAwardAction action) {
@@ -243,7 +256,8 @@ public final class PlayerProgressService implements AutoCloseable {
             return rejected("profile_loading_queued");
         }
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
-        return processAction(entry, new PendingAction(null, null, null, action));
+        return processAction(entry, new PendingAction(null, null, null, action),
+                com.bigbangcraft.bigbangskills.common.xp.HeadBonus.eligible(action) ? rate(action.playerId(), action.skillId()) : 0);
     }
 
     private GameplayService.Outcome queueFull(Entry entry, String reason) {
@@ -257,7 +271,12 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     private GameplayService.Outcome processAction(Entry entry, PendingAction pending) {
-        if (recovery == null) return evaluate(entry, pending);
+        // Preloaded actions and externally supplied block amounts never inherit a later selection.
+        return processAction(entry, pending, 0);
+    }
+
+    private GameplayService.Outcome processAction(Entry entry, PendingAction pending, int percent) {
+        if (recovery == null) return audit(evaluate(entry, pending, percent));
         int count = entry.saves.size();
         var previousState = entry.state;
         var skill = pending.award() == null ? GameplayService.skillFor(pending.action()) : pending.award().skillId();
@@ -266,12 +285,12 @@ public final class PlayerProgressService implements AutoCloseable {
         var before = entry.progress.get(skill);
         var parents = SkillRelationships.isChild(skill) ? SkillRelationships.parents(skill).stream()
                 .map(entry.progress::get).toList() : List.<SkillProgress>of();
-        var result = evaluate(entry, pending);
+        var result = evaluate(entry, pending, percent);
         if (!result.accepted()) return result;
         var events = new java.util.ArrayList<PendingSave>(2);
         var iterator = entry.saves.descendingIterator();
         for (int i = count; i < entry.saves.size(); i++) events.addFirst(iterator.next());
-        if (recovery.append(events)) return result;
+        if (recovery.append(events)) return audit(result);
         // Every registry skill is initialized at load.
         if (before != null) entry.progress.put(before);
         for (var parent : parents) if (parent != null) entry.progress.put(parent);
@@ -280,14 +299,22 @@ public final class PlayerProgressService implements AutoCloseable {
         return rejected("recovery_unavailable");
     }
 
-    private GameplayService.Outcome evaluate(Entry entry, PendingAction pending) {
+    private static GameplayService.Outcome audit(GameplayService.Outcome result) {
+        if (result.accepted() && result.headExtra().signum() > 0)
+            System.getLogger("bigbangskills.head").log(System.Logger.Level.INFO,
+                    "accepted event={0} skill={1} base={2} extra={3}", result.requestId(), result.skillId(),
+                    result.amount().subtract(result.headExtra()).toPlainString(), result.headExtra().toPlainString());
+        return result;
+    }
+
+    private GameplayService.Outcome evaluate(Entry entry, PendingAction pending, int percent) {
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
         if (pending.award() != null && !entry.scope.equals(pending.award().scope())) return rejected("scope_mismatch");
         if (pending.award() != null && SkillRelationships.isChild(pending.award().skillId())) return processChildAward(entry, pending.award());
         var result = pending.award() != null
-                ? gameplay.award(entry.progress, pending.award())
+                ? gameplay.award(entry.progress, pending.award(), percent)
                 : pending.miningXp() == null
-                    ? gameplay.blockBreak(entry.progress, pending.action(), entry.scope)
+                    ? gameplay.blockBreak(entry.progress, pending.action(), entry.scope, percent)
                     : gameplay.blockBreak(entry.progress, pending.action(), pending.miningXp(), pending.woodcuttingXp(), entry.scope);
         if (result.accepted()) {
             var playerId = pending.award() == null ? pending.action().playerId() : pending.award().playerId();

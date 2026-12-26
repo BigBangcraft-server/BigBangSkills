@@ -69,7 +69,11 @@ public final class PokemonLedger implements AutoCloseable {
     }
 
     CompletableFuture<Result> submit(Action action) {
-        return execute(c -> apply(c, action));
+        return submit(action, 0);
+    }
+
+    CompletableFuture<Result> submit(Action action, int percent) {
+        return execute(c -> apply(c, action, percent));
     }
 
     CompletableFuture<View> view(UUID player) {
@@ -163,7 +167,7 @@ public final class PokemonLedger implements AutoCloseable {
                 player, effect.id, Long.toString(time.minus(effect.window).toEpochMilli()));
     }
 
-    private Result apply(Connection c, Action a) throws SQLException {
+    private Result apply(Connection c, Action a, int percent) throws SQLException {
         var day = a.time().atZone(ZONE).toLocalDate();
         String week = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
         String owner = a.player().toString();
@@ -193,15 +197,21 @@ public final class PokemonLedger implements AutoCloseable {
                 int total = count(c, """
                         SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=?
                         """, owner, skill);
-                xp = Math.max(0, Math.min(xp, Math.min(720 - daily, PokemonSkill.MAX_XP - total)));
+                int room = Math.max(0, Math.min(720 - daily, PokemonSkill.MAX_XP - total));
+                int baseXp = Math.max(0, Math.min(xp, room));
+                // Round down per action. Six-point research revisits stay identifiable by xp=6.
+                int extra = percent > 0 && percent <= 10 ? Math.min(room - baseXp, baseXp * percent / 100) : 0;
+                xp = baseXp + extra;
                 try (var insert = c.prepareStatement("INSERT INTO pokemon_action VALUES(?,?,?,?,?,?,?,?,?,?)")) {
                     bind(insert, a.root(), owner, skill, subject, a.species(), a.biome(), day.toString(), week);
                     insert.setLong(9, a.time().toEpochMilli());
                     insert.setInt(10, xp);
                     if (insert.executeUpdate() != 1) throw new SQLException("Expected one Pokémon receipt");
                 }
-                if (issue && (publicTestPlayers || testPlayers.contains(a.player()))) TestKeyLedger.record(c, a, xp, day.toString(), week);
+                if (issue && (publicTestPlayers || testPlayers.contains(a.player()))) TestKeyLedger.record(c, a, baseXp, day.toString(), week);
                 tx.execute("COMMIT");
+                if (extra > 0) System.getLogger("bigbangskills.head").log(System.Logger.Level.INFO,
+                        "committed skill={0} base={1} extra={2}", skill, baseXp, extra);
                 return xp > 0 ? Result.APPLIED : Result.CAPPED;
             } catch (SQLException | RuntimeException failure) {
                 try { tx.execute("ROLLBACK"); }

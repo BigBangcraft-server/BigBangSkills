@@ -393,7 +393,8 @@ public final class Cobblemon184 implements PokemonUi {
         if (!eligible(player, skill, wild)) return;
         var action = new PokemonLedger.Action(root, skill, player.getUUID(), encounter.pokemon(),
                 encounter.species(), encounter.biome(), Instant.now());
-        ledger.submit(action).whenComplete((result, failure) -> {
+        int percent = com.bigbangcraft.bigbangskills.fabric.HeadRate.percent(player, skill.id);
+        ledger.submit(action, percent).whenComplete((result, failure) -> {
             if (failure != null) LOG.warn("Pokémon field receipt could not be confirmed", failure);
             else if (result == PokemonLedger.Result.CONFLICT) LOG.warn("Conflicting Pokémon field receipt for {}", skill.id);
             else if (result == PokemonLedger.Result.APPLIED) server.execute(() -> {

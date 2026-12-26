@@ -17,7 +17,12 @@ import java.util.UUID;
 import java.util.function.DoubleSupplier;
 
 public final class GameplayService {
-    public record Outcome(boolean accepted, SkillId skillId, BigDecimal amount, String reason, UUID requestId, com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int previousLevel, int currentLevel, BlockBreakEffect blockEffect) {
+    public record Outcome(boolean accepted, SkillId skillId, BigDecimal amount, String reason, UUID requestId, com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int previousLevel, int currentLevel, BlockBreakEffect blockEffect, BigDecimal headExtra) {
+        public Outcome(boolean accepted, SkillId skillId, BigDecimal amount, String reason, UUID requestId,
+                       com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int previousLevel, int currentLevel,
+                       BlockBreakEffect blockEffect) {
+            this(accepted, skillId, amount, reason, requestId, scope, previousLevel, currentLevel, blockEffect, BigDecimal.ZERO);
+        }
         public Outcome(boolean accepted, SkillId skillId, BigDecimal amount, String reason, UUID requestId, com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int previousLevel, int currentLevel) {
             this(accepted, skillId, amount, reason, requestId, scope, previousLevel, currentLevel, BlockBreakEffect.none());
         }
@@ -58,12 +63,19 @@ public final class GameplayService {
         this.diminishedReturns = java.util.Objects.requireNonNull(diminishedReturns);
     }
     public Outcome blockBreak(PlayerProgress player, BlockBreakAction action, com.bigbangcraft.bigbangskills.api.ProgressionScope scope) {
+        return blockBreak(player, action, scope, 0);
+    }
+    public Outcome blockBreak(PlayerProgress player, BlockBreakAction action, com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int percent) {
         var skill = skillFor(action);
         var amount = skill == null ? BigDecimal.ZERO : xpTables.xpFor(skill, action.blockId());
-        return blockBreak(player, action, amount, amount, scope);
+        return blockBreak(player, action, amount, amount, scope, percent);
     }
 
     public Outcome award(PlayerProgress player, SkillAwardAction action) {
+        return award(player, action, 0);
+    }
+    public Outcome award(PlayerProgress player, SkillAwardAction action, int percent) {
+        if (!HeadBonus.eligible(action)) percent = 0;
         if (!player.playerId().equals(action.playerId())) return rejected("player_mismatch");
         var decision = eligibility.check(action.realPlayer(), action.eventCancelled(), false, true);
         if (!decision.accepted()) return rejected(decision.reason());
@@ -72,10 +84,10 @@ public final class GameplayService {
         var rule = config.rule(action.skillId());
         var before = player.get(action.skillId());
         if (before == null) before = new com.bigbangcraft.bigbangskills.common.progression.SkillProgress(action.skillId(), BigDecimal.ZERO, 1, 0);
-        var request = new XpRequest(UUID.randomUUID(), action.playerId(), action.skillId(), diminish(action.playerId(), action.skillId(), action.amount(), rule.xpMultiplier()), action.source(), action.reason(), action.scope(), Instant.now());
-        var result = xp.apply(player, request, registry, xpModifiers(rule, action.pvp()));
+        var request = new XpRequest(UUID.randomUUID(), action.playerId(), action.skillId(), diminish(action.playerId(), action.skillId(), action.amount(), rule.xpMultiplier(), percent), action.source(), action.reason(), action.scope(), Instant.now());
+        var result = xp.apply(player, request, registry, xpModifiers(rule, action.pvp()), percent);
         return new Outcome(result.accepted(), action.skillId(), result.amount(), result.reason(), result.accepted() ? request.requestId() : null,
-                action.scope(), before.level(), result.after() == null ? before.level() : result.after().level(), BlockBreakEffect.none());
+                action.scope(), before.level(), result.after() == null ? before.level() : result.after().level(), BlockBreakEffect.none(), result.headExtra());
     }
 
     public Outcome award(PlayerProgress player, SkillId skill, String action, XpSource source, String reason,
@@ -111,6 +123,10 @@ public final class GameplayService {
         return animals.signum() > 0 ? animals : BigDecimal.ONE;
     }
     public Outcome blockBreak(PlayerProgress player, BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp, com.bigbangcraft.bigbangskills.api.ProgressionScope scope) {
+        return blockBreak(player, action, miningXp, woodcuttingXp, scope, 0);
+    }
+    private Outcome blockBreak(PlayerProgress player, BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp,
+                               com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int percent) {
         if (!player.playerId().equals(action.playerId())) return rejected("player_mismatch");
         var decision = eligibility.check(action.realPlayer(), action.eventCancelled(), action.placed(), action.provenanceKnown());
         if (!decision.accepted()) return rejected(decision.reason());
@@ -120,10 +136,10 @@ public final class GameplayService {
         if (skill == HERBALISM && action.insideVehicle() && formulas.value("herbalism.prevent_afk_leveling") > 0) return rejected("afk_leveling_disabled");
         if (!config.rule(skill).enabled()) return rejected("skill_disabled");
         if (!config.rule(skill).pve()) return rejected("pve_disabled");
-        var request = new XpRequest(UUID.randomUUID(), action.playerId(), skill, diminish(action.playerId(), skill, amount, config.rule(skill).xpMultiplier()), com.bigbangcraft.bigbangskills.api.XpSource.BLOCK_BREAK, action.blockId(), scope, Instant.now());
-        var result = xp.apply(player, request, registry, xpModifiers(config.rule(skill), false));
+        var request = new XpRequest(UUID.randomUUID(), action.playerId(), skill, diminish(action.playerId(), skill, amount, config.rule(skill).xpMultiplier(), percent), com.bigbangcraft.bigbangskills.api.XpSource.BLOCK_BREAK, action.blockId(), scope, Instant.now());
+        var result = xp.apply(player, request, registry, xpModifiers(config.rule(skill), false), percent);
         var beforeLevel = result.before() == null ? 0 : result.before().level();
-        return new Outcome(result.accepted(), skill, result.amount(), result.reason(), result.accepted() ? request.requestId() : null, scope, beforeLevel, result.after() == null ? 0 : result.after().level(), result.accepted() ? blockEffect(skill, action, beforeLevel) : BlockBreakEffect.none());
+        return new Outcome(result.accepted(), skill, result.amount(), result.reason(), result.accepted() ? request.requestId() : null, scope, beforeLevel, result.after() == null ? 0 : result.after().level(), result.accepted() ? blockEffect(skill, action, beforeLevel) : BlockBreakEffect.none(), result.headExtra());
     }
 
     public static SkillId skillFor(BlockBreakAction action) {
@@ -188,7 +204,7 @@ public final class GameplayService {
                         && level >= definition.unlockLevel());
     }
 
-    private synchronized BigDecimal diminish(UUID playerId, SkillId skill, BigDecimal raw, BigDecimal multiplier) {
+    private synchronized BigDecimal diminish(UUID playerId, SkillId skill, BigDecimal raw, BigDecimal multiplier, int percent) {
         var threshold = diminishedReturns.threshold(skill);
         if (!diminishedReturns.enabled() || threshold.signum() <= 0 || raw.signum() <= 0 || SkillRelationships.isChild(skill)) return raw;
         var now = Instant.now();
@@ -206,7 +222,7 @@ public final class GameplayService {
         var difference = registered.subtract(adjustedThreshold).divide(adjustedThreshold, 8, java.math.RoundingMode.DOWN);
         var adjusted = difference.signum() <= 0 ? raw : raw.subtract(raw.multiply(difference));
         adjusted = adjusted.max(raw.multiply(diminishedReturns.guaranteedMinimumFraction())).max(BigDecimal.ZERO);
-        bySkill.put(skill, new RecentGain(registered.add(adjusted), deadline));
+        bySkill.put(skill, new RecentGain(registered.add(adjusted).add(HeadBonus.extra(adjusted, adjusted, percent)), deadline));
         return adjusted;
     }
 
