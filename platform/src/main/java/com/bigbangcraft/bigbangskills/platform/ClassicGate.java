@@ -73,7 +73,7 @@ public final class ClassicGate {
         var essentials = version.apply("bigbangessentials");
         if (essentials == null && scope.required().contains("bigbangessentials"))
             throw new IllegalStateException("Required Essentials is missing");
-        if (essentials != null && !"1.0.2.6+build.1625".equals(essentials))
+        if (essentials != null && !Set.of("1.0.2.6+build.1625", "1.0.2.6+build.1628").contains(essentials))
             throw new IllegalStateException("Unsupported Essentials version");
         essentialsSpawn = essentials == null ? null : new EssentialsSpawn(getClass().getClassLoader());
         var known = new HashSet<>(providers.keySet());
@@ -89,7 +89,8 @@ public final class ClassicGate {
             if (actual == null && !scope.required().contains(id) && !regions) return;
             // Both verified Fabric builds expose the same RaidJoinHelper and ModDimensions.
             boolean raid146 = id.equals("cobblemonraiddens") && "0.14.6+1.21.1".equals(actual);
-            boolean verified = exact.containsKey(id) && exact.get(id).equals(actual);
+            boolean verified = exact.containsKey(id) && exact.get(id).equals(actual)
+                    || id.equals("bigminecraftaddons") && "0.8.17+porto.5".equals(actual);
             if ((!expected.equals(actual) && !raid146 && !verified) || (regions && scope.regions().isEmpty()))
                 throw new IllegalStateException("Check provider, version and scope: " + id + " " + actual);
             present.add(id);
