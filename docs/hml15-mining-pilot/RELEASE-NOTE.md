@@ -13,3 +13,9 @@ Limitação aceita no beta: o gate não consulta explicitamente a Torre de Batal
 ## Compatibilidade para o próximo boot
 
 O deploy 1.0.14 já colocou Essentials build 1628 e Addons 0.8.17+porto.5 em disco. Os oito bytecodes do pacote de regiões e ModuleManager do Essentials e os 55 bytecodes do pacote de missões do Addons são idênticos aos builds 1625 e porto.3 previamente examinados. As outras mudanças de classe são em loja/economia e voo/telas. O gate aceita expressamente apenas as duas versões adicionais; desconhecidas continuam recusadas. Esta comparação não é homologação de gameplay. A possibilidade de XP resetável em área especial sem integração é aceita para este beta, sem efeitos e sem recompensas.
+
+## Instalação em disco em 25/12/2026
+
+JAR `0.1.0-hml.15-pilot`, SHA-256 `8e9cb519e850dce38829717790acdc235713a7eeaaa73ca4ea0ee70e5eaa0ec5`, compilado a partir do código no commit `f6b5a06`. Configuração instalada antes do JAR e com hashes conferidos; nenhuma instalação anterior do mod foi localizada. O servidor permanecia ativo com o processo anterior, portanto o novo JAR depende do próximo boot. O roster tem uma conta. Nenhum backup anterior do BigBangSkills foi necessário, pois os destinos estavam ausentes. Não foi reiniciado manualmente.
+
+Após o boot: conferir carga, erros de provedor e roster; verificar mineração natural para a conta autorizada fora do spawn, drops vanilla e ausência de efeitos, e uma tentativa no spawn. A proteção de áreas não integradas não está comprovada; o XP produzido nelas é dado de beta resetável. Se houver falha, suspender o piloto e retirar somente o JAR BigBangSkills em uma janela de parada autorizada; preservar configuração, banco do beta e dados dos demais mods para análise. Nunca remover ou restaurar JARs da 1.0.14 como parte desse rollback.
