@@ -1,0 +1,68 @@
+package com.bigbangcraft.bigbangskills.fabric.pokemon;
+
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
+import java.util.function.Function;
+
+/** One startup check. Identical version labels exist on distinct server and combined artifacts. */
+public final class VitrinePack {
+    private VitrinePack() {}
+    record Pin(String version, String sha256) {}
+    static final Map<String,Pin> PINS = Map.of(
+            "bigbangdungeon", new Pin("1.7.5", "083e31d4e3edff5f1e897db548108a11e860ca4fb161c6341f9dc526d6989148"),
+            "bigbangessentials", new Pin("1.0.2.6+build.1636", "9a1b04b1fc2c5fb4994da16336ebe4f019e0c3687d49f339055bde6df30698cd"),
+            "bigbangfishing", new Pin("0.3.6", "d0ab60ec4713c59edb8c847ddd33c36dbab2775a9de10a659ae81f3932344f67"),
+            "bigbangleaderboards", new Pin("0.1.0", "b00c2526bcc182a1dcd6c54352cf1c81055c18211083fae94e4254c4a8f659c8"),
+            "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
+            "bigminecraftaddons", new Pin("0.8.17+vitrine.2", "aaae3bbeef90f770c0bb3e1172cee85dfb6bfa5940de3c0d3af2d4c013f0f754"));
+
+    static boolean requested(Map<String,String> mods) {
+        return PINS.get("bigbangessentials").version().equals(mods.get("bigbangessentials"))
+                || PINS.get("bigminecraftaddons").version().equals(mods.get("bigminecraftaddons"));
+    }
+
+    static void verify(Map<String,String> mods, Function<String,List<Path>> origins)
+            throws IOException, NoSuchAlgorithmException {
+        var drift = FieldPack.difference(mods, true);
+        if (!drift.isEmpty()) throw new IOException("Unexpected Vitrine inventory " + drift);
+        for (var entry : PINS.entrySet()) {
+            var paths = origins.apply(entry.getKey());
+            if (paths.size() != 1 || !Files.isRegularFile(paths.getFirst()))
+                throw new IOException("Unknown mod origin " + entry.getKey());
+            var digest = MessageDigest.getInstance("SHA-256");
+            try (var input = new DigestInputStream(Files.newInputStream(paths.getFirst()), digest)) {
+                input.transferTo(OutputStream.nullOutputStream());
+            }
+            if (!HexFormat.of().formatHex(digest.digest()).equals(entry.getValue().sha256()))
+                throw new IOException("Artifact mismatch " + entry.getKey());
+        }
+    }
+
+    public static Function<String,String> checkedVersions() {
+        var loader = FabricLoader.getInstance();
+        Function<String,String> version = id -> loader.getModContainer(id)
+                .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse(null);
+        try {
+            var mods = new TreeMap<String,String>();
+            for (var mod : loader.getAllMods()) {
+                var meta = mod.getMetadata();
+                if (!meta.getId().equals("bigbangskills")) mods.put(meta.getId(), meta.getVersion().getFriendlyString());
+            }
+            if ("0.1.0-hml.19-public".equals(version.apply("bigbangskills")) || requested(mods)) {
+                verify(mods, id -> loader.getModContainer(id).orElseThrow().getOrigin().getPaths());
+            }
+            return version;
+        } catch (Exception | LinkageError failure) {
+            // ClassicGate.start resets any previous access and catches the failure before opening gameplay.
+            return id -> { throw new IllegalStateException("Unverified Vitrine pack", failure); };
+        }
+    }
+}

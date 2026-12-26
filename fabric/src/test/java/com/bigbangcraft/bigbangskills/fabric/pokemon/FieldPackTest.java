@@ -46,6 +46,22 @@ class FieldPackTest {
             if (id.equals("org_xerial_sqlite-jdbc")) changed.put(id, "3.46.0.0");
             assertEquals(Set.of(id), FieldPack.difference(changed));
         }
+        var vitrine = new TreeMap<>(ranked);
+        vitrine.put("bigbangessentials", "1.0.2.6+build.1636");
+        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(vitrine));
+        vitrine.put("bigminecraftaddons", "0.8.17+vitrine.2");
+        assertTrue(FieldPack.difference(vitrine).isEmpty());
+        assertFalse(FieldPack.difference(ranked, true).isEmpty());
+        assertThrows(java.io.IOException.class, () -> VitrinePack.verify(vitrine, id -> List.of()));
+        var wrong = Files.writeString(temp.resolve("other.jar"), "different build");
+        assertThrows(java.io.IOException.class, () -> VitrinePack.verify(vitrine, id -> List.of(wrong)));
+        for (var id : VitrinePack.PINS.keySet()) {
+            var partial = new TreeMap<>(vitrine);
+            partial.remove(id);
+            assertEquals(Set.of(id), FieldPack.difference(partial, true));
+        }
+        vitrine.put("bigbangessentials", "1.0.2.6+build.1633");
+        assertEquals(Set.of("bigbangessentials"), FieldPack.difference(vitrine));
         mods.put("bigbangessentials", "1.0.2.6+build.1630");
         mods.put("bigbangsafari", "0.1.2+vitrine.1");
         mods.put("bigminecraftaddons", "0.8.17+vitrine.1");

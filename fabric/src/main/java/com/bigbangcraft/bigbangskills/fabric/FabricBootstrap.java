@@ -1195,7 +1195,7 @@ public final class FabricBootstrap implements ModInitializer {
 
     private void serverStarted(MinecraftServer server) {
         ClassicGate.start(server, Path.of("config", "bigbangskills", "classic-protection.properties"),
-                id -> net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer(id).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse(null));
+                com.bigbangcraft.bigbangskills.fabric.pokemon.VitrinePack.checkedVersions());
         try {
             StationOwnerPersistence.load(Path.of("config", "bigbangskills", "station-owners.properties"), brewingOwners, smeltingOwners);
             abilities = AbilityService.persistent(Clock.systemUTC(), server.getWorldPath(LevelResource.ROOT)
