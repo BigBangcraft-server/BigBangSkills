@@ -8,9 +8,9 @@ public final class ResearchCoverage {
     private static final Map<String, Set<String>> COVERED = Map.ofEntries(
             Map.entry("bigbang_tournaments", Set.of("1.1.0")),
             Map.entry("cobblemonraiddens", Set.of("0.14.6+1.21.1", "0.14.7+1.21.1")),
-            Map.entry("bigbangsafari", Set.of("0.1.2", "0.1.2+vitrine.1")),
+            Map.entry("bigbangsafari", Set.of("0.1.2", "0.1.2+vitrine.1", "0.1.4")),
             Map.entry("bigbanggyms", Set.of("0.5.4")),
-            Map.entry("bigbangdungeon", Set.of("1.7.4+pesca.1")),
+            Map.entry("bigbangdungeon", Set.of("1.7.4+pesca.1", "1.7.5")),
             Map.entry("bigminecraftaddons", Set.of("0.8.17+porto.3", "0.8.17+porto.5", "0.8.17+porto.6", "0.8.17+vitrine.1")),
             Map.entry("bigbang_instances", Set.of("1.0.0")),
             Map.entry("bigbangessentials", Set.of("1.0.2.6+build.1625", "1.0.2.6+build.1628", "1.0.2.6+build.1629", "1.0.2.6+build.1630")),

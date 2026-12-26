@@ -6,19 +6,31 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class FieldPack {
+    // The four ranking artifacts were exercised together. Reject partial upgrades.
+    private static final Map<String,String> RANKINGS = Map.of(
+            "bigbangleaderboards", "0.1.0", "bigbangsafari", "0.1.4",
+            "bigbangdungeon", "1.7.5", "bigbangfishing", "0.3.6");
+
     private FieldPack() {}
 
     static Set<String> difference(Map<String,String> mods) throws IOException {
         try (var input = FieldPack.class.getResourceAsStream("/bigmon-field.tsv")) {
             if (input == null) return Set.of("missing-manifest");
+            boolean rankings = mods.containsKey("bigbangleaderboards")
+                    || RANKINGS.entrySet().stream().anyMatch(e -> e.getValue().equals(mods.get(e.getKey())));
             var diff = new TreeSet<>(mods.keySet());
             for (var line : new String(input.readAllBytes(), StandardCharsets.UTF_8).lines().toList()) {
                 var pair = line.split("\t", 2);
                 String id = pair[0];
+                if (rankings && RANKINGS.containsKey(id)) continue;
                 // Provider changes require independently reviewed builds AND a live initialized gate.
                 if (pair[1].equals(mods.get(id)) || ResearchCoverage.supported(id, mods.get(id))) diff.remove(id);
                 else diff.add(pair[0]);
             }
+            if (rankings) RANKINGS.forEach((id, version) -> {
+                if (version.equals(mods.get(id))) diff.remove(id);
+                else diff.add(id);
+            });
             return diff;
         }
     }

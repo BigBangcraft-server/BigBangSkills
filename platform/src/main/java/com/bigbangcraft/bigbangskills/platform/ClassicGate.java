@@ -93,7 +93,7 @@ public final class ClassicGate {
         productionActivity = new ProductionActivity(server, getClass().getClassLoader(),
                 ResearchCoverage.supported("bigbangsafari", version.apply("bigbangsafari")),
                 "0.5.4".equals(version.apply("bigbanggyms")),
-                "1.7.4+pesca.1".equals(version.apply("bigbangdungeon")));
+                ResearchCoverage.supported("bigbangdungeon", version.apply("bigbangdungeon")));
         tournament = present.contains("bigbang_tournaments");
         raid = present.contains("cobblemonraiddens");
         safari = present.contains("bigbangsafari");

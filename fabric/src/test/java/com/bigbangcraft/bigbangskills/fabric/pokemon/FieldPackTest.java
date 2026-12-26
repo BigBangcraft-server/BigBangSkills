@@ -27,6 +27,25 @@ class FieldPackTest {
         }
         assertEquals(239, mods.size());
         assertTrue(FieldPack.difference(mods).isEmpty());
+        var ranked = new TreeMap<>(mods);
+        ranked.put("bigbangessentials", "1.0.2.6+build.1629");
+        ranked.put("bigbangsafari", "0.1.4");
+        ranked.put("bigbangdungeon", "1.7.5");
+        ranked.put("bigbangfishing", "0.3.6");
+        assertEquals(Set.of("bigbangleaderboards"), FieldPack.difference(ranked));
+        ranked.put("bigbangleaderboards", "0.1.0");
+        assertEquals(240, ranked.size());
+        assertTrue(FieldPack.difference(ranked).isEmpty());
+        for (String id : List.of("bigbangsafari", "bigbangdungeon", "bigbangessentials")) {
+            assertTrue(com.bigbangcraft.bigbangskills.common.config.ResearchCoverage.covers(id, ranked.get(id), ranked));
+            assertFalse(com.bigbangcraft.bigbangskills.common.config.ResearchCoverage.covers(id, ranked.get(id), Map.of()));
+        }
+        for (String id : List.of("bigbangleaderboards", "bigbangsafari", "bigbangdungeon", "bigbangfishing", "org_xerial_sqlite-jdbc")) {
+            var changed = new TreeMap<>(ranked);
+            changed.put(id, mods.getOrDefault(id, "unknown"));
+            if (id.equals("org_xerial_sqlite-jdbc")) changed.put(id, "3.46.0.0");
+            assertEquals(Set.of(id), FieldPack.difference(changed));
+        }
         mods.put("bigbangessentials", "1.0.2.6+build.1630");
         mods.put("bigbangsafari", "0.1.2+vitrine.1");
         mods.put("bigminecraftaddons", "0.8.17+vitrine.1");
