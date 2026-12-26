@@ -47,7 +47,7 @@ class FieldPackTest {
             assertEquals(Set.of(id), FieldPack.difference(changed));
         }
         var vitrine = new TreeMap<>(ranked);
-        vitrine.put("bigbangessentials", "1.0.2.6+build.1641");
+        vitrine.put("bigbangessentials", "1.0.2.6+build.1663");
         assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(vitrine));
         vitrine.put("bigminecraftaddons", "0.8.17+vitrine.2");
         assertTrue(FieldPack.difference(vitrine).isEmpty());
@@ -60,6 +60,8 @@ class FieldPackTest {
             partial.remove(id);
             assertEquals(Set.of(id), FieldPack.difference(partial, true));
         }
+        vitrine.put("bigbangessentials", "1.0.2.6+build.1641");
+        assertEquals(Set.of("bigbangessentials"), FieldPack.difference(vitrine));
         vitrine.put("bigbangessentials", "1.0.2.6+build.1636");
         assertEquals(Set.of("bigbangessentials"), FieldPack.difference(vitrine));
         vitrine.put("bigbangessentials", "1.0.2.6+build.1633");

@@ -13,7 +13,7 @@ public final class ResearchCoverage {
             Map.entry("bigbangdungeon", Set.of("1.7.4+pesca.1", "1.7.5")),
             Map.entry("bigminecraftaddons", Set.of("0.8.17+porto.3", "0.8.17+porto.5", "0.8.17+porto.6", "0.8.17+vitrine.1", "0.8.17+vitrine.2")),
             Map.entry("bigbang_instances", Set.of("1.0.0")),
-            Map.entry("bigbangessentials", Set.of("1.0.2.6+build.1625", "1.0.2.6+build.1628", "1.0.2.6+build.1629", "1.0.2.6+build.1630", "1.0.2.6+build.1641")),
+            Map.entry("bigbangessentials", Set.of("1.0.2.6+build.1625", "1.0.2.6+build.1628", "1.0.2.6+build.1629", "1.0.2.6+build.1630", "1.0.2.6+build.1663")),
             Map.entry("rctapi", Set.of("0.16.2-beta")),
             Map.entry("rctmod", Set.of("0.19.2-beta"))
     );

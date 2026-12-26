@@ -1,0 +1,7 @@
+# HML21 público com Essentials 1663
+
+Candidato de laboratório para a versão `0.1.0-hml.21-public`. A combinação anterior HML20 exige o Essentials 1641. Para o 1663, trocar os dois juntos e manter os outros cinco JARs de servidor e o cliente Porto. O conjunto de hashes de servidor está em VitrinePack. Qualquer desvio nas seis origens, nas versões ou no catálogo externo esperado de 240 IDs deve manter as proteções fechadas.
+
+A configuração continua com 19 clássicas públicas e quatro Pokémon, bigmon-field e test-keys ligados em modo active. Manter keys.properties em OFF. Apenas batalha e pesquisa elegíveis geram marcas no ledger separado. Sem resgate ou caixas. Não definir bigbangessentials.wings.trialPlayer, bigbangessentials.gems.pixSandbox ou bigminecraftaddons.wardrobe.preview. Preservar exclusões do ranking, desativação de Pix e configurações locais de vendas. Não importar dados de laboratório.
+
+Antes de liberar, validar o binário final em boot isolado com 241 mods, adaptador 1.8.4, activeContext=true, proteção clássica e região FTB carregadas e banco saudável. Conferir veto em área protegida, XP em campo e exclusões do ranking. Os testes de inventário e de recibos em SQLite sintético não substituem essa etapa. Em caso de falha manter HML20 e 1641. Para reversão com servidor já parado, restaurar os dois JARs e as configurações anteriores do backup da janela, preservando os bancos atuais.
