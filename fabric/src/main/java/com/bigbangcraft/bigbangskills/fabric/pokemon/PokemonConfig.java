@@ -32,6 +32,10 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
     }
 
     static PokemonConfig load(Path file, boolean minimal, boolean researchContext, boolean restricted) throws IOException {
+        return load(file, minimal, researchContext, restricted, false);
+    }
+
+    static PokemonConfig load(Path file, boolean minimal, boolean researchContext, boolean restricted, boolean publicBeta) throws IOException {
         var props = new Properties();
         if (Files.exists(file)) {
             try (var reader = Files.newBufferedReader(file)) { props.load(reader); }
@@ -45,8 +49,8 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         boolean capture = flag(props, "experimental-capture", false) && hunter && minimal && mode == Mode.ACTIVE;
         boolean pulse = flag(props, "pulso", false) && capture;
         boolean testKeys = flag(props, "test-keys", false);
-        if (testKeys && !restricted) throw new IllegalArgumentException("Test credits require a pilot roster");
-        if (restricted && (flag(props, "trainer-credit", false) || flag(props, "experimental-capture", false) || flag(props, "pulso", false)
+        if (testKeys && !restricted && !publicBeta) throw new IllegalArgumentException("Test credits require a pilot roster or public test build");
+        if ((restricted || publicBeta) && (flag(props, "trainer-credit", false) || flag(props, "experimental-capture", false) || flag(props, "pulso", false)
                 || flag(props, "acampamento", false) || flag(props, "field-route", false)
                 || flag(props, "compare-ivs", false) || flag(props, "clues", false)))
             throw new IllegalArgumentException("Experimental effects disabled in pilot");

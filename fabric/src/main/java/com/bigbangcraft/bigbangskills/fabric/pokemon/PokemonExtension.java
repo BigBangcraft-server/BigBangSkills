@@ -62,15 +62,17 @@ public final class PokemonExtension {
         try {
             boolean minimal = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::minimalMod);
             boolean researchContext = FabricLoader.getInstance().getAllMods().stream().allMatch(PokemonExtension::researchMod);
+            boolean publicBeta = PokemonExtension.class.getResource("/bigbangskills-public-test.marker") != null;
             var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal,
-                    researchContext, ClassicGate.access().restricted());
+                    researchContext, ClassicGate.access().restricted(), publicBeta);
             if (loaded.mode() == PokemonConfig.Mode.OFF) return;
             if (loaded.hunter()) LOG.warn("Experimental capture XP enabled for testing. Player storage and XP can diverge after a crash.");
             var type = Class.forName(ADAPTER);
             var owners = loaded.testKeys()
                     ? ClassicGate.access().players() : java.util.Set.<UUID>of();
             ledger = new PokemonLedger(server.getWorldPath(LevelResource.ROOT).resolve("bigbangskills-pokemon.sqlite"),
-                    owners, loaded.activeContext() && loaded.mode() == PokemonConfig.Mode.ACTIVE);
+                    owners, loaded.activeContext() && loaded.mode() == PokemonConfig.Mode.ACTIVE,
+                    publicBeta && loaded.testKeys() && !ClassicGate.access().restricted());
             adapter = (PokemonUi) type.getConstructor(MinecraftServer.class, PokemonConfig.class, PokemonLedger.class)
                     .newInstance(server, loaded, ledger);
             config = loaded;

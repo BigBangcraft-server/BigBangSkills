@@ -1,9 +1,17 @@
 # Próxima entrega: beta público de mineração XP-only
 
-O HML15-pilot instalado continua restrito a até quatro UUIDs. A lista atual permanece no servidor; nenhuma alteração foi feita nesta rodada. Falta compilar e validar um JAR não-pilot, portanto não trocar o JAR em cima do reinício.
+O HML15-pilot instalado continua restrito a até quatro UUIDs. A lista atual permanece no servidor; nenhuma alteração foi feita nesta rodada. O JAR não-pilot foi compilado e verificado localmente; não foi instalado e não deve ser trocado em cima do reinício.
 
 O código existente admite todos os UUIDs reais quando o JAR não tem `bigbangskills-pilot.marker`, a versão não termina em `-pilot` e `pilot-players.txt` não existe. `PilotAccessProbe` conferiu esse caso e confirmou que roster obrigatório ausente falha fechado, que um roster continua restrito e que cinco UUIDs são rejeitados. Remover apenas o roster do JAR pilot NÃO libera ninguém.
 
 Preparação focal seguinte: compilar no checkout isolado com `-PpilotBuild=false` e `-Pmod_version=0.1.0-hml.15-public`, conferir versão e ausência de marker no JAR, verificar hash, testar inicialização/configuração e os limites de comando, e conferir que as mesmas flags instaladas mantêm somente mining.enabled=true, todas as habilidades ativas e outras skills false, as três fórmulas de extra drops em zero, Pokémon e keys OFF. Não conceder permissões de operador ou wildcard. Em código `/skills` e `/skills mining` são comandos de jogador; `/skillsadmin` exige `hasPermission(2)`. Atenção: em modo público, os comandos administrativos de XP e reset voltam a estar disponíveis para operadores de nível 2 ou maior, não para jogadores comuns.
 
 Somente após validação e em janela autorizada: salvar cópia e hash do roster e JAR atuais; organizar a retirada do roster e troca de JAR como uma única mudança coordenada com o boot, mantendo configuração idêntica, veto de regiões, UNKNOWN e sem habilitar outros efeitos. Garantir que somente um JAR BigBangSkills seja carregável. Não mexer nos JARs Essentials/Addons nem reiniciar manualmente. Verificar o serviço e entrada de conta comum após boot. Rollback na janela autorizada: restaurar o JAR pilot e o roster anterior, preservando banco e o restante do servidor.
+
+## Candidato e verificações
+
+JAR Fabric `0.1.0-hml.15-public`: SHA-256 `7975125da182e5ce197e727b06def569854311347fc54d336dbb4c71752f0c30`. No ZIP, as únicas entradas diferentes do pilot instalado são `fabric.mod.json` e a ausência de `bigbangskills-pilot.marker`; nenhuma classe mudou. O arquivo de roster não deve ser incluído no pacote público. O perfil de configuração continua XP de mineração apenas; XP de Fundição pode aparecer como nível derivado, sem seus efeitos.
+
+`tools/test-public-beta.sh` testa o acesso comum por UUID no código de controle, confirma o JAR sem marker, compara flags de habilidade e chaves, e examina estaticamente a proteção dos comandos. Os testes focais `PlayerProgressServiceTest` (10) e `JdbcProgressRepositoryTest` (4) passaram. `PublicBetaResetTest` usou SQLite descartável: atribuiu XP a dois UUIDs, resetou um, reabriu o banco e confirmou zero para o primeiro e preservação do segundo. Isso verifica reset offline pelo serviço; não prova ainda o comando com jogador real ou reset online. O comando de jogador comum e os vetos de região precisam ser confirmados após o próximo boot de implantação.
+
+O modo público pode expor o XP em áreas especiais que o gate clássico não cobre, conforme risco de beta aceito. Os gates UNKNOWN existentes permanecem fechados. Pokémon, chaves, drops e efeitos continuam OFF. Um processo operador ainda precisa verificar os arquivos reais: o JAR público sozinho não impõe as flags XP-only se a configuração estiver ausente ou alterada.

@@ -34,6 +34,7 @@ public final class PokemonLedger implements AutoCloseable {
             });
 
     private final Set<UUID> testPlayers;
+    private final boolean publicTestPlayers;
     private final boolean issue;
     private boolean schemaReady;
 
@@ -46,7 +47,12 @@ public final class PokemonLedger implements AutoCloseable {
     }
 
     PokemonLedger(Path path, Set<UUID> testPlayers, boolean issue) {
+        this(path, testPlayers, issue, false);
+    }
+
+    PokemonLedger(Path path, Set<UUID> testPlayers, boolean issue, boolean publicTestPlayers) {
         this.issue = issue;
+        this.publicTestPlayers = publicTestPlayers;
         if (testPlayers.size() > 4) throw new IllegalArgumentException("Invalid pilot roster");
         this.testPlayers = Set.copyOf(testPlayers);
         var file = path.toAbsolutePath();
@@ -83,7 +89,7 @@ public final class PokemonLedger implements AutoCloseable {
                     while (results.next()) habitats.add(results.getString(1));
                 }
             }
-            var keys = testPlayers.contains(player) ? TestKeyLedger.balance(c, player) : TestKeyLedger.EMPTY;
+            var keys = (publicTestPlayers || testPlayers.contains(player)) ? TestKeyLedger.balance(c, player) : TestKeyLedger.EMPTY;
             return new View(Map.copyOf(xp), List.copyOf(habitats), keys.teste1(), keys.teste2(), keys.marks());
         });
     }
@@ -194,7 +200,7 @@ public final class PokemonLedger implements AutoCloseable {
                     insert.setInt(10, xp);
                     if (insert.executeUpdate() != 1) throw new SQLException("Expected one Pokémon receipt");
                 }
-                if (issue && testPlayers.contains(a.player())) TestKeyLedger.record(c, a, xp, day.toString(), week);
+                if (issue && (publicTestPlayers || testPlayers.contains(a.player()))) TestKeyLedger.record(c, a, xp, day.toString(), week);
                 tx.execute("COMMIT");
                 return xp > 0 ? Result.APPLIED : Result.CAPPED;
             } catch (SQLException | RuntimeException failure) {
@@ -315,7 +321,7 @@ public final class PokemonLedger implements AutoCloseable {
                             )
                             """);
                     statement.execute("CREATE INDEX IF NOT EXISTS pokemon_effect_quota ON pokemon_effect(player,effect,stamp)");
-            if (!testPlayers.isEmpty()) TestKeyLedger.initialize(statement);
+            if (publicTestPlayers || !testPlayers.isEmpty()) TestKeyLedger.initialize(statement);
             statement.execute("COMMIT");
         } catch (SQLException failure) {
             try { statement.execute("ROLLBACK"); }

@@ -46,6 +46,9 @@ tasks.named('jar', Jar) {
     if (providers.gradleProperty('pilotBuild').getOrElse('false').toBoolean()) {
         from('src/pilot')
     }
+    if (providers.gradleProperty('publicTestBuild').getOrElse('false').toBoolean()) {
+        from('src/public-test')
+    }
     from project(':api').sourceSets.main.output
     from project(':common').sourceSets.main.output
     from project(':persistence-sql').sourceSets.main.output
