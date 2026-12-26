@@ -1,0 +1,263 @@
+package com.bigbangcraft.bigbangskills.platform;
+
+import com.bigbangcraft.bigbangskills.api.*;
+import com.bigbangcraft.bigbangskills.common.ability.*;
+import com.bigbangcraft.bigbangskills.common.config.*;
+import com.bigbangcraft.bigbangskills.common.persistence.PlayerProgressService;
+import com.bigbangcraft.bigbangskills.common.skill.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.*;
+import java.util.function.Consumer;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.component.ItemLore;
+
+import static com.bigbangcraft.bigbangskills.common.skill.SkillCard.*;
+import static net.minecraft.ChatFormatting.*;
+
+public record SkillsMenu(ServerPlayer player, PlayerProgressService service, SkillRegistry registry,
+                         SkillConfig config, SkillFormulaConfig formulas, AbilityService abilities,
+                         Consumer<Consumer<List<Track>>> pokemon) {
+    public record Track(String id, String label, String status, int level, int xp, int floor, Integer next) {}
+
+    private static final String[] ORDER = {
+            "mining", "woodcutting", "excavation", "herbalism", "fishing", "taming", "acrobatics",
+            "swords", "axes", "archery", "crossbows", "maces", "tridents", "unarmed",
+            "spears", "alchemy", "repair", "salvage", "smelting"
+    };
+    private static final Item[] ICONS = {
+            Items.DIAMOND_PICKAXE, Items.OAK_LOG, Items.IRON_SHOVEL, Items.WHEAT, Items.FISHING_ROD, Items.BONE, Items.FEATHER,
+            Items.IRON_SWORD, Items.IRON_AXE, Items.BOW, Items.CROSSBOW, Items.MACE, Items.TRIDENT, Items.LEATHER,
+            Items.POINTED_DRIPSTONE, Items.BREWING_STAND, Items.ANVIL, Items.GRINDSTONE, Items.FURNACE
+    };
+
+    public int open() {
+        if (!ClassicGate.access().admits(player.getUUID())) return 0;
+        if (service == null || service.progress(player.getUUID()).isEmpty()) {
+            player.sendSystemMessage(Component.literal("Perfil carregando. Tente /skills novamente."));
+            return 0;
+        }
+        home();
+        return 1;
+    }
+
+    private void home() {
+        var profile = service.progress(player.getUUID()).orElse(null);
+        if (profile == null) { player.closeContainer(); return; }
+        var page = new Page("Skills · Clássicas (beta)", null);
+        long power = profile.skills().values().stream().filter(s -> !SkillRelationships.isChild(s.skillId()))
+                .mapToLong(s -> s.level()).sum();
+        page.info(2, Items.NETHER_STAR, AQUA, "Clássicas · Beta", "Poder " + power, "Sem contar derivadas");
+        page.info(4, Items.BOOK, GOLD, "Guia", "Passe o mouse para ler.", "Clique para ver detalhes.", "Consulte no chat", "/skills texto");
+        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Cobblemon · Beta", this::tracks, "Ver 4 trilhas e status");
+        for (int i = 0; i < ORDER.length; i++) {
+            var id = SkillId.parse("bigbangskills:" + ORDER[i]);
+            var skill = registry.get(id).orElseThrow();
+            var state = profile.get(id);
+            int slot = 10 + (i / 7) * 9 + i % 7 + (i >= 14 ? 1 : 0);
+            if (state == null) {
+                page.info(slot, Items.GRAY_DYE, GRAY, name(skill.nameKey()), "Dados indisponíveis");
+                continue;
+            }
+            var icon = ICONS[i];
+            var lines = overview(skill, state);
+            var now = Instant.now();
+            DefaultAbilityCatalog.all().get(id).stream()
+                    .filter(a -> a.type() == AbilityType.ACTIVE && abilities.isActive(player.getUUID(), a.id(), now))
+                    .forEach(a -> lines.add("Em uso · " + name("bigbangskills.ability." + a.id())));
+            page.button(slot, icon, skill.enabled() ? AQUA : GRAY, name(skill.nameKey()) + " · Nv. " + state.level(),
+                    () -> details(skill, icon), lines.toArray(String[]::new));
+        }
+        page.show();
+    }
+
+    private void details(SkillDefinition skill, Item icon) {
+        var state = service.progress(player.getUUID()).map(p -> p.get(skill.id())).orElse(null);
+        if (state == null) { home(); return; }
+        int level = state.level();
+        var page = new Page(name(skill.nameKey()) + " · Beta", this::home);
+        var rule = config.rule(skill.id());
+        page.info(4, icon, AQUA, "Nível " + level, overview(skill, state).toArray(String[]::new));
+        page.info(2, Items.MAP, GOLD, "Regras de combate", "PvE " + (rule.pve() ? "sim" : "não"),
+                "PvP " + (rule.pvp() ? "sim" : "não"), "A área pode limitar efeitos.");
+        page.info(6, Items.BOOK, GOLD, "Como ler", "Verde · passiva liberada", "Azul · ativável", "Cinza · bloqueada", "Chance base considera força máxima.", "/skills " + skill.id().path());
+        var list = DefaultAbilityCatalog.all().get(skill.id()).stream()
+                .sorted(Comparator.comparingInt(AbilityDefinition::unlockLevel)).toList();
+        for (int i = 0; i < list.size(); i++) {
+            var a = list.get(i);
+            boolean active = a.type() == AbilityType.ACTIVE;
+            boolean running = active && abilities.isActive(player.getUUID(), a.id(), Instant.now());
+            int rank = a.rankForLevel(level);
+            var roll = chance(a, level, formulas);
+            double reduction = a.id().equals("mining.demolitions_expertise") && rank > 0
+                    ? new BlastMiningEngine(formulas).damageReductionPercent(rank) : -1;
+            boolean paused = reduction == 0 || !rule.enabled() || active && !rule.abilitiesEnabled() || roll.orElse(1) <= 0
+                    || !rule.pvp() && (a.id().equals("archery.daze") || a.id().equals("unarmed.disarm"))
+                    || a.id().equals("unarmed.block_cracker") && formulas.value("combat.unarmed.block_cracker_enabled") <= 0
+                    || a.id().equals("fishing.magic_hunter") && !config.fishingDropsEnabled()
+                    || a.id().endsWith("_limit_break") && !rule.pvp() && (!rule.pve() || formulas.value("combat.limit_break_allow_pve") <= 0);
+            var lore = new ArrayList<String>();
+            lore.add(paused ? "Desativada" : rank == 0 ? "Bloqueada" : running ? "Em uso" : active ? "Ativável" : "Passiva liberada");
+            lore.add("Nv. " + a.unlockLevel() + " · Grau " + rank + "/" + a.rankUnlockLevels().size());
+            if (rank > 0 && rank < a.rankUnlockLevels().size()) lore.add("Próximo grau · Nv. " + a.rankUnlockLevels().get(rank));
+            if (reduction >= 0) lore.add("Redução na própria TNT " + number(BigDecimal.valueOf(reduction)) + "%");
+            else lore.add(effect(a));
+            if (a.id().equals("mining.blast_mining") && rank > 0) {
+                var blast = new BlastMiningEngine(formulas);
+                lore.add("Bônus de minério " + number(BigDecimal.valueOf(blast.oreBonusPercent(rank))) + "%");
+                lore.add("Raio " + number(BigDecimal.valueOf(blast.radius(rank))) + " blocos");
+            }
+            if (!paused || roll.orElse(1) == 0) roll.ifPresent(v -> lore.add("Chance base " + number(BigDecimal.valueOf(Math.min(100, v)).setScale(3, java.math.RoundingMode.HALF_UP)) + "%"));
+            if (a.id().equals("salvage.arcane_salvage") && rank > 0) {
+                double full = formulas.value("salvage.arcane_salvage_enchant_loss_enabled") <= 0 ? 100
+                        : formulas.value("salvage.arcane_salvage_full_rank_" + Math.min(rank, 8));
+                lore.add("Integral " + number(BigDecimal.valueOf(full)) + "%");
+            }
+            if (active && !paused) {
+                long duration = rule.abilityDurationSeconds() == 0
+                        ? AbilityService.levelDuration(Math.max(level, a.unlockLevel()), (int) formulas.value("abilities.duration_cap_level"),
+                        (int) formulas.value("abilities.duration_increase_level")).getSeconds() : rule.abilityDurationSeconds();
+                lore.add("Dura " + duration + "s · Recarga " + config.abilityCooldown(a).getSeconds() + "s");
+                if (config.abilityOnlyWhenSneaking()) lore.add("Agache para ativar.");
+                lore.add("/skills ability " + skill.id().path() + " " + a.id().split("\\.")[1]);
+            }
+            boolean locked = paused || rank == 0;
+            int slot = 9 + 9 * (i / 5) + i % 5 + (9 - Math.min(5, list.size() - i / 5 * 5)) / 2;
+            page.info(slot, locked ? Items.GRAY_DYE : running ? Items.NETHER_STAR : active ? Items.LIGHT_BLUE_DYE : Items.LIME_DYE,
+                    locked ? GRAY : active ? AQUA : GREEN, name("bigbangskills.ability." + a.id()), lore.toArray(String[]::new));
+        }
+        if (!SkillRelationships.isChild(skill.id())) page.button(44, Items.GOLD_INGOT, GOLD, "Ranking", () -> ranking(skill, icon), "Top 10 por XP");
+        page.show();
+    }
+
+    private void ranking(SkillDefinition skill, Item icon) {
+        Runnable back = () -> details(skill, icon);
+        var loading = loading(back);
+        var server = player.getServer();
+        service.leaderboard(skill.id(), ProgressionScope.server("default"), 10).whenComplete((rows, error) ->
+                server.execute(() -> {
+                    if (!loading.current()) return;
+                    var page = new Page("Top 10 · " + name(skill.nameKey()), back);
+                    if (error != null || rows.isEmpty()) page.info(22, Items.PAPER, GRAY, error == null ? "Sem registros" : "Ranking indisponível");
+                    else for (int i = 0; i < rows.size(); i++) {
+                        var row = rows.get(i);
+                        var online = server.getPlayerList().getPlayer(row.playerId());
+                        var username = online != null ? online.getGameProfile().getName()
+                                : server.getProfileCache().get(row.playerId()).map(p -> p.getName()).orElse("Jogador offline");
+                        page.info(11 + i % 5 + i / 5 * 9, i < 3 ? Items.GOLD_INGOT : Items.IRON_INGOT,
+                                i < 3 ? GOLD : WHITE, (i + 1) + "º " + username, number(row.totalXp()) + " XP");
+                    }
+                    page.show();
+                }));
+    }
+
+    private Page loading(Runnable back) {
+        var page = new Page("Consultando...", back);
+        page.info(22, Items.CLOCK, AQUA, "Carregando...");
+        page.show();
+        return page;
+    }
+
+    private void tracks() {
+        var loading = loading(this::home);
+        pokemon.accept(rows -> {
+            if (!loading.current()) return;
+            var page = new Page("Cobblemon · Beta", this::home);
+            if (rows.isEmpty()) page.info(22, Items.GRAY_DYE, GRAY, "Indisponível", "Sem dados do Cobblemon.");
+            for (int i = 0; i < rows.size(); i++) {
+                var track = rows.get(i);
+                var icon = switch (track.id()) {
+                    case "hunter" -> Items.COMPASS;
+                    case "breeder" -> Items.EGG;
+                    case "trainer" -> Items.TARGET;
+                    default -> Items.SPYGLASS;
+                };
+                page.button(19 + 2 * i, icon, LIGHT_PURPLE, track.label(), () -> {
+                    var detail = new Page(track.label(), this::tracks);
+                    detail.info(22, icon, LIGHT_PURPLE, track.status(), progress(BigDecimal.valueOf(track.xp()),
+                            BigDecimal.valueOf(track.floor()), track.next() == null ? null : BigDecimal.valueOf(track.next())).toArray(String[]::new));
+                    detail.info(13, Items.BOOK, AQUA, "Nível " + track.level() + "/50", "Consulta no chat", "/skills pokemon " + track.id());
+                    detail.show();
+                }, track.status(), "Nível " + track.level() + " · " + track.xp() + " XP");
+            }
+            page.show();
+        });
+    }
+
+    private final class Page {
+        final String title;
+        final SimpleContainer grid = new SimpleContainer(45);
+        final Map<Integer, Runnable> actions = new HashMap<>();
+        ChestMenu menu;
+
+        Page(String title, Runnable back) {
+            this.title = title;
+            for (int i = 36; i < 45; i++) info(i, Items.BLACK_STAINED_GLASS_PANE, GRAY, " ");
+            if (back != null) button(36, Items.ARROW, YELLOW, "Voltar", back);
+            button(40, Items.BARRIER, RED, "Fechar", player::closeContainer);
+        }
+
+        void button(int slot, Item icon, ChatFormatting color, String title, Runnable action, String... lines) {
+            actions.put(slot, action);
+            info(slot, icon, color, title, lines);
+        }
+
+        void info(int slot, Item icon, ChatFormatting color, String title, String... lines) {
+            var item = new ItemStack(icon);
+            item.remove(DataComponents.ATTRIBUTE_MODIFIERS);
+            item.set(DataComponents.CUSTOM_NAME, label(title, color));
+            List<Component> lore = new ArrayList<>();
+            for (String line : lines) {
+                if (line.startsWith("|") || line.startsWith("·")) {
+                    int filled = (int) line.chars().filter(ch -> ch == '|').count();
+                    lore.add(Component.literal("|".repeat(filled)).withStyle(AQUA)
+                            .append(label("|".repeat(10 - filled), DARK_GRAY)).append(label(line.substring(10), AQUA)));
+                    continue;
+                }
+                while (line.length() > 24) {
+                    int cut = line.lastIndexOf(' ', 24);
+                    if (cut < 1) cut = 24;
+                    lore.add(label(line.substring(0, cut), WHITE));
+                    line = line.substring(cut).stripLeading();
+                }
+                lore.add(label(line, line.contains("%") ? AQUA : WHITE));
+            }
+            if (actions.containsKey(slot)) lore.add(label("» Clique", YELLOW));
+            item.set(DataComponents.LORE, new ItemLore(lore));
+            grid.setItem(slot, item);
+        }
+
+        Component label(String text, ChatFormatting color) {
+            return Component.literal(text).withStyle(s -> s.withColor(color).withItalic(false));
+        }
+
+        boolean current() {
+            return menu != null && player.containerMenu == menu && !player.hasDisconnected()
+                    && ClassicGate.access().admits(player.getUUID());
+        }
+
+        void show() {
+            player.openMenu(new SimpleMenuProvider((id, inventory, owner) ->
+                    menu = new ChestMenu(MenuType.GENERIC_9x5, id, inventory, grid, 5) {
+                        @Override public void clicked(int slot, int button, ClickType type, Player who) {
+                            if (who == player && current() && type == ClickType.PICKUP && button == 0 && getCarried().isEmpty()) {
+                                var action = actions.get(slot);
+                                if (action != null) action.run();
+                            }
+                            if (current()) sendAllDataToRemote();
+                        }
+                        @Override public ItemStack quickMoveStack(Player who, int slot) { return ItemStack.EMPTY; }
+                        @Override public boolean canDragTo(Slot slot) { return false; }
+                        @Override public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) { return false; }
+                    }, Component.literal(title)));
+        }
+    }
+}

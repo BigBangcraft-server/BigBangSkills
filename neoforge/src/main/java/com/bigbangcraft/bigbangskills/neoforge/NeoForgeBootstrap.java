@@ -1,6 +1,7 @@
 package com.bigbangcraft.bigbangskills.neoforge;
 
 import com.bigbangcraft.bigbangskills.platform.ClassicGate;
+import com.bigbangcraft.bigbangskills.platform.SkillsMenu;
 import com.bigbangcraft.bigbangskills.neoforge.mixin.AnvilAccess;
 
 import com.bigbangcraft.bigbangskills.api.ProgressionScope;
@@ -1708,7 +1709,13 @@ public final class NeoForgeBootstrap {
 
     private void registerCommands(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
-        var skillsCommand = Commands.literal("skills").executes(context -> sendOverview(context.getSource().getPlayerOrException()));
+        var skillsCommand = Commands.literal("skills")
+                .executes(context -> {
+                    var player = context.getSource().getPlayerOrException();
+                    return new SkillsMenu(player, progress, skills, skillConfig, formulas, abilities,
+                            null).open();
+                });
+        skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendSkill(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"))));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"))))));
         skillsCommand.then(Commands.literal("top").executes(context -> sendTop(context.getSource(), "mining")).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendTop(context.getSource(), StringArgumentType.getString(context, "skill")))));

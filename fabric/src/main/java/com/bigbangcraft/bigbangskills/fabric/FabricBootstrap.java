@@ -1,6 +1,7 @@
 package com.bigbangcraft.bigbangskills.fabric;
 
 import com.bigbangcraft.bigbangskills.platform.ClassicGate;
+import com.bigbangcraft.bigbangskills.platform.SkillsMenu;
 import com.bigbangcraft.bigbangskills.fabric.mixin.AnvilAccess;
 
 import com.bigbangcraft.bigbangskills.common.antiexploit.BlockKey;
@@ -1230,7 +1231,12 @@ public final class FabricBootstrap implements ModInitializer {
     private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         var skillsCommand = Commands.literal("skills")
                 .requires(source -> !(source.getEntity() instanceof ServerPlayer p) || ClassicGate.access().admits(p.getUUID()))
-                .executes(context -> sendOverview(context.getSource().getPlayerOrException()));
+                .executes(context -> {
+                    var player = context.getSource().getPlayerOrException();
+                    return new SkillsMenu(player, progress, skills, skillConfig, formulas, abilities,
+                            reply -> pokemonExtension.menu(player, reply)).open();
+                });
+        skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendSkill(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"))));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"))))));
         skillsCommand.then(Commands.literal("top").executes(context -> sendTop(context.getSource(), "mining")).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendTop(context.getSource(), StringArgumentType.getString(context, "skill")))));

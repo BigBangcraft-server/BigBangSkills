@@ -1,6 +1,9 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
 import com.bigbangcraft.bigbangskills.platform.ClassicGate;
+import com.bigbangcraft.bigbangskills.platform.SkillsMenu.Track;
+import java.util.List;
+import java.util.function.Consumer;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -158,6 +161,36 @@ public final class PokemonExtension {
         adapter.compare(player, first - 1, second - 1).forEach(
                 line -> player.sendSystemMessage(Component.literal(line)));
         return 1;
+    }
+
+    /** Read-only snapshot. Never initialize or mutate the adapter from a menu. */
+    public void menu(ServerPlayer player, Consumer<List<Track>> reply) {
+        var current = config;
+        var storage = ledger;
+        var server = player.getServer();
+        UUID id = player.getUUID();
+        if (current == null || storage == null || !ClassicGate.access().admits(id)) {
+            reply.accept(List.of());
+            return;
+        }
+        storage.view(id).whenComplete((rows, failure) -> server.execute(() -> {
+            if (server.getPlayerList().getPlayer(id) != player) return;
+            if (failure != null || config != current || !ClassicGate.access().admits(id)) {
+                reply.accept(List.of());
+                return;
+            }
+            boolean field = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
+                    && ClassicGate.allows(player);
+            reply.accept(java.util.Arrays.stream(PokemonSkill.values()).map(skill -> {
+                int xp = rows.xp().getOrDefault(skill, 0);
+                int level = PokemonSkill.level(xp);
+                String status = !current.skillEnabled(skill) ? "Desativada"
+                        : !field || skill == PokemonSkill.BREEDER || skill == PokemonSkill.TRAINER && !current.trainerCredit()
+                        ? "Somente observação" : "Piloto";
+                return new Track(skill.id, skill.label, status, level, xp, PokemonSkill.threshold(level),
+                        level == 50 ? null : PokemonSkill.threshold(level + 1));
+            }).toList());
+        }));
     }
 
     public void appendLink(ServerPlayer player) {
