@@ -30,6 +30,17 @@ class HeadBonusTest {
         assertEquals(0, standard.headExtra().signum());
     }
 
+    @Test void derivedActionsCannotFeedBonusesToTheirParents() {
+        for (String path : new String[]{"salvage", "smelting"}) {
+            var skill = SkillId.parse("bigbangskills:" + path);
+            assertTrue(SkillRelationships.isChild(skill));
+            var action = new SkillAwardAction(a.playerId(), skill, BigDecimal.TEN,
+                    XpSource.BLOCK_BREAK, "fixture", scope, true, false, false, true);
+            assertFalse(HeadBonus.eligible(action));
+            assertEquals(2, SkillRelationships.parents(skill).size());
+        }
+    }
+
     @Test void exclusionsAndCaps() {
         for (var src : new XpSource[]{XpSource.ADMIN, XpSource.CUSTOM, XpSource.INTEGRATION})
             assertFalse(HeadBonus.eligible(cast(a, src, false)));
