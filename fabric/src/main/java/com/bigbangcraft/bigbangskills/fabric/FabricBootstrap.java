@@ -664,7 +664,14 @@ public final class FabricBootstrap implements ModInitializer {
                 case "quartz" -> "nether_quartz_ore";
                 default -> outputPath;
             };
-            instance.awardActivity(player, SkillId.parse("bigbangskills:smelting"), action, com.bigbangcraft.bigbangskills.api.XpSource.SMELTING);
+            var result = instance.awardActivity(player, SkillId.parse("bigbangskills:smelting"), action,
+                    com.bigbangcraft.bigbangskills.api.XpSource.SMELTING);
+            // Only this manual take hook can offer practice. Parent awards and replay never enter it.
+            if (CraftPractice.ENABLED && result != null && result.accepted() && result.requestId() != null
+                    && result.amount().signum() > 0 && !action.equals(outputPath)
+                    && "minecraft".equals(BuiltInRegistries.ITEM.getKey(output.getItem()).getNamespace())) {
+                CraftPractice.earn(player, CraftPractice.Craft.SMELTING, "minecraft:" + outputPath);
+            }
         }
     }
 
@@ -998,9 +1005,13 @@ public final class FabricBootstrap implements ModInitializer {
         var material = BuiltInRegistries.ITEM.get(ResourceLocation.parse(rule.resultId()));
         if (material == null || material == net.minecraft.world.item.Items.AIR) return true;
         var arcaneBooks = arcaneSalvageDrops(stack, profile);
+        boolean practice = CraftPractice.ENABLED && com.bigbangcraft.bigbangskills.common.progression.PracticeProgress
+                .wornTool(stack.getCount(), stack.getDamageValue(), stack.getMaxDamage());
         stack.shrink(1);
         if (world instanceof net.minecraft.server.level.ServerLevel level) Block.popResource(level, pos.above(), new ItemStack(material, result.yield()));
         if (world instanceof net.minecraft.server.level.ServerLevel level) for (var book : arcaneBooks) Block.popResource(level, pos.above(), book);
+        if (practice && stack.isEmpty() && world instanceof net.minecraft.server.level.ServerLevel)
+            CraftPractice.earn(player, CraftPractice.Craft.SALVAGE, itemId);
         if (formulas.value("salvage.use_sounds_enabled") > 0) world.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 1.0F, 1.0F);
         return true;
     }
@@ -1042,6 +1053,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     @Override public void onInitialize() {
+        CraftPractice.register();
         UseItemCallback.EVENT.register((player, world, hand) -> {
             if (!(player instanceof ServerPlayer serverPlayer) || world.isClientSide()) return InteractionResultHolder.pass(player.getItemInHand(hand));
             if (hand != net.minecraft.world.InteractionHand.MAIN_HAND) return InteractionResultHolder.pass(player.getItemInHand(hand));
@@ -1237,6 +1249,8 @@ public final class FabricBootstrap implements ModInitializer {
                     return new SkillsMenu(player, progress, skills, skillConfig, formulas, abilities,
                             reply -> pokemonExtension.menu(player, reply)).open();
                 });
+        if (CraftPractice.ENABLED) skillsCommand.then(Commands.literal("pratica")
+                .executes(context -> CraftPractice.show(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendSkill(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"))));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"))))));
@@ -1797,17 +1811,18 @@ public final class FabricBootstrap implements ModInitializer {
         return true;
     }
 
-    private void awardActivity(ServerPlayer player, SkillId skill, String action, com.bigbangcraft.bigbangskills.api.XpSource source) {
-        if (progress == null) return;
+    private GameplayService.Outcome awardActivity(ServerPlayer player, SkillId skill, String action, com.bigbangcraft.bigbangskills.api.XpSource source) {
+        if (progress == null) return null;
         var amount = gameplay.xpForAction(skill, action);
-        awardActivity(player, skill, amount, source, false, true, action);
+        return awardActivity(player, skill, amount, source, false, true, action);
     }
 
-    private void awardActivity(ServerPlayer player, SkillId skill, BigDecimal amount, com.bigbangcraft.bigbangskills.api.XpSource source, boolean pvp, boolean pve, String reason) {
-        if (progress == null || amount.signum() <= 0) return;
+    private GameplayService.Outcome awardActivity(ServerPlayer player, SkillId skill, BigDecimal amount, com.bigbangcraft.bigbangskills.api.XpSource source, boolean pvp, boolean pve, String reason) {
+        if (progress == null || amount.signum() <= 0) return null;
         var result = progress.award(new SkillAwardAction(player.getUUID(), skill, amount,
                 source, reason, ProgressionScope.server("default"), true, false, pvp, pve));
         if (result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(player, feedback));
+        return result;
     }
 
     private void addExcavationTreasures(ServerPlayer player, BlockState state, boolean abilityActive, java.util.function.Consumer<ItemStack> drops) {
