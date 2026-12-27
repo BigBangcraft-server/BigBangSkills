@@ -102,10 +102,10 @@ public final class SkillCard {
             case "ice_fishing" -> "Permite pescar através do gelo em biomas frios.";
             case "magic_hunter" -> "Pode encantar tesouros da pesca.";
             case "master_angler" -> "Reduz a espera pela fisgada.";
-            case "treasure_hunter" -> "Aumenta a XP vanilla da pesca conforme o grau.";
+            case "treasure_hunter" -> "Aumenta o XP normal da pesca conforme o grau.";
             case "shake" -> "Usa o anzol para obter itens de criaturas.";
-            case "double_drops", "harvest_lumber", "green_terra", "super_breaker" -> "Um drop extra em blocos elegíveis.";
-            case "verdant_bounty", "mother_lode", "clean_cuts" -> "Dois drops extras em blocos elegíveis.";
+            case "double_drops", "harvest_lumber", "green_terra", "super_breaker" -> "Um item extra em blocos elegíveis.";
+            case "verdant_bounty", "mother_lode", "clean_cuts" -> "Dois itens extras em blocos elegíveis.";
             case "farmers_diet" -> "Vegetais saciam mais a fome.";
             case "green_thumb" -> "Ajuda a replantar cultivos.";
             case "hylian_luck" -> "Busca tesouros na vegetação.";

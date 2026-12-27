@@ -29,6 +29,17 @@ public final class CooldownService {
                 "Cooldown storage unavailable. Active abilities disabled until recovery.", error);
     }
 
+    /** Whole seconds for display, rounded up until the exact expiry. */
+    public synchronized long secondsLeft(UUID playerId, String abilityId) {
+        var deadline = availableAt.getOrDefault(playerId, Map.of()).get(abilityId);
+        var now = clock.instant();
+        if (deadline == null || !deadline.isAfter(now)) return 0;
+        var remaining = Duration.between(now, deadline);
+        return remaining.getSeconds() + (remaining.getNano() == 0 ? 0 : 1);
+    }
+
+    public synchronized boolean available() { return !failed; }
+
     public synchronized boolean ready(UUID playerId, String abilityId) {
         return !failed && !availableAt.getOrDefault(playerId, Map.of()).getOrDefault(abilityId, Instant.MIN).isAfter(clock.instant());
     }

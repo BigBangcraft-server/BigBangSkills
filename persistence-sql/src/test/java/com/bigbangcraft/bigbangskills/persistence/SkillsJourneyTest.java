@@ -46,7 +46,7 @@ class SkillsJourneyTest {
             assertTrue(overview.stream().anyMatch(s -> s.startsWith(detail.getFirst())));
             assertFalse(detail.getFirst().startsWith("bigbangskills."));
             assertFalse(String.join(" ", detail).contains("<ability>"));
-            assertEquals(abilities.stream().anyMatch(a -> a.type()==AbilityType.ACTIVE),
+            assertEquals(abilities.stream().filter(SkillConfig.defaults()::available).anyMatch(a -> a.type()==AbilityType.ACTIVE),
                     String.join(" ",detail).contains("/skills ability "));
             for (var a : abilities) {
                 var key = "bigbangskills.ability." + a.id();

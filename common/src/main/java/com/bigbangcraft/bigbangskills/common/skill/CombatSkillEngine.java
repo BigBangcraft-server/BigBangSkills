@@ -42,7 +42,7 @@ public final class CombatSkillEngine {
         var state = progress.get(action.skillId());
         var level = state == null ? 1 : state.level();
         var rule = skillConfig.rule(action.skillId());
-        var allowed = rule.enabled() && (action.pvp() ? rule.pvp() : rule.pve());
+        var allowed = rule.allowsCombat(action.pvp());
         var effect = !allowed ? CombatEffect.none() : switch (action.skillId().path()) {
             case "archery" -> archery(action, level);
             case "axes" -> axes(action, level);

@@ -12,9 +12,10 @@ import java.util.UUID;
 /** THREAD SAFE; contains no Minecraft objects. */
 public final class NotificationService {
     public record Feedback(UUID playerId, SkillId skillId, BigDecimal amount, int fromLevel, int toLevel) {}
-    private record Bucket(UUID playerId, SkillId skillId, BigDecimal amount, int fromLevel, int toLevel, Instant lastUpdate) {}
+    private record Bucket(UUID playerId, SkillId skillId, BigDecimal amount, int fromLevel, int toLevel, Instant openedAt) {}
     private final Duration window;
-    private final HashMap<UUID, Bucket> buckets = new HashMap<>();
+    private record Key(UUID playerId, SkillId skillId) {}
+    private final HashMap<Key, Bucket> buckets = new HashMap<>();
 
     public NotificationService(Duration window) {
         if (window == null || window.isNegative() || window.isZero()) throw new IllegalArgumentException("window must be positive");
@@ -22,26 +23,42 @@ public final class NotificationService {
     }
 
     public synchronized List<Feedback> recordXp(UUID playerId, SkillId skillId, BigDecimal amount, int fromLevel, int toLevel, Instant now) {
-        var current = buckets.get(playerId);
+        var key = new Key(playerId, skillId);
+        var current = buckets.get(key);
         if (current == null) {
-            buckets.put(playerId, new Bucket(playerId, skillId, amount, fromLevel, toLevel, now));
+            buckets.put(key, new Bucket(playerId, skillId, amount, fromLevel, toLevel, now));
             return List.of();
         }
-        if (current.skillId().equals(skillId) && now.isBefore(current.lastUpdate().plus(window))) {
-            buckets.put(playerId, new Bucket(playerId, skillId, current.amount().add(amount), current.fromLevel(), toLevel, now));
+        if (now.isBefore(current.openedAt().plus(window))) {
+            buckets.put(key, new Bucket(playerId, skillId, current.amount().add(amount), current.fromLevel(), toLevel, current.openedAt()));
             return List.of();
         }
-        buckets.put(playerId, new Bucket(playerId, skillId, amount, fromLevel, toLevel, now));
+        buckets.put(key, new Bucket(playerId, skillId, amount, fromLevel, toLevel, now));
         return List.of(feedback(current));
     }
 
     public synchronized List<Feedback> flush(Instant now) {
         var result = new ArrayList<Feedback>();
         buckets.values().removeIf(bucket -> {
-            if (!now.isBefore(bucket.lastUpdate().plus(window))) { result.add(feedback(bucket)); return true; }
+            if (!now.isBefore(bucket.openedAt().plus(window))) { result.add(feedback(bucket)); return true; }
             return false;
         });
         return List.copyOf(result);
+    }
+
+    private final HashMap<UUID, Instant> lastAbilityAttempt = new HashMap<>();
+    private final HashMap<UUID, Instant> queuedAfter = new HashMap<>();
+
+    // Holding use produces more attempts. Only a new burst deserves a cooldown reminder.
+    public synchronized boolean newAbilityAttempt(UUID player, Instant now) {
+        var last = lastAbilityAttempt.put(player, now);
+        return last == null || !now.isBefore(last.plusSeconds(5));
+    }
+
+    public synchronized boolean notifyQueued(UUID player, Instant now) {
+        if (now.isBefore(queuedAfter.getOrDefault(player, Instant.MIN))) return false;
+        queuedAfter.put(player, now.plusSeconds(10));
+        return true;
     }
 
     private final HashMap<UUID, Instant> warnAfter = new HashMap<>();
@@ -59,8 +76,10 @@ public final class NotificationService {
     }
 
     public synchronized void clear(UUID playerId) {
-        buckets.remove(playerId);
+        buckets.keySet().removeIf(key -> key.playerId().equals(playerId));
         warnAfter.remove(playerId);
+        queuedAfter.remove(playerId);
+        lastAbilityAttempt.remove(playerId);
     }
 
     private static Feedback feedback(Bucket bucket) { return new Feedback(bucket.playerId(), bucket.skillId(), bucket.amount(), bucket.fromLevel(), bucket.toLevel()); }

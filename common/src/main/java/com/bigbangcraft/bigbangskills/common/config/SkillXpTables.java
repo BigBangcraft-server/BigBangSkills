@@ -67,18 +67,18 @@ public final class SkillXpTables {
     public Map<String, BigDecimal> table(SkillId skillId) { return tables.getOrDefault(skillId, Map.of()); }
     public boolean miningBonusDropsEnabled(String blockId) {
         var enabled = miningBonusDrops.get(blockId);
-        if (enabled == null && blockId.contains(":")) enabled = miningBonusDrops.get(blockId.substring(blockId.indexOf(':') + 1));
+        if (enabled == null && blockId.startsWith("minecraft:")) enabled = miningBonusDrops.get(blockId.substring(blockId.indexOf(':') + 1));
         return Boolean.TRUE.equals(enabled);
     }
     public boolean woodcuttingBonusDropsEnabled(String blockId) {
         var enabled = woodcuttingBonusDrops.get(blockId);
-        if (enabled == null && blockId.contains(":")) enabled = woodcuttingBonusDrops.get(blockId.substring(blockId.indexOf(':') + 1));
+        if (enabled == null && blockId.startsWith("minecraft:")) enabled = woodcuttingBonusDrops.get(blockId.substring(blockId.indexOf(':') + 1));
         return Boolean.TRUE.equals(enabled);
     }
     public BigDecimal xpForAction(SkillId skillId, String action) {
         var table = actionTables.getOrDefault(skillId, Map.of());
         var value = table.get(action);
-        if (value == null && action.contains(":")) value = table.get(action.substring(action.indexOf(':') + 1));
+        if (value == null && action.startsWith("minecraft:")) value = table.get(action.substring(action.indexOf(':') + 1));
         return value == null ? BigDecimal.ZERO : value;
     }
     public Map<String, BigDecimal> actionTable(SkillId skillId) { return actionTables.getOrDefault(skillId, Map.of()); }

@@ -30,6 +30,11 @@ public final class AbilityService {
         if (ability.type() == AbilityType.ACTIVE) active.computeIfAbsent(playerId, ignored -> new ConcurrentHashMap<>()).put(ability.id(), now.plus(duration));
         return true;
     }
+    public boolean available() { return cooldowns.available(); }
+    public long secondsLeft(UUID playerId, String abilityId) {
+        return cooldowns.secondsLeft(playerId, abilityId.startsWith(NAMESPACE) ? abilityId.substring(NAMESPACE.length()) : abilityId);
+    }
+
     public boolean isActive(UUID playerId, String abilityId, Instant now) {
         var states = active.getOrDefault(playerId, Map.of());
         var local = abilityId.startsWith(NAMESPACE) ? abilityId.substring(NAMESPACE.length()) : abilityId;

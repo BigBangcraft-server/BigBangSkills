@@ -18,6 +18,10 @@ public final class SkillConfig {
     /** Per-skill settings; abilitiesEnabled gates active ability activation, not passive effects. */
     public record Rule(boolean enabled, int levelCap, BigDecimal xpMultiplier, boolean pvp, boolean pve,
                        boolean abilitiesEnabled, int abilityCooldownSeconds, int abilityDurationSeconds) {
+        public boolean allowsCombat(boolean againstPlayer) {
+            return enabled && (againstPlayer ? pvp : pve);
+        }
+
         public Rule {
             if (levelCap < 0 || xpMultiplier.signum() < 0 || abilityCooldownSeconds < 0 || abilityDurationSeconds < 0) {
                 throw new IllegalArgumentException("Invalid skill config rule");
@@ -194,6 +198,23 @@ public final class SkillConfig {
         } catch (IOException failure) {
             throw new IllegalStateException("Could not load skill config: " + file, failure);
         }
+    }
+
+    // Secondary breaks cannot currently check every third-party protection.
+    public static boolean chainsEnabled() {
+        return Boolean.getBoolean("bigbangskills.testing.allowUnprotectedChains");
+    }
+
+    public boolean available(AbilityDefinition ability) {
+        var rule = rule(ability.skillId());
+        if (!rule.enabled() || !rule.abilitiesEnabled()
+                && ability.type() == com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE) return false;
+        return switch (ability.id()) {
+            case "woodcutting.tree_feller", "woodcutting.leaf_blower", "woodcutting.knock_on_wood" -> chainsEnabled();
+            case "fishing.magic_hunter" -> fishingDropsEnabled();
+            case "archery.daze", "unarmed.disarm" -> rule.pvp();
+            default -> true;
+        };
     }
 
     public Rule rule(SkillId skill) { return rules.getOrDefault(skill, new Rule(true, 0, BigDecimal.ONE, true, true, true, 240, 0)); }

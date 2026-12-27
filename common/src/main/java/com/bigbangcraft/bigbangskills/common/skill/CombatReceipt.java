@@ -22,7 +22,8 @@ public final class CombatReceipt {
                 || resolution.award().amount().signum() <= 0 || resolution.award().eventCancelled()) return null;
         // Count no more than the HP at stake. Never credit overkill, blocked or negated damage.
         if (died && healthAfter > 0) return null;
-        float dealt = died ? healthBefore : Math.min(damage, healthBefore);
+        // Fabric may report pre-armor damage. Absorbed or resisted damage never removed HP.
+        float dealt = died ? healthBefore : Math.min(damage, healthBefore - Math.max(0, healthAfter));
         if (!Float.isFinite(dealt) || dealt <= 0) return null;
         return resolution.withAwardAmount(combat.xpForDamage(baseXp, dealt));
     }

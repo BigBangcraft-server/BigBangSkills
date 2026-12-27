@@ -45,7 +45,7 @@ public class Audit {
         var formula = args.length == 2 ? SkillFormulaConfig.loadOrCreate(Path.of(args[1],"skills/formulas.properties")) : SkillFormulaConfig.defaults();
         var registry = DefaultSkills.registry(config);
         var game = new GameplayService(registry,xp,config,formula);
-        matrix.add("id,nome_pt,nome_en,tipo,ranks,recarga_s,duracao_config_s,ativa_habilitada,skill_ligada,pve,pvp,teto,multiplicador,permissao,configuracao");
+        matrix.add("id,nome_pt,nome_en,tipo,ranks,recarga_s,duracao_config_s,disponivel,skill_ligada,pve,pvp,teto,multiplicador,permissao,configuracao");
         pace.add("skill,perfil,nivel_inicial,acao,base_xp,acoes_h_simuladas,xp_h,nivel_30min,nivel_60min,min_proximo_nivel,min_ate_5_desde_1");
         actions.add("skill,tabela,acao,xp_ou_fator");
         formulas.add("parametro,valor");
@@ -60,7 +60,7 @@ public class Audit {
                 if (pt.equals(k) || en.equals(k)) throw new AssertionError(k);
                 ranks += a.rankUnlockLevels().size();
                 matrix.add(String.join(",",a.id(),pt,en,a.type().name(),a.rankUnlockLevels().toString().replace(", ","|"),
-                        ""+config.abilityCooldown(a).toSeconds(),""+rule.abilityDurationSeconds(),""+rule.abilitiesEnabled(),
+                        ""+config.abilityCooldown(a).toSeconds(),""+rule.abilityDurationSeconds(),""+config.available(a),
                         ""+rule.enabled(),""+rule.pve(),""+rule.pvp(),""+rule.levelCap(),rule.xpMultiplier().toPlainString(),
                         "jogador / admin nivel 2","skill."+id.path()));
             }

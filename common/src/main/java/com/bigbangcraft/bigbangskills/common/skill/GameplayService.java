@@ -114,13 +114,11 @@ public final class GameplayService {
     }
     public BigDecimal combatXp(String targetPath, boolean pvp) {
         if (pvp) return BigDecimal.valueOf(formulas.value("combat.pvp_base_xp"));
-        var specific = xpTables.xpForAction(SkillId.parse("bigbangskills:combat"), "multiplier." + targetPath);
-        if (specific.signum() == 0 && targetPath.contains(":")) {
-            specific = xpTables.xpForAction(SkillId.parse("bigbangskills:combat"), "multiplier." + targetPath.substring(targetPath.indexOf(':') + 1));
-        }
-        if (specific.signum() > 0) return specific;
-        var animals = xpTables.xpForAction(SkillId.parse("bigbangskills:combat"), "multiplier.animals");
-        return animals.signum() > 0 ? animals : BigDecimal.ONE;
+        var table = xpTables.actionTable(SkillId.parse("bigbangskills:combat"));
+        var specific = table.get("multiplier." + targetPath);
+        if (specific == null && targetPath.startsWith("minecraft:"))
+            specific = table.get("multiplier." + targetPath.substring("minecraft:".length()));
+        return specific != null ? specific : table.getOrDefault("multiplier.animals", BigDecimal.ONE);
     }
     public Outcome blockBreak(PlayerProgress player, BlockBreakAction action, BigDecimal miningXp, BigDecimal woodcuttingXp, com.bigbangcraft.bigbangskills.api.ProgressionScope scope) {
         return blockBreak(player, action, miningXp, woodcuttingXp, scope, 0);

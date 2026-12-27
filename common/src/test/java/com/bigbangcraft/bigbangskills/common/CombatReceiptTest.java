@@ -33,6 +33,8 @@ class CombatReceiptTest {
     }
 
     @Test void invalidOrDeniedHitsCannotEarnXp() {
+        assertNull(hit(10, 1).settle(engine, false, 7, 10));
+        assertEquals(2, hit(10, 1).settle(engine, false, 7, 8).award().amount().intValueExact());
         assertNull(hit(10, 1).settle(engine, false, 0, 10));
         assertNull(hit(10, 1).settle(engine, true, 0, 1));
         assertNull(hit(10, 0).settle(engine, true, 0, 0));
