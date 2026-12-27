@@ -5,6 +5,8 @@ import com.bigbangcraft.bigbangskills.common.skill.SkillMessages;
 import com.bigbangcraft.bigbangskills.common.skill.SkillRelationships;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
@@ -18,6 +20,15 @@ import static com.bigbangcraft.bigbangskills.common.skill.SkillMessages.text;
 /** Render literal, server-localized components, including for vanilla clients. */
 public final class SkillChat {
     private SkillChat() {}
+
+    public static String playerName(MinecraftServer server, UUID id, Locale locale) {
+        var online = server.getPlayerList().getPlayer(id);
+        if (online != null) return online.getGameProfile().getName();
+        var cache = server.getProfileCache();
+        if (cache == null) return text("ranking.offline", locale);
+        return cache.get(id).map(profile -> profile.getName())
+                .orElse(text("ranking.offline", locale));
+    }
 
     public static Locale locale(ServerPlayer player) {
         return SkillMessages.locale(player.clientInformation().language());

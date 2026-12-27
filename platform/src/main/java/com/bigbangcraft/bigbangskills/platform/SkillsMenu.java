@@ -165,7 +165,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                 int i = 0;
                 for (var row : board.page(index)) {
                     int place = board.position(row.player());
-                    var username = RankingChat.playerName(server, row.player(), SkillMessages.PT_BR);
+                    var username = SkillChat.playerName(server, row.player(), SkillMessages.PT_BR);
                     var color = row.player().equals(player.getUUID()) ? GREEN : place <= 3 ? GOLD : WHITE;
                     page.info(11 + i % 5 + i / 5 * 9, place <= 3 ? Items.GOLD_INGOT : Items.IRON_INGOT,
                             color, place + "º " + username, (skill == null ? "Poder " : "Nível ") + row.level(), number(row.xp()) + " XP");

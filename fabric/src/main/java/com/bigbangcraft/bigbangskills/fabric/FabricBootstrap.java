@@ -1343,17 +1343,15 @@ public final class FabricBootstrap implements ModInitializer {
     private UUID target(CommandSourceStack source, String name) {
         var online = source.getServer().getPlayerList().getPlayerByName(name);
         if (online != null) return online.getUUID();
-        try { return UUID.fromString(name); } catch (IllegalArgumentException ignored) { return source.getServer().getProfileCache().get(name).map(profile -> profile.getId()).orElse(null); }
+        try { return UUID.fromString(name); }
+        catch (IllegalArgumentException ignored) {
+            var cache = source.getServer().getProfileCache();
+            return cache == null ? null : cache.get(name).map(profile -> profile.getId()).orElse(null);
+        }
     }
 
     private static SkillId parseSkill(String value) {
         try { return SkillId.parseUserInput(value); } catch (RuntimeException ignored) { return null; }
-    }
-
-    private static String playerName(MinecraftServer server, UUID playerId, java.util.Locale locale) {
-        var online = server.getPlayerList().getPlayer(playerId);
-        if (online != null) return online.getGameProfile().getName();
-        return server.getProfileCache().get(playerId).map(profile -> profile.getName()).orElse(SkillMessages.text("ranking.offline", locale));
     }
 
     private int sendOverview(ServerPlayer player) {
@@ -1997,7 +1995,7 @@ public final class FabricBootstrap implements ModInitializer {
                 : ((net.minecraft.world.entity.animal.horse.AbstractHorse) entity).getOwnerUUID();
         var locale = SkillChat.locale(player);
         var message = SkillMessages.text("beast.health", locale, animal.getHealth(), animal.getMaxHealth());
-        if (owner != null) message += " · " + SkillMessages.text("beast.owner", locale, playerName(player.getServer(), owner, locale));
+        if (owner != null) message += " · " + SkillMessages.text("beast.owner", locale, SkillChat.playerName(player.getServer(), owner, locale));
         if (entity instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse
                 && !(horse instanceof net.minecraft.world.entity.animal.horse.Llama)) {
             var speed = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);

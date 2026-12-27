@@ -10,7 +10,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import static com.bigbangcraft.bigbangskills.common.skill.SkillMessages.text;
@@ -19,13 +18,6 @@ import static net.minecraft.ChatFormatting.*;
 
 final class RankingChat {
     private RankingChat() {}
-
-    static String playerName(MinecraftServer server, UUID id, Locale locale) {
-        var online = server.getPlayerList().getPlayer(id);
-        if (online != null) return online.getGameProfile().getName();
-        return server.getProfileCache().get(id).map(profile -> profile.getName())
-                .orElse(text("ranking.offline", locale));
-    }
 
     static MutableComponent link(String label, ChatFormatting color, String command) {
         return line(label, color).withStyle(s -> s.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
