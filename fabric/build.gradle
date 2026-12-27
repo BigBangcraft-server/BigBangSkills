@@ -59,3 +59,29 @@ tasks.named('jar', Jar) {
 tasks.named('processTestResources') {
     from('src/public-test') { include 'bigmon-field.tsv' }
 }
+
+// Dedicated test mod. The shipping jar and its mixins contain no GameTest entrypoints.
+sourceSets {
+    gametest {
+        java.srcDir rootProject.file('platform/src/gametest/java')
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+
+loom {
+    mods {
+        bigbangskills { sourceSet sourceSets.main }
+        skills_tests { sourceSet sourceSets.gametest }
+    }
+    runs {
+        gametest {
+            server()
+            source sourceSets.gametest
+            runDir providers.gradleProperty('gameTestDir').getOrElse('build/gametest/run')
+            vmArg '-Xmx1400m'
+            vmArg '-Dfabric-api.gametest'
+            vmArg "-Dfabric-api.gametest.report-file=${projectDir}/${providers.gradleProperty('gameTestDir').getOrElse('build/gametest/run')}/report.xml"
+        }
+    }
+}

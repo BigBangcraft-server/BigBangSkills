@@ -47,3 +47,26 @@ tasks.named('jar', Jar) {
     from project(':persistence-sql').sourceSets.main.output
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
+
+// Separate run classpath. Game fixtures must never enter the production mod.
+if (providers.gradleProperty("neoGameTestDir").isPresent()) {
+    sourceSets {
+        gametest {
+            java.srcDir rootProject.file('platform/src/gametest/java')
+            compileClasspath += main.output + main.compileClasspath
+            runtimeClasspath += main.output + main.runtimeClasspath
+        }
+    }
+    neoForge {
+        mods.bigbangskills.sourceSet(sourceSets.gametest)
+        runs {
+            gametest {
+                type = 'gameTestServer'
+                sourceSet = sourceSets.gametest
+                gameDirectory = file(providers.gradleProperty('neoGameTestDir').get())
+                systemProperty 'neoforge.enabledGameTestNamespaces', 'bigbangskills'
+                jvmArgument '-Xmx1400m'
+            }
+        }
+    }
+}
