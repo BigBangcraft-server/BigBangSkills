@@ -68,7 +68,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                 continue;
             }
             var icon = ICONS[i];
-            var lines = overview(skill, state);
+            var lines = overview(skill, state, a -> config.available(a, formulas));
             var now = Instant.now();
             DefaultAbilityCatalog.all().get(id).stream()
                     .filter(a -> a.type() == AbilityType.ACTIVE && abilities.isActive(player.getUUID(), a.id(), now))
@@ -85,7 +85,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         int level = state.level();
         var page = new Page(name(skill.nameKey()) + " · Beta", this::home);
         var rule = config.rule(skill.id());
-        page.info(4, icon, AQUA, "Nível " + level, overview(skill, state).toArray(String[]::new));
+        page.info(4, icon, AQUA, "Nível " + level, overview(skill, state, a -> config.available(a, formulas)).toArray(String[]::new));
         page.info(2, Items.MAP, GOLD, "Regras de combate", "PvE " + (rule.pve() ? "sim" : "não"),
                 "PvP " + (rule.pvp() ? "sim" : "não"), "A área pode limitar efeitos.");
         page.info(6, Items.BOOK, GOLD, "Como ler", "Verde · passiva liberada", "Azul · ativável", "Cinza · bloqueada", "Chance base considera força máxima.", "/skills " + skill.id().path());
@@ -100,10 +100,8 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             double reduction = a.id().equals("mining.demolitions_expertise") && rank > 0
                     ? new BlastMiningEngine(formulas).damageReductionPercent(rank) : -1;
             long remaining = active ? abilities.secondsLeft(player.getUUID(), a.id()) : 0;
-            boolean paused = !config.available(a) || active && !abilities.available()
-                    || reduction == 0 || roll.orElse(1) <= 0
-                    || a.id().equals("unarmed.block_cracker") && formulas.value("combat.unarmed.block_cracker_enabled") <= 0
-                    || a.id().endsWith("_limit_break") && !rule.pvp() && (!rule.pve() || formulas.value("combat.limit_break_allow_pve") <= 0);
+            boolean paused = !config.available(a, formulas) || active && !abilities.available()
+                    || reduction == 0 || roll.orElse(1) <= 0;
             var lore = new ArrayList<String>();
             lore.add(paused ? "Desativada" : rank == 0 ? "Bloqueada" : running ? "Em uso"
                     : remaining > 0 ? "Em recarga · " + remaining + " s" : active ? "Ativável" : "Passiva liberada");

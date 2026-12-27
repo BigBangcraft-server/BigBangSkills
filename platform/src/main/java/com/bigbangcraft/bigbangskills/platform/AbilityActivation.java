@@ -42,7 +42,7 @@ public final class AbilityActivation {
         var level = state.level();
         var locale = locale(player);
         var name = SkillMessages.text("bigbangskills.ability." + ability.id(), locale);
-        if (!config.available(ability)) {
+        if (!config.available(ability, formulas)) {
             if (explicit) bar(player, RED, "ability.disabled", name);
             return 0;
         }

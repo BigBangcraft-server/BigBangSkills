@@ -91,6 +91,23 @@ class FeedbackAuditTest {
         assertTrue(notifications.newAbilityAttempt(id, START));
     }
 
+    @Test void detailAndMenuFollowServerSettings(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("skills.properties"), "skill.unarmed.pvp=false\n");
+        Files.writeString(dir.resolve("formulas.properties"),
+                "acrobatics.dodge_chance_max=0\ncombat.unarmed.arrow_deflect_max_percent=0\n");
+        var config = SkillConfig.loadOrCreate(dir.resolve("skills.properties"));
+        var formulas = com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.loadOrCreate(dir.resolve("formulas.properties"));
+        var unarmed = SkillId.parseUserInput("unarmed");
+        var unavailable = DefaultAbilityCatalog.all().get(unarmed).stream().filter(a -> !config.available(a, formulas))
+                .map(AbilityDefinition::id).collect(java.util.stream.Collectors.toSet());
+        assertEquals(Set.of("unarmed.disarm", "unarmed.arrow_deflect", "unarmed.unarmed_limit_break"), unavailable);
+        var player = new com.bigbangcraft.bigbangskills.common.progression.PlayerProgress(UUID.randomUUID());
+        player.put(new com.bigbangcraft.bigbangskills.common.progression.SkillProgress(unarmed, BigDecimal.ZERO, 1, 0));
+        var details = SkillMessageFormatter.skill(player, DefaultSkills.registry(), "unarmed", SkillMessages.PT_BR, config, formulas);
+        var disabled = details.stream().filter(line -> line.startsWith("Desativadas")).findFirst().orElseThrow();
+        for (var id : unavailable) assertTrue(disabled.contains(SkillMessages.text("bigbangskills.ability." + id, SkillMessages.PT_BR)));
+    }
+
     @Test void customIdsAndDeliberateZeroMultipliersAreRespected(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("actions-xp.properties"), "combat|multiplier.zombie=0\ncombat|multiplier.mod:wolf=4\n");
         var tables = SkillXpTables.loadOrCreate(dir);

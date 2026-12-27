@@ -263,8 +263,6 @@ def natural_fixture(server, server_log, client, setup, verify):
     inp.throw_ball(client, xvfb, lab, game, xenv, verify, hold=5)
     wait_log(server, server_log, "Pokémon observed first researcher signal", 15)
     until_receipt("researcher", 18)
-    time.sleep(.35)
-    inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / "research-xp.png")
     command(server, "execute as SkillLabA run skills ability mining super_breaker")
     time.sleep(.7)
     inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / "ability-locked.png")

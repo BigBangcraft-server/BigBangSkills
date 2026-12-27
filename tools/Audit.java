@@ -60,7 +60,7 @@ public class Audit {
                 if (pt.equals(k) || en.equals(k)) throw new AssertionError(k);
                 ranks += a.rankUnlockLevels().size();
                 matrix.add(String.join(",",a.id(),pt,en,a.type().name(),a.rankUnlockLevels().toString().replace(", ","|"),
-                        ""+config.abilityCooldown(a).toSeconds(),""+rule.abilityDurationSeconds(),""+config.available(a),
+                        ""+config.abilityCooldown(a).toSeconds(),""+rule.abilityDurationSeconds(),""+config.available(a,formula),
                         ""+rule.enabled(),""+rule.pve(),""+rule.pvp(),""+rule.levelCap(),rule.xpMultiplier().toPlainString(),
                         "jogador / admin nivel 2","skill."+id.path()));
             }

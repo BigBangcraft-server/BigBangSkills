@@ -29,6 +29,11 @@ public final class SkillCard {
     }
 
     public static List<String> overview(SkillDefinition skill, SkillProgress state) {
+        return overview(skill, state, a -> true);
+    }
+
+    public static List<String> overview(SkillDefinition skill, SkillProgress state,
+                                        java.util.function.Predicate<AbilityDefinition> available) {
         var lines = new ArrayList<String>();
         if (!skill.enabled()) lines.add("Desativada");
         int level = state.level();
@@ -41,7 +46,7 @@ public final class SkillCard {
         }
         var list = DefaultAbilityCatalog.all().getOrDefault(skill.id(), List.of());
         lines.add("Desbloqueios por nível: " + list.stream().filter(a -> a.unlockLevel() <= level).count() + "/" + list.size());
-        list.stream().flatMap(a -> a.rankUnlockLevels().stream().filter(n -> n > level && n <= skill.maxLevel())
+        list.stream().filter(available).flatMap(a -> a.rankUnlockLevels().stream().filter(n -> n > level && n <= skill.maxLevel())
                 .map(n -> Map.entry(n, a))).min(Map.Entry.comparingByKey()).ifPresent(e -> {
                     lines.add("Próximo marco · Nv. " + e.getKey());
                     lines.add(name("bigbangskills.ability." + e.getValue().id()));

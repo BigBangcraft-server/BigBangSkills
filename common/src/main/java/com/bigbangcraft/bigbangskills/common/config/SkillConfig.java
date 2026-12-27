@@ -205,11 +205,16 @@ public final class SkillConfig {
         return Boolean.getBoolean("bigbangskills.testing.allowUnprotectedChains");
     }
 
-    public boolean available(AbilityDefinition ability) {
+    public boolean available(AbilityDefinition ability, SkillFormulaConfig formulas) {
         var rule = rule(ability.skillId());
         if (!rule.enabled() || !rule.abilitiesEnabled()
                 && ability.type() == com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE) return false;
+        if (ability.id().endsWith("_limit_break"))
+            return rule.pvp() || rule.pve() && formulas.value("combat.limit_break_allow_pve") > 0;
         return switch (ability.id()) {
+            case "acrobatics.dodge" -> (rule.pvp() || rule.pve()) && formulas.value("acrobatics.dodge_chance_max") > 0;
+            case "unarmed.arrow_deflect" -> (rule.pvp() || rule.pve()) && formulas.value("combat.unarmed.arrow_deflect_max_percent") > 0;
+            case "unarmed.block_cracker" -> formulas.value("combat.unarmed.block_cracker_enabled") > 0;
             case "woodcutting.tree_feller", "woodcutting.leaf_blower", "woodcutting.knock_on_wood" -> chainsEnabled();
             case "fishing.magic_hunter" -> fishingDropsEnabled();
             case "archery.daze", "unarmed.disarm" -> rule.pvp();

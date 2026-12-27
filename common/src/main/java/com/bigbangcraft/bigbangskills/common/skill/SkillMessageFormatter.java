@@ -3,6 +3,7 @@ package com.bigbangcraft.bigbangskills.common.skill;
 import com.bigbangcraft.bigbangskills.common.progression.PlayerProgress;
 import com.bigbangcraft.bigbangskills.common.progression.SkillProgress;
 import com.bigbangcraft.bigbangskills.common.ability.AbilityDefinition;
+import com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig;
 import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
 import java.math.BigDecimal;
 import java.util.Locale;
@@ -41,6 +42,11 @@ public final class SkillMessageFormatter {
 
     public static List<String> skill(PlayerProgress progress, SkillRegistry registry, String requested, Locale locale,
                                      com.bigbangcraft.bigbangskills.common.config.SkillConfig config) {
+        return skill(progress, registry, requested, locale, config, SkillFormulaConfig.defaults());
+    }
+
+    public static List<String> skill(PlayerProgress progress, SkillRegistry registry, String requested, Locale locale,
+                                     com.bigbangcraft.bigbangskills.common.config.SkillConfig config, SkillFormulaConfig formulas) {
         var id = registry.snapshot().keySet().stream().filter(skill -> skill.path().equalsIgnoreCase(requested) || skill.toString().equalsIgnoreCase(requested)).findFirst().orElse(null);
         if (id == null || progress.get(id) == null) return List.of(SkillMessages.text("skill.not_found", locale, requested));
         var definition = registry.get(id).orElseThrow();
@@ -49,8 +55,8 @@ public final class SkillMessageFormatter {
         var current = state.totalXp().subtract(definition.curve().totalXpForLevel(state.level())).max(BigDecimal.ZERO);
         var toNext = next.subtract(state.totalXp()).max(BigDecimal.ZERO);
         var abilities = DefaultAbilityCatalog.all().getOrDefault(id, List.of());
-        var paused = abilities.stream().filter(a -> !config.available(a)).map(a -> abilityName(a, locale)).toList();
-        var available = abilities.stream().filter(config::available).toList();
+        var paused = abilities.stream().filter(a -> !config.available(a, formulas)).map(a -> abilityName(a, locale)).toList();
+        var available = abilities.stream().filter(a -> config.available(a, formulas)).toList();
         var unlocked = available.stream().filter(ability -> ability.unlockLevel() <= state.level()).map(ability -> abilityName(ability, locale)).toList();
         var locked = available.stream().filter(ability -> ability.unlockLevel() > state.level()).map(ability -> abilityName(ability, locale) + " (" + ability.unlockLevel() + ")").toList();
         var cooldowns = available.stream().filter(ability -> ability.type() == com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE)

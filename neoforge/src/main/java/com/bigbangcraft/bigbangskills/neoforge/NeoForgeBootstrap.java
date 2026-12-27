@@ -1882,7 +1882,7 @@ public final class NeoForgeBootstrap {
 
     private int sendSkill(ServerPlayer player, String skill) {
         if (progress == null || progress.progress(player.getUUID()).isEmpty()) { SkillChat.bar(player, ChatFormatting.YELLOW, "profile.loading"); return 0; }
-        SkillChat.details(player, SkillMessageFormatter.skill(progress.progress(player.getUUID()).orElseThrow(), skills, skill, SkillChat.locale(player), skillConfig));
+        SkillChat.details(player, SkillMessageFormatter.skill(progress.progress(player.getUUID()).orElseThrow(), skills, skill, SkillChat.locale(player), skillConfig, formulas));
         return 1;
     }
 
