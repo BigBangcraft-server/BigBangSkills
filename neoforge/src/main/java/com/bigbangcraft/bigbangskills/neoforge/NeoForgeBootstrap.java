@@ -2,6 +2,7 @@ package com.bigbangcraft.bigbangskills.neoforge;
 
 import com.bigbangcraft.bigbangskills.platform.ClassicGate;
 import com.bigbangcraft.bigbangskills.platform.SkillsMenu;
+import com.bigbangcraft.bigbangskills.platform.SkillCommands;
 import com.bigbangcraft.bigbangskills.neoforge.mixin.AnvilAccess;
 
 import com.bigbangcraft.bigbangskills.api.ProgressionScope;
@@ -1741,10 +1742,8 @@ public final class NeoForgeBootstrap {
                             null).open();
                 });
         skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
-        skillsCommand.then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendSkill(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"))));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"), true)))));
-        skillsCommand.then(Commands.literal("top").executes(context -> sendTop(context.getSource(), "mining")).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendTop(context.getSource(), StringArgumentType.getString(context, "skill")))));
-        dispatcher.register(skillsCommand);
+        new SkillCommands(() -> progress, () -> abilities, skills, skillConfig, formulas).register(dispatcher, skillsCommand);
         dispatcher.register(adminCommands());
     }
 
@@ -1785,29 +1784,6 @@ public final class NeoForgeBootstrap {
             System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, "reload.failed", failure); SkillChat.message(source, ChatFormatting.RED, "reload.failed");
             return 0;
         }
-    }
-
-    private int sendTop(CommandSourceStack source, String requested) {
-        if (progress == null) { SkillChat.message(source, ChatFormatting.RED, "runtime.unavailable"); return 0; }
-        var skill = parseSkill(requested);
-        if (skill == null || skills.get(skill).isEmpty()) { SkillChat.message(source, ChatFormatting.RED, "skill.not_found", requested); return 0; }
-        if (com.bigbangcraft.bigbangskills.common.skill.SkillRelationships.isChild(skill)) {
-            SkillChat.message(source, ChatFormatting.YELLOW, "ranking.derived");
-            return 0;
-        }
-        progress.leaderboard(skill, ProgressionScope.server("default"), 10).whenComplete((rows, failure) -> source.getServer().execute(() -> {
-            if (failure != null) { System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, "ranking.unavailable", failure); SkillChat.message(source, ChatFormatting.RED, "ranking.unavailable"); return; }
-            var locale = SkillChat.locale(source);
-            SkillChat.message(source, ChatFormatting.GOLD, "ranking.title", SkillMessages.text("bigbangskills.skill." + skill.path(), locale));
-            if (rows.isEmpty()) SkillChat.message(source, ChatFormatting.GRAY, "ranking.empty");
-            for (var i = 0; i < rows.size(); i++) {
-                var row = rows.get(i);
-                source.sendSystemMessage(SkillChat.line((i + 1) + ". " + playerName(source.getServer(), row.playerId(), locale),
-                        i < 3 ? ChatFormatting.GOLD : ChatFormatting.AQUA)
-                        .append(SkillChat.line(" · " + SkillMessages.number(row.totalXp(), locale) + " XP", ChatFormatting.GREEN)));
-            }
-        }));
-        return 1;
     }
 
     private int adminXp(CommandContext<CommandSourceStack> context, String operation) {
@@ -1877,12 +1853,6 @@ public final class NeoForgeBootstrap {
     private int sendOverview(ServerPlayer player) {
         if (progress == null || progress.progress(player.getUUID()).isEmpty()) { SkillChat.bar(player, ChatFormatting.YELLOW, "profile.loading"); return 0; }
         SkillChat.details(player, SkillMessageFormatter.overview(progress.progress(player.getUUID()).orElseThrow(), skills, SkillChat.locale(player)));
-        return 1;
-    }
-
-    private int sendSkill(ServerPlayer player, String skill) {
-        if (progress == null || progress.progress(player.getUUID()).isEmpty()) { SkillChat.bar(player, ChatFormatting.YELLOW, "profile.loading"); return 0; }
-        SkillChat.details(player, SkillMessageFormatter.skill(progress.progress(player.getUUID()).orElseThrow(), skills, skill, SkillChat.locale(player), skillConfig, formulas));
         return 1;
     }
 
