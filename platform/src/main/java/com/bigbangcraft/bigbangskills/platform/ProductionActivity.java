@@ -18,7 +18,7 @@ final class ProductionActivity {
     private final Field safariActive, safariServer, safariConfig;
     private final Method safariArea, safariRun, safariMenu;
     private final Field gymHub, gymServer, gymRules, gymLand, gymLocal, gymRanked, gymQueue;
-    private final Method gymArea, gymQueued;
+    private final Method gymArea, gymQueued, conquestPlayer, conquestBlock;
     private final Field dungeonLive, dungeonServer, dungeonRules, dungeonAdmissions, dungeonLine, dungeonObservers;
     private final Method dungeonArea;
     private final boolean safari, gym, dungeon;
@@ -40,6 +40,12 @@ final class ProductionActivity {
 
     ProductionActivity(MinecraftServer server, ClassLoader loader, boolean safari, boolean gym, boolean dungeon)
             throws ReflectiveOperationException {
+        this(server, loader, safari, gym, dungeon, false);
+    }
+
+    ProductionActivity(MinecraftServer server, ClassLoader loader, boolean safari, boolean gym, boolean dungeon,
+                       boolean conquest) throws ReflectiveOperationException {
+        if (conquest && !gym) throw new IllegalStateException("Gyms unavailable");
         this.server=server; this.safari=safari; this.gym=gym; this.dungeon=dungeon;
         if (safari) {
             var c=Class.forName("com.bigbangcraft.safari.BigBangSafari", false, loader);
@@ -53,11 +59,13 @@ final class ProductionActivity {
             var territory=Class.forName("com.bigbangcraft.gyms.Territory", false, loader);
             var local=Class.forName("com.bigbangcraft.gyms.Local", false, loader);
             var ranked=Class.forName("com.bigbangcraft.gyms.Ranked", false, loader);
+            conquestPlayer=conquest ? hook.getMethod("conquestVeto", ServerPlayer.class) : null;
+            conquestBlock=conquest ? hook.getMethod("conquestBlockVeto", Level.class, BlockPos.class) : null;
             gymHub=field(hook,"hub"); gymServer=field(h,"server"); gymRules=field(h,"rules");
             gymLand=field(h,"land"); gymLocal=field(h,"local"); gymRanked=field(h,"ranked");
             gymQueue=field(ranked,"queue"); gymArea=method(territory,"protectedAt",Level.class,BlockPos.class,boolean.class);
             gymQueued=method(local,"queued",java.util.UUID.class);
-        } else {gymHub=gymServer=gymRules=gymLand=gymLocal=gymRanked=gymQueue=null; gymArea=gymQueued=null;}
+        } else {gymHub=gymServer=gymRules=gymLand=gymLocal=gymRanked=gymQueue=null; gymArea=gymQueued=conquestPlayer=conquestBlock=null;}
         if (dungeon) {
             var d=Class.forName("com.bigbangcraft.dungeon.Dungeon", false, loader);
             var adm=Class.forName("com.bigbangcraft.dungeon.Admissions", false, loader);
@@ -77,6 +85,8 @@ final class ProductionActivity {
         if (gym) {
             var h=Objects.requireNonNull(gymHub.get(null),"Gyms unavailable");
             if (gymServer.get(h)!=server || gymRules.get(h)==null) throw new IllegalStateException("Gyms not ready");
+            if (conquestBlock != null && (checked(conquestBlock,null,level,pos)
+                    || player != null && checked(conquestPlayer,null,player))) return true;
             var land=Objects.requireNonNull(gymLand.get(h));
             var local=Objects.requireNonNull(gymLocal.get(h));
             var ranked=Objects.requireNonNull(gymRanked.get(h));

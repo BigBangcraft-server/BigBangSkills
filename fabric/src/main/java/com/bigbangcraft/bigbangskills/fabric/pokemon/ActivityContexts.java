@@ -147,7 +147,7 @@ final class ActivityContexts {
         // their probes return PROTECTED or UNKNOWN, never CLEAR.
         String compatibleVeto = switch (id) {
             case "bigbangsafari" -> "0.1.2";
-            case "bigbanggyms" -> "0.5.4";
+            case "bigbanggyms" -> "0.5.5".equals(installed.get(id)) ? "0.5.5" : "0.5.4";
             case "bigbangdungeon" -> "1.7.4+pesca.1";
             case "bigminecraftaddons" -> "0.8.17+porto.3";
             case "cobblemonraiddens" -> "0.14.6+1.21.1";

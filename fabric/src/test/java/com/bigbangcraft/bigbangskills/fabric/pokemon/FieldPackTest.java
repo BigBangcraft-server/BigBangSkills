@@ -47,10 +47,18 @@ class FieldPackTest {
             assertEquals(Set.of(id), FieldPack.difference(changed));
         }
         var vitrine = new TreeMap<>(ranked);
-        vitrine.put("bigbangessentials", "1.0.2.6+build.1675");
-        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(vitrine));
+        vitrine.put("bigbangessentials", "1.0.2.6+build.1677");
+        assertEquals(Set.of("bigminecraftaddons", "bigbanggyms"), FieldPack.difference(vitrine));
         vitrine.put("bigminecraftaddons", "0.8.21+porto.colecao.3");
+        assertEquals(Set.of("bigbanggyms"), FieldPack.difference(vitrine));
+        vitrine.put("bigbanggyms", "0.5.5");
         assertTrue(FieldPack.difference(vitrine).isEmpty());
+        var mixed = new TreeMap<>(ranked);
+        mixed.put("bigbanggyms", "0.5.5");
+        assertFalse(FieldPack.difference(mixed).isEmpty());
+        vitrine.put("bigbangessentials", "1.0.2.6+build.1675");
+        assertEquals(Set.of("bigbangessentials"), FieldPack.difference(vitrine));
+        vitrine.put("bigbangessentials", "1.0.2.6+build.1677");
         assertFalse(FieldPack.difference(ranked, true).isEmpty());
         assertThrows(java.io.IOException.class, () -> VitrinePack.verify(vitrine, id -> List.of()));
         var wrong = Files.writeString(temp.resolve("other.jar"), "different build");
