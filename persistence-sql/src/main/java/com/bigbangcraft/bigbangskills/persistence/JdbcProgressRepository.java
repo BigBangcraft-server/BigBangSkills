@@ -83,7 +83,7 @@ public final class JdbcProgressRepository implements ProgressRepository {
     @Override public CompletionStage<List<LeaderboardRow>> leaderboard(SkillId skillId, ProgressionScope scope, int limit) {
         if (limit < 1) return CompletableFuture.completedFuture(List.of());
         return CompletableFuture.supplyAsync(() -> {
-            try (var c = dataSource.getConnection(); var p = c.prepareStatement("SELECT player_uuid, total_xp, updated_at FROM player_progress WHERE skill_id=? AND scope_type=? AND scope_id=? ORDER BY total_xp DESC, updated_at DESC, player_uuid ASC LIMIT ?")) {
+            try (var c = dataSource.getConnection(); var p = c.prepareStatement("SELECT player_uuid, total_xp, updated_at FROM player_progress WHERE skill_id=? AND scope_type=? AND scope_id=? AND total_xp>0 ORDER BY total_xp DESC, updated_at DESC, player_uuid ASC LIMIT ?")) {
                 p.setString(1, skillId.toString()); p.setString(2, scope.type().name()); p.setString(3, scope.id()); p.setInt(4, Math.min(limit, 100));
                 try (var rows = p.executeQuery()) {
                     var result = new java.util.ArrayList<LeaderboardRow>();

@@ -426,6 +426,7 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     public CompletionStage<List<LeaderboardRow>> leaderboard(com.bigbangcraft.bigbangskills.api.SkillId skillId, ProgressionScope scope, int limit) {
+        if (limit < 1) return CompletableFuture.completedFuture(List.of());
         var key = skillId + "|" + scope;
         var cached = leaderboardCache.get(key);
         if (cached != null && Duration.between(cached.refreshedAt(), clock.instant()).compareTo(Duration.ofSeconds(30)) < 0) return CompletableFuture.completedFuture(cached.rows().stream().limit(Math.min(limit, 100)).toList());
@@ -500,6 +501,8 @@ public final class PlayerProgressService implements AutoCloseable {
         }
         var ids = batch.stream().map(PendingSave::eventId).collect(java.util.stream.Collectors.toSet());
         entry.saves.removeIf(event -> ids.contains(event.eventId()));
+        batch.stream().map(PendingSave::skillId).distinct()
+                .forEach(skill -> leaderboardCache.remove(skill + "|" + entry.scope));
         if (recovery != null) recovery.acknowledge(batch);
         saves.addAndGet(batch.size());
         entry.retryAttempt = 0;

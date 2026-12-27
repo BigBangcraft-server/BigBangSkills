@@ -16,5 +16,11 @@ class LeaderboardTest {
         a.put(new SkillProgress(skill, BigDecimal.TEN, 4, 1)); b.put(new SkillProgress(skill, BigDecimal.ONE, 2, 1));
         var service = new LeaderboardService(Clock.systemUTC()); service.refresh(List.of(a, b));
         assertEquals(a.playerId(), service.top(skill, 1).getFirst().playerId());
+        a.put(new SkillProgress(skill, BigDecimal.ZERO, 1, 2));
+        service.refresh(List.of(a, b));
+        assertEquals(1, service.top(skill, 10).size());
+        assertEquals(b.playerId(), service.top(skill, 1).getFirst().playerId());
+        service.refresh(List.of());
+        assertTrue(service.top(skill, 10).isEmpty());
     }
 }

@@ -19,6 +19,9 @@ class JdbcProgressRepositoryTest {
             var row = repository.load(player, skill, scope).toCompletableFuture().get().orElseThrow();
             assertEquals(0, BigDecimal.TEN.compareTo(row.totalXp())); assertEquals(1, row.revision());
             assertEquals(player, repository.leaderboard(skill, scope, 1).toCompletableFuture().get().getFirst().playerId());
+            assertTrue(repository.applyAdminDelta(UUID.randomUUID(), player, skill, scope,
+                    BigDecimal.TEN.negate(), "reset", 1).toCompletableFuture().join());
+            assertTrue(repository.leaderboard(skill, scope, 10).toCompletableFuture().join().isEmpty());
         }
         Files.deleteIfExists(db);
     }
