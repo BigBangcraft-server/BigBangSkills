@@ -9,6 +9,21 @@ enum PokemonSkill {
     TRAINER("trainer", "Treinador"),
     RESEARCHER("researcher", "Pesquisador");
 
+    // Explicit ordinary species accepted for the first field observation trial.
+    static final java.util.List<String> COMMON = java.util.List.of("cobblemon:weedle", "cobblemon:caterpie",
+            "cobblemon:pidgey", "cobblemon:rattata", "cobblemon:zigzagoon", "cobblemon:wooper",
+            "cobblemon:magikarp", "cobblemon:sentret", "cobblemon:hoothoot", "cobblemon:starly",
+            "cobblemon:patrat", "cobblemon:pidove", "cobblemon:bidoof", "cobblemon:wurmple");
+
+    String guide() {
+        return switch (this) {
+            case TRAINER -> "Vença um selvagem sozinho usando um golpe. O alvo precisa ter ao menos 60% do nível do seu participante mais forte. Até 3 por espécie em 30 min.";
+            case HUNTER -> "Capture um selvagem de campo. Por espécie e por dia, as 3 primeiras capturas dão 12 XP e as 2 seguintes dão 6 XP.";
+            case RESEARCHER -> "Escaneie um selvagem visível a até 32 blocos. A primeira ficha vale 18 XP. Procure novos habitats ou revisite na semana seguinte.";
+            case BREEDER -> "Choque seus próprios ovos em campo. Até 3 eclosões por espécie ao dia, com 10 XP cada.";
+        };
+    }
+
     private static final LinearXpCurve CURVE = new LinearXpCurve(BigDecimal.valueOf(30), BigDecimal.valueOf(4));
     static final int MAX_XP = threshold(50);
     final String id;

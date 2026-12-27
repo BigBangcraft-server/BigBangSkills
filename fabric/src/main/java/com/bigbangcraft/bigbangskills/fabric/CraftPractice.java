@@ -57,7 +57,7 @@ final class CraftPractice {
             FabricBootstrap.LOGGER.info("Prática skill={} item={} base=100 extra={} unidade=centésimos", craft.id, item, extra);
             player.displayClientMessage(Component.literal("Prática de " + craft.label + "  +1,00"
                     + (extra > 0 ? "  (chapéu +" + java.math.BigDecimal.valueOf(extra, 2).toPlainString().replace('.', ',') + ")" : "")
-                    + "  •  Total " + after.display()), true);
+                    + "  •  Total " + after.display()).withStyle(net.minecraft.ChatFormatting.GREEN), true);
         } catch (RuntimeException | LinkageError failure) {
             FabricBootstrap.LOGGER.warn("Falha na prática de {}", craft.id, failure);
         }
@@ -67,7 +67,7 @@ final class CraftPractice {
         if (!ENABLED || !ClassicGate.allows(player)) return 0;
         for (Craft craft : Craft.values()) {
             var value = player.getAttachedOrElse(craft.data, PracticeProgress.EMPTY);
-            player.sendSystemMessage(Component.literal("Prática de " + craft.label + "  •  " + value.display() + " XP de prática"));
+            player.sendSystemMessage(Component.literal("Prática de " + craft.label + "  •  " + value.display() + " XP de prática").withStyle(net.minecraft.ChatFormatting.AQUA));
         }
         return 1;
     }

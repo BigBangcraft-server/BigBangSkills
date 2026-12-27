@@ -263,6 +263,11 @@ def natural_fixture(server, server_log, client, setup, verify):
     inp.throw_ball(client, xvfb, lab, game, xenv, verify, hold=5)
     wait_log(server, server_log, "Pokémon observed first researcher signal", 15)
     until_receipt("researcher", 18)
+    time.sleep(.35)
+    inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / "research-xp.png")
+    command(server, "execute as SkillLabA run skills ability mining super_breaker")
+    time.sleep(.7)
+    inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / "ability-locked.png")
     if args.benefits:
         command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:mew")
         client_log = lab / "SkillLabA-1.log"
@@ -330,6 +335,8 @@ def natural_fixture(server, server_log, client, setup, verify):
             if attempt == 2: raise
     rows = balances()
     assert len(rows) == 2 and rows[0][1] == rows[1][1]
+    time.sleep(.4)
+    inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / "capture-xp.png")
     print("Native spawn, scan and capture share one Pokémon UUID; exact XP 18 and 12", flush=True)
     if args.battle:
         wild_battle(server, client, setup, verify, inp, nearby, balances, until_receipt)
@@ -411,13 +418,13 @@ def safari_perimeter(server, server_log, client):
     command(server, "fill 8 90 8 14 90 14 minecraft:stone")
     command(server, "tp SkillLabA 0.5 91 0.5")
     command(server, "skillsadmin pokemon contexto SkillLabA")
-    wait_log(server, server_log, "bigbangsafari: UNKNOWN", 10)
+    wait_log(server, server_log, "bigbangsafari: desconhecido", 10)
     command(server, "execute as SkillLabA run safari ingresso")
     wait_log(client, client_log, "Ingresso diário retirado.", 10)
     command(server, "execute as SkillLabA run safari entrar floresta")
     wait_log(client, client_log, "/safari sair encerra a expedição", 15)
     command(server, "skillsadmin pokemon contexto SkillLabA")
-    wait_log(server, server_log, "bigbangsafari: PROTECTED", 15)
+    wait_log(server, server_log, "bigbangsafari: protegido", 15)
     command(server, "execute as SkillLabA run skills pokemon hunter pulso")
     wait_log(client, client_log, "Pulso indisponível neste contexto.", 15)
     command(server, "execute as SkillLabA run safari sair")
@@ -429,10 +436,10 @@ def safari_perimeter(server, server_log, client):
             break
         time.sleep(.3)
     assert [line.split("bigbangsafari: ")[1].split()[0] for line in lines] == [
-        "UNKNOWN", "PROTECTED", "UNKNOWN"
+        "desconhecido", "protegido", "desconhecido"
     ], lines
-    assert server_log.read_text().count("Contexto Pokemon: BLOQUEADO") == 3
-    print("Native Safari admission and exit: UNKNOWN → PROTECTED → UNKNOWN; Pulse denied", flush=True)
+    assert server_log.read_text().count("Contexto Pokémon: BLOQUEADO") == 3
+    print("Native Safari admission and exit: desconhecido → protegido → desconhecido; Pulse denied", flush=True)
 
 
 def instance_boundary(server, server_log, client):
@@ -452,25 +459,25 @@ def instance_boundary(server, server_log, client):
     command(server, "fill -2 90 -2 2 90 2 minecraft:stone")
     command(server, "forceload add 64 0")
     command(server, "tp SkillLabA 0.5 91 0.5")
-    state("UNKNOWN", 1)
+    state("desconhecido", 1)
     command(server, "bbiexample open SkillLabA")
     wait_log(server, server_log, "BBI opened ", 10)
     session = next(line.split("BBI opened ")[1].strip()
                    for line in server_log.read_text().splitlines() if "BBI opened " in line)
     command(server, "bbi inspect SkillLabA")
     wait_log(server, server_log, "sessão mundo comum", 10)
-    state("PROTECTED", 2)
+    state("protegido", 2)
     command(server, "execute as SkillLabA run skills pokemon hunter pulso")
     wait_log(client, client_log, "Pulso indisponível neste contexto.", 10)
     command(server, f"bbiexample join {session} SkillLabA")
     command(server, "bbi inspect SkillLabA")
     wait_log(server, server_log, "sessão " + session, 10)
-    state("PROTECTED", 3)
+    state("protegido", 3)
     command(server, f"bbiexample leave {session} SkillLabA")
-    state("PROTECTED", 4)
+    state("protegido", 4)
     command(server, "fill 63 90 0 65 90 2 minecraft:stone")
     command(server, "tp SkillLabA 64.5 91 0.5")
-    state("UNKNOWN", 5)
+    state("desconhecido", 5)
     command(server, f"bbiexample close {session}")
     print("Native Big Bang Instances API: visitor and member protected, Pulse refused, outside unknown", flush=True)
 
@@ -499,6 +506,7 @@ spawn-protection=0
 """)
     (root / "config/bigbangskills").mkdir(parents=True)
     (root / "config/bigbangskills/pokemon.properties").write_text("mode=active\nclues=true\ncompare-ivs=true\n"
+            + ("experimental-capture=true\n" if args.natural or args.pulse or name in {"safari", "instances"} else "")
             + ("trainer-credit=true\n" if args.battle else "")
             + ("field-route=true\nacampamento=true\n" if args.benefits else "")
             + ("pulso=true\n" if args.pulse or name in {"safari", "instances"} else ""))

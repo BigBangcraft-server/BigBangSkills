@@ -22,6 +22,10 @@ import java.io.IOException;
 import java.util.UUID;
 
 public final class PokemonExtension {
+    private static net.minecraft.network.chat.MutableComponent line(String value) {
+        return Component.literal(value).withStyle(net.minecraft.ChatFormatting.AQUA);
+    }
+
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(PokemonExtension.class);
     private static final String ADAPTER = "com.bigbangcraft.bigbangskills.fabric.pokemon.Cobblemon184";
     private final boolean compatible;
@@ -155,23 +159,23 @@ public final class PokemonExtension {
                     var source = command.getSource();
                     if (adapter == null) return unavailable(source);
                     var player = EntityArgument.getPlayer(command, "jogador");
-                    adapter.context(player).forEach(line -> source.sendSystemMessage(Component.literal(line)));
+                    adapter.context(player).forEach(line -> source.sendSystemMessage(line(line)));
                     return 1;
                 }))));
     }
 
     private int unavailable(CommandSourceStack source) {
-        source.sendSystemMessage(Component.literal("Skills Pokémon indisponíveis."));
+        source.sendSystemMessage(line("Habilidades Pokémon indisponíveis."));
         return 0;
     }
 
     private int compare(ServerPlayer player, int first, int second) {
         if (adapter == null || config == null || !config.breeder() || !config.compareIvs()) {
-            player.sendSystemMessage(Component.literal("Comparação de IVs indisponível."));
+            player.sendSystemMessage(line("Comparação de IVs indisponível."));
             return 0;
         }
         adapter.compare(player, first - 1, second - 1).forEach(
-                line -> player.sendSystemMessage(Component.literal(line)));
+                line -> player.sendSystemMessage(line(line)));
         return 1;
     }
 
@@ -207,7 +211,7 @@ public final class PokemonExtension {
 
     public void appendLink(ServerPlayer player) {
         if (config != null && ClassicGate.access().admits(player.getUUID())) {
-            player.sendSystemMessage(Component.literal("[Pokémon] /skills pokemon")
+            player.sendSystemMessage(line("[Pokémon] /skills pokemon")
                     .withStyle(style -> style.withClickEvent(new net.minecraft.network.chat.ClickEvent(
                             net.minecraft.network.chat.ClickEvent.Action.RUN_COMMAND, "/skills pokemon"))));
         }
@@ -224,7 +228,7 @@ public final class PokemonExtension {
         var current = config;
         var storage = ledger;
         if (current == null || storage == null || (keysOnly && !current.testKeys())) {
-            source.sendSystemMessage(Component.literal("Skills Pokémon indisponíveis."));
+            source.sendSystemMessage(line("Habilidades Pokémon indisponíveis."));
             return 0;
         }
         UUID id = player.getUUID();
@@ -232,19 +236,19 @@ public final class PokemonExtension {
         storage.view(id).whenComplete((rows, failure) -> server.execute(() -> {
             if (server.getPlayerList().getPlayer(id) != player || config != current) return;
             if (failure != null) {
-                player.sendSystemMessage(Component.literal("Progresso Pokémon temporariamente indisponível."));
+                player.sendSystemMessage(line("Progresso Pokémon temporariamente indisponível."));
                 return;
             }
             boolean field = current.activeContext() && current.mode() == PokemonConfig.Mode.ACTIVE
                     && adapter != null && adapter.fieldAvailable(player);
             if (current.testKeys() && selected == null) {
                 String state = field ? "sem resgate" : "somente consulta";
-                player.sendSystemMessage(Component.literal("Chaves de teste · " + state
+                player.sendSystemMessage(line("Chaves de teste · " + state
                         + " · teste1 " + rows.teste1() + " · teste2 " + rows.teste2()
                         + " · marcas " + rows.marks() + "/7"));
                 if (keysOnly) return;
             }
-            player.sendSystemMessage(Component.literal("Pokémon · " + (field ? current.mode().label : "somente observação")));
+            player.sendSystemMessage(line("Pokémon · " + (field ? current.mode().label : "somente observação")));
             for (PokemonSkill skill : PokemonSkill.values()) {
                 if (selected != null && skill != selected) continue;
                 int xp = rows.xp().getOrDefault(skill, 0);
@@ -253,11 +257,21 @@ public final class PokemonExtension {
                 String state = !current.skillEnabled(skill) ? " · desativada"
                         : !field
                             || skill == PokemonSkill.BREEDER && !current.hatchCredit() || skill == PokemonSkill.TRAINER && !current.trainerCredit() ? " · somente observação" : "";
-                player.sendSystemMessage(Component.literal(skill.label + " · nível " + level
-                        + " · " + xp + " XP · faltam " + next + state));
+                player.sendSystemMessage(line(skill.label + " · nível " + level
+                        + " · " + xp + " XP" + (level == 50 ? " · nível máximo" : " · faltam " + next + " XP") + state));
+            }
+            if (selected != null) {
+                player.sendSystemMessage(line(selected.guide()));
+                player.sendSystemMessage(line("Por habilidade, até 2 ações com XP em 60 s e 720 XP ao dia."));
+                if (selected != PokemonSkill.BREEDER) {
+                    var catalog = PokemonSkill.COMMON.stream().map(idName -> idName.substring(idName.indexOf(':') + 1)).toList();
+                    player.sendSystemMessage(line("Selvagens comuns de surgimento natural · " + String.join(", ", catalog)));
+                }
+                if (current.testKeys() && (selected == PokemonSkill.TRAINER || selected == PokemonSkill.RESEARCHER))
+                    player.sendSystemMessage(line("Até 1 marca por minuto. 7 marcas dão uma chave virtual de teste, sem resgate."));
             }
             if (selected == PokemonSkill.RESEARCHER && current.clues()) {
-                player.sendSystemMessage(Component.literal(rows.habitats().isEmpty()
+                player.sendSystemMessage(line(rows.habitats().isEmpty()
                         ? "Atlas · registre uma observação válida para consultar seus habitats."
                         : "Atlas · habitats das fichas confirmadas: " + String.join(", ", rows.habitats())));
             }

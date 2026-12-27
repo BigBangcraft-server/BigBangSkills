@@ -15,6 +15,39 @@ class PokemonLedgerTest {
     @TempDir Path temp;
     private static final Instant TIME = Instant.parse("2026-12-21T18:00:00Z");
 
+    @Test void receiptShowsOnlyCommittedRewardsAndTheCorrectLimit() {
+        UUID owner = UUID.randomUUID();
+        try (var ledger = new PokemonLedger(temp.resolve("receipts.sqlite"), java.util.Set.of(owner), true)) {
+            for (int i = 0; i < 7; i++) {
+                var subject = UUID.randomUUID();
+                var action = new PokemonLedger.Action("battle/" + UUID.randomUUID() + "/" + owner,
+                        PokemonSkill.TRAINER, owner, subject, "species" + i, "plains", TIME.plusSeconds(i * 61L));
+                var receipt = ledger.submitReceipt(action, 10).join();
+                assertEquals(11, receipt.xp());
+                assertEquals(PokemonSkill.level(i * 11), receipt.beforeLevel());
+                assertEquals(PokemonSkill.level((i + 1) * 11), receipt.level());
+                assertEquals((i + 1) % 7, receipt.credit().marks());
+                assertEquals(i == 6 ? "teste1" : null, receipt.credit().key());
+                var replay = ledger.submitReceipt(action, 10).join();
+                assertEquals(PokemonLedger.Result.REPLAY, replay.result());
+                assertNull(replay.credit());
+                assertEquals(0, replay.xp());
+            }
+            assertEquals(1, ledger.view(owner).join().teste1());
+            for (int second : new int[] {0, 1, 2, 62, 63}) {
+                UUID egg = UUID.randomUUID();
+                var action = new PokemonLedger.Action("egg/" + egg, PokemonSkill.BREEDER, owner, egg,
+                        "species", "cobbreeding:egg", TIME.plusSeconds(second));
+                var receipt = ledger.submitReceipt(action, 0).join();
+                assertNull(receipt.credit());
+                assertEquals(second == 2 ? PokemonLedger.Limit.FREQUENCY : second == 63
+                        ? PokemonLedger.Limit.SPECIES : null, receipt.limit());
+                assertEquals(receipt.limit() == null ? 10 : 0, receipt.xp());
+            }
+            assertEquals(30, ledger.view(owner).join().xp().get(PokemonSkill.BREEDER));
+        }
+    }
+
     @Test void headRateUsesOneReceiptAndRespectsDailyRoom() {
         UUID owner = UUID.randomUUID(), other = UUID.randomUUID();
         try (var ledger = new PokemonLedger(temp.resolve("head.sqlite"))) {

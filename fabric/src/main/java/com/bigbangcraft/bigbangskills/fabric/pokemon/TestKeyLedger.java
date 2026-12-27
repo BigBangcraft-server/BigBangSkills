@@ -62,8 +62,11 @@ final class TestKeyLedger {
     }
 
     // Called only inside BEGIN IMMEDIATE. Replay/conflict have already returned without touching this journal.
-    static void record(Connection c, PokemonLedger.Action action, int xp, String day, String week) throws SQLException {
-        if (action.skill() != PokemonSkill.RESEARCHER && action.skill() != PokemonSkill.TRAINER) return;
+    record Credit(int marks, String key) {}
+
+    static Credit record(Connection c, PokemonLedger.Action action, int xp, String day, String week) throws SQLException {
+        if (action.skill() != PokemonSkill.RESEARCHER && action.skill() != PokemonSkill.TRAINER) return null;
+        Credit credit = null;
         String reason;
         String key = null;
         if (!canonical(action)) reason = "INVALID_ROOT";
@@ -78,6 +81,7 @@ final class TestKeyLedger {
             else {
                 reason = "MARK";
                 if ((old.marks() + 1) % 7 == 0) key = (old.keys() + 1) % 4 == 0 ? "teste2" : "teste1";
+                credit = new Credit((old.marks() + 1) % 7, key);
             }
         }
         try (var insert = c.prepareStatement("INSERT INTO pokemon_test_event(root,policy,decision,key_id) VALUES(?,?,?,?)")) {
@@ -87,5 +91,6 @@ final class TestKeyLedger {
             insert.setString(4, key);
             if (insert.executeUpdate() != 1) throw new SQLException("Expected one pilot decision");
         }
+        return credit;
     }
 }
