@@ -26,7 +26,8 @@ Atualizado em 2026-08-11. `PASS` abaixo significa validação executada; build/b
 | SQLite startup/migration | PASS | PASS |
 | Periodic/logout/shutdown persistence | AUTOMATED PASS; gameplay PENDENTE | AUTOMATED PASS; gameplay PENDENTE |
 | Persisted provenance restart | AUTOMATED PASS; gameplay PENDENTE | AUTOMATED PASS; gameplay PENDENTE |
-| `/skills top [skill]` / admin mutations | BUILD PASS; manual PENDENTE | BUILD PASS; manual PENDENTE |
+| Ranking geral, por skill, posições, status e painel | PASS GameTest `rankings` em 27/12/2026 | PASS GameTest `rankings` em 27/12/2026 |
+| Admin mutations | BUILD PASS; manual PENDENTE | BUILD PASS; manual PENDENTE |
 | Vanilla client without mod | PENDENTE | PENDENTE |
 
 Os adapters usam o mesmo `PlayerProgressService`, `GameplayService`, formatter e repository JDBC. A provenance persistente também é common: bitsets por section são gravados em `world/data/bigbangskills-provenance.dat` com escrita assíncrona e fail-closed. Fishing/Taming compartilham as fórmulas comuns; só os pontos de mutação do dano variam por API.

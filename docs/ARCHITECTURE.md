@@ -131,8 +131,11 @@ O adapter registra e localiza mensagens, mas a aplicação valida tudo no common
 ```text
 /skills
 /skills <skill>
-/skills stats
-/skills top [skill]
+/skills stats|status
+/skills top [skill] [página]
+/skills rank [skill]
+/skills recargas
+/skills ajuda
 
 /skillsadmin xp add|remove|set <player> <skill> <amount>
 /skillsadmin level set <player> <skill> <level>
@@ -141,7 +144,7 @@ O adapter registra e localiza mensagens, mas a aplicação valida tudo no common
 /skillsadmin status
 ```
 
-Os comandos admin exigem operador vanilla (`permission level 2`) nos adapters atuais; a API não depende de LuckPerms. IDs e valores são validados, mutações passam pelo `PlayerProgressService` e são registradas em log estruturado com actor/target/skill/valores. Sugestões e permission nodes nomeados continuam integração posterior.
+Os comandos admin exigem operador vanilla (`permission level 2`) nos adapters atuais; a API não depende de LuckPerms. IDs e valores são validados, mutações passam pelo `PlayerProgressService` e são registradas em log estruturado com actor/target/skill/valores. As consultas sugerem nomes de habilidades. Permissões nomeadas continuam como integração posterior.
 
 ## Server-side first
 

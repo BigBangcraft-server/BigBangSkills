@@ -137,9 +137,11 @@ O repositório usa SQL parametrizado, transações curtas, índices em `(skill_i
 
 Produção não depende de `CREATE TABLE IF NOT EXISTS` espalhado pelo startup.
 
-## Leaderboards futuros
+## Classificação clássica
 
-`LeaderboardService` consulta somente snapshots/queries limitadas. Refresh periódico assíncrono, cache com idade e índice dedicado evitam peso em `/skills top`. Tie-breaker determinístico: `total_xp`, `updated_at` e UUID, nesta ordem definida pela política.
+O serviço compartilha uma consulta em andamento e reutiliza o resultado por até 30 segundos no mesmo escopo e lista de acesso. As alterações administrativas invalidam o resultado. A leitura percorre os saldos positivos em lotes de até 512 linhas, com cursor por jogador e habilidade. A cada lote libera o executor SQL para as gravações. A composição dos níveis e a ordenação ocorrem fora da thread de jogo. O custo de memória da classificação é proporcional ao número de saldos positivos habilitados. A paginação de dez jogadores por resposta também alcança posições acima de 100.
+
+O servidor copia os saldos pendentes dos perfis carregados sem falha. Esses valores substituem os saldos das mesmas habilidades retornados pelo banco, inclusive quando o novo valor é zero. Isso evita somar o crédito duas vezes durante uma gravação. A classificação é informativa e não serve de comprovante de recompensa. Veja os [critérios de ordenação](MENU-SKILLS.md#como-a-classificação-funciona).
 
 ## Métricas
 
