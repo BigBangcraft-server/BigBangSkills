@@ -4,6 +4,8 @@ import com.bigbangcraft.bigbangskills.api.*;
 import com.bigbangcraft.bigbangskills.common.ability.*;
 import com.bigbangcraft.bigbangskills.common.config.*;
 import com.bigbangcraft.bigbangskills.common.persistence.PlayerProgressService;
+import com.bigbangcraft.bigbangskills.common.leaderboard.Rankings;
+import com.bigbangcraft.bigbangskills.common.progression.PowerLevelCalculator;
 import com.bigbangcraft.bigbangskills.common.skill.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -53,10 +55,10 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         var profile = service.progress(player.getUUID()).orElse(null);
         if (profile == null) { player.closeContainer(); return; }
         var page = new Page("Habilidades clássicas · Beta", null);
-        long power = profile.skills().values().stream().filter(s -> !SkillRelationships.isChild(s.skillId()))
-                .mapToLong(s -> s.level()).sum();
-        page.info(2, Items.NETHER_STAR, AQUA, "Clássicas · Beta", "Poder " + power, "Sem contar derivadas");
-        page.info(4, Items.BOOK, GOLD, "Guia", "Passe o mouse para ler.", "Clique para ver detalhes.", "Consulte no chat", "/skills texto");
+        long power = PowerLevelCalculator.power(profile, registry);
+        page.button(2, Items.NETHER_STAR, GOLD, "Poder geral · " + power, () -> ranking(null, Items.NETHER_STAR, 1),
+                "Classificação geral", "Soma dos níveis das principais habilitadas.", "/skills top");
+        page.info(4, Items.BOOK, GOLD, "Guia", "Clique para ver detalhes.", "/skills status", "/skills rank", "/skills ajuda");
         if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Cobblemon · Beta", this::tracks, "Ver as quatro trilhas");
         for (int i = 0; i < ORDER.length; i++) {
             var id = SkillId.parse("bigbangskills:" + ORDER[i]);
@@ -135,29 +137,47 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             page.info(slot, locked ? Items.GRAY_DYE : running ? Items.NETHER_STAR : remaining > 0 ? Items.CLOCK : active ? Items.LIGHT_BLUE_DYE : Items.LIME_DYE,
                     locked ? GRAY : remaining > 0 && !running ? YELLOW : active ? AQUA : GREEN, name("bigbangskills.ability." + a.id()), lore.toArray(String[]::new));
         }
-        if (!SkillRelationships.isChild(skill.id())) page.button(44, Items.GOLD_INGOT, GOLD, "Classificação", () -> ranking(skill, icon), "10 melhores por XP");
+        if (PowerLevelCalculator.counts(skill)) page.button(44, Items.GOLD_INGOT, GOLD, "Classificação",
+                () -> ranking(skill, icon, 1), "Posições por XP", "/skills top " + skill.id().path());
         page.show();
     }
 
-    private void ranking(SkillDefinition skill, Item icon) {
-        Runnable back = () -> details(skill, icon);
+    private void ranking(SkillDefinition skill, Item icon, int requested) {
+        Runnable back = skill == null ? this::home : () -> details(skill, icon);
         var loading = loading(back);
         var server = player.getServer();
-        service.leaderboard(skill.id(), ProgressionScope.server("default"), 10).whenComplete((rows, error) ->
-                server.execute(() -> {
-                    if (!loading.current()) return;
-                    var page = new Page("10 melhores · " + name(skill.nameKey()), back);
-                    if (error != null || rows.isEmpty()) page.info(22, Items.PAPER, GRAY, error == null ? "Sem registros" : "Classificação indisponível");
-                    else for (int i = 0; i < rows.size(); i++) {
-                        var row = rows.get(i);
-                        var online = server.getPlayerList().getPlayer(row.playerId());
-                        var username = online != null ? online.getGameProfile().getName()
-                                : server.getProfileCache().get(row.playerId()).map(p -> p.getName()).orElse("Jogador desconectado");
-                        page.info(11 + i % 5 + i / 5 * 9, i < 3 ? Items.GOLD_INGOT : Items.IRON_INGOT,
-                                i < 3 ? GOLD : WHITE, (i + 1) + "º " + username, number(row.totalXp()) + " XP");
-                    }
-                    page.show();
-                }));
+        var access = ClassicGate.access();
+        service.rankings(ProgressionScope.server("default"), access).whenComplete((data, error) -> server.execute(() -> {
+            if (!loading.current() || access != ClassicGate.access()) return;
+            var title = skill == null ? "Poder geral" : name(skill.nameKey());
+            var page = new Page("Top · " + title, back);
+            if (error != null) {
+                System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, "ranking.unavailable", error);
+                page.info(22, Items.PAPER, GRAY, "Classificação indisponível");
+            } else {
+                var board = skill == null ? data.overall() : data.skills().get(skill.id());
+                int index = Math.min(requested, board.pages());
+                int rank = board.position(player.getUUID());
+                var age = Math.max(0, java.time.Duration.between(data.asOf(), Instant.now()).getSeconds());
+                var position = rank == 0 ? "Você ainda não pontuou." : "Sua posição · #" + rank + " de " + board.size();
+                page.info(4, icon, GOLD, "Página " + index + "/" + board.pages(), position, "Atualizado há " + age + " s");
+                if (board.size() == 0) page.info(22, Items.PAPER, GRAY, "Sem registros");
+                int i = 0;
+                for (var row : board.page(index)) {
+                    int place = board.position(row.player());
+                    var username = RankingChat.playerName(server, row.player(), SkillMessages.PT_BR);
+                    var color = row.player().equals(player.getUUID()) ? GREEN : place <= 3 ? GOLD : WHITE;
+                    page.info(11 + i % 5 + i / 5 * 9, place <= 3 ? Items.GOLD_INGOT : Items.IRON_INGOT,
+                            color, place + "º " + username, (skill == null ? "Poder " : "Nível ") + row.level(), number(row.xp()) + " XP");
+                    i++;
+                }
+                if (index > 1) page.button(38, Items.ARROW, AQUA, "Anterior", () -> ranking(skill, icon, index - 1));
+                if (index < board.pages()) page.button(42, Items.ARROW, AQUA, "Próxima", () -> ranking(skill, icon, index + 1));
+                int mine = Math.ceilDiv(rank, Rankings.PAGE_SIZE);
+                if (rank > 0 && mine != index) page.button(44, Items.COMPASS, GREEN, "Minha posição", () -> ranking(skill, icon, mine));
+            }
+            page.show();
+        }));
     }
 
     private Page loading(Runnable back) {
