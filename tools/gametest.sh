@@ -35,7 +35,7 @@ echo 'minecraft:stick=spears' >"$lab/config/bigbangskills/skills/combat-weapons.
 python3 - "$lab/report.xml" <<'PY'
 import sys, xml.etree.ElementTree as xml
 cases = xml.parse(sys.argv[1]).findall(".//testcase")
-expected = {"messages", "gathering", "placedore", "stations", "taming", "salvageswap", "melee",
+expected = {"messages", "rankings", "gathering", "placedore", "stations", "taming", "salvageswap", "melee",
             "fishingandfalls", "projectiles", "repair", "teleport"}
 found = {case.get("name", "").lower().split(".")[-1] for case in cases}
 if not expected <= found or any(len(case) for case in cases):

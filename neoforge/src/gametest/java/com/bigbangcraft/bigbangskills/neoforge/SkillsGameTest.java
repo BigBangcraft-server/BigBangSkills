@@ -66,6 +66,8 @@ public final class SkillsGameTest extends SkillScenarios {
 
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 240)
     public void messages(GameTestHelper h) { scenario_messages(h); }
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 400)
+    public void rankings(GameTestHelper h) { scenario_rankings(h); }
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 240)
     public void gathering(GameTestHelper h) { scenario_gathering(h); }
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 240)

@@ -9,6 +9,9 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.concurrent.CompletableFuture;
+import com.bigbangcraft.bigbangskills.api.ProgressionScope;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -59,6 +62,21 @@ public abstract class SkillScenarios {
             return messages;
         }
 
+        String response(String command) {
+            messages();
+            command(command);
+            return messages().stream().map(m -> m.content().getString()).collect(java.util.stream.Collectors.joining("\n"));
+        }
+
+        void expect(String command, String fragment) {
+            var output = response(command);
+            h.assertTrue(output.contains(fragment), command + " expected " + fragment + ", got " + output);
+        }
+
+        void slot(int index) { player.containerMenu.clicked(index, 0, ClickType.PICKUP, player); }
+
+        String title(int index) { return player.containerMenu.getSlot(index).getItem().getHoverName().getString(); }
+
         void xp(String skill, String expected) {
             var amount = progress.get(SkillId.parseUserInput(skill)).totalXp();
             h.assertTrue(amount.compareTo(new BigDecimal(expected)) == 0, skill + " expected " + expected + ", got " + amount);
@@ -71,6 +89,10 @@ public abstract class SkillScenarios {
     }
 
     private void run(GameTestHelper h, Consumer<Session> test) {
+        run(h, session -> CompletableFuture.completedFuture(null), test);
+    }
+
+    private void run(GameTestHelper h, java.util.function.Function<Session, CompletableFuture<?>> prepare, Consumer<Session> test) {
         var level = h.getLevel();
         var server = level.getServer();
         var id = UUID.randomUUID();
@@ -84,18 +106,96 @@ public abstract class SkillScenarios {
         player.setPos(Vec3.atCenterOf(h.absolutePos(new BlockPos(1, 2, 1))));
         player.setNoGravity(true);
         var service = field("progress", PlayerProgressService.class);
+        var ready = new CompletableFuture<Session>();
         h.startSequence().thenWaitUntil(() -> h.assertTrue(service.progress(id).isPresent(), "SQL profile not loaded"))
+                .thenExecute(() -> {
+                    var session = new Session(this, h, player, channel, service.progress(id).orElseThrow());
+                    session.messages();
+                    prepare.apply(session).whenComplete((ignored, failure) -> {
+                        if (failure == null) ready.complete(session);
+                        else ready.completeExceptionally(failure);
+                    });
+                })
+                .thenWaitUntil(() -> h.assertTrue(ready.isDone(), "SQL setup did not complete"))
                 .thenExecute(() -> {
                     try {
                         h.assertTrue(ClassicGate.allows(player), "Survival session rejected");
-                        var session = new Session(this, h, player, channel, service.progress(id).orElseThrow());
-                        session.messages();
-                        test.accept(session);
+                        test.accept(ready.join());
                     } finally {
                         server.getPlayerList().remove(player);
                         channel.finishAndReleaseAll();
                     }
                 }).thenSucceed();
+    }
+
+    protected void scenario_rankings(GameTestHelper h) {
+        var service = field("progress", PlayerProgressService.class);
+        var scope = ProgressionScope.server("default");
+        var swords = SkillId.parseUserInput("swords");
+        run(h, s -> {
+            var server = s.player().getServer();
+            var writes = new ArrayList<CompletableFuture<PlayerProgressService.AdminResult>>();
+            for (int i = 1; i <= 11; i++) {
+                var id = UUID.randomUUID();
+                if (server.getProfileCache() != null) server.getProfileCache().add(new GameProfile(id, "Offline" + i));
+                writes.add(service.adminSet(id, swords, BigDecimal.valueOf(50000 + i), scope, "game_test").toCompletableFuture());
+            }
+            return CompletableFuture.allOf(writes.toArray(CompletableFuture[]::new)).thenComposeAsync(n -> {
+                h.assertTrue(writes.stream().allMatch(f -> f.join().accepted()), "Offline setup rejected");
+                var change = service.adminSet(s.player().getUUID(), swords, new BigDecimal("5000000"), scope, "game_test");
+                h.assertTrue(change.toCompletableFuture().getNow(null).accepted(), "Online setup rejected");
+                s.messages();
+                s.command("skills top");
+                return service.rankings(scope, ClassicGate.access());
+            }, server);
+        }, s -> {
+            var player = s.player();
+            var name = player.getGameProfile().getName();
+            boolean cache = player.getServer().getProfileCache() != null;
+            var second = cache ? "Offline11" : "Jogador desconectado";
+            var cold = s.messages();
+            h.assertTrue(cold.stream().anyMatch(m -> m.content().getString().contains("Top · Poder geral")), "General top missing " + cold);
+            h.assertTrue(cold.stream().anyMatch(m -> m.content().getString().startsWith("#1 " + name + " · Poder ")), "Wrong leader");
+            for (var command : List.of("skills top espada", "bigbangskills top espadas", "mctop swords", "status top ESPADA",
+                    "bbs top bigbangskills:swords", "skills stats top espada")) {
+                var output = s.response(command);
+                h.assertTrue(output.contains("Top · Espadas · 1/") && output.contains("#1 " + name)
+                        && output.contains("#2 " + second) && output.contains("50011 XP") && output.contains("Sua posição · #1")
+                        && output.contains("Próxima"), command + " unexpected " + output);
+            }
+            s.expect("mctop 2", "Poder geral · 2/");
+            s.expect("skills top espada 2", "50002 XP");
+            s.expect("skills top mineração", "Top · Mineração");
+            s.expect("skills top fundição", "Mineração + Reparo");
+            s.expect("skills top espada 0", "Use /skills top");
+            s.expect("skills top espada 999999999999999", "Use /skills top");
+            s.expect("skills top 9999", "Escolha uma página");
+            s.expect("skills top inexistente", "não encontrada");
+            s.expect("skills rank espada", "Espadas · #1");
+            s.expect("mcrank", "Poder geral · #1");
+            s.expect("mcstats", name + " · Poder ");
+            s.expect("skills status", "Espadas ");
+            s.expect("skills espada", "XP total");
+            s.expect("skills recargas", "Recargas de habilidades");
+            s.expect("skills ajuda", "/skills top");
+            s.command("bigbangskills");
+            h.assertTrue(s.title(2).contains("Poder geral"), "Missing general rank");
+            s.slot(2);
+            h.assertTrue(s.title(11).equals("1º " + name), "General ranking mismatch " + s.title(11));
+            s.slot(42);
+            h.assertTrue(s.title(4).contains("Página 2/") && s.title(44).equals("Minha posição"), "Next page");
+            s.slot(38);
+            h.assertTrue(s.title(4).contains("Página 1/"), "Previous page");
+            s.slot(36);
+            s.slot(19);
+            s.slot(44);
+            h.assertTrue(s.title(12).equals("2º " + second), "Swords ranking mismatch " + s.title(12));
+            s.slot(42);
+            s.slot(44);
+            h.assertTrue(s.title(11).equals("1º " + name), "Own position");
+            player.closeContainer();
+            s.xp("swords", "5000000");
+        });
     }
 
     private <T> T field(String name, Class<T> type) {
