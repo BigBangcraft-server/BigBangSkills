@@ -44,7 +44,10 @@ import com.bigbangcraft.bigbangskills.common.skill.FishingShakeEngine;
 import com.bigbangcraft.bigbangskills.common.skill.TamingEngine;
 import com.bigbangcraft.bigbangskills.common.skill.HerbalismEngine;
 import com.bigbangcraft.bigbangskills.common.ability.AbilityService;
-import com.bigbangcraft.bigbangskills.common.ability.AbilityType;
+import com.bigbangcraft.bigbangskills.platform.AbilityActivation;
+import com.bigbangcraft.bigbangskills.platform.SkillChat;
+import com.bigbangcraft.bigbangskills.platform.StationConfirmation;
+import net.minecraft.ChatFormatting;
 import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
 import com.bigbangcraft.bigbangskills.persistence.DatabaseConfig;
 import com.bigbangcraft.bigbangskills.persistence.JdbcProgressRepository;
@@ -161,8 +164,8 @@ public final class NeoForgeBootstrap {
     private final Map<UUID, Integer> trickShotBounces = new java.util.WeakHashMap<>();
     private final java.util.Set<UUID> eligibleFishing = ConcurrentHashMap.newKeySet();
     private final Map<UUID, ArrowOrigin> arrowOrigins = new ConcurrentHashMap<>();
-    private final Map<UUID, PendingSalvage> pendingSalvages = new ConcurrentHashMap<>();
-    private final Map<UUID, PendingSalvage> pendingRepairs = new ConcurrentHashMap<>();
+    private final Map<UUID, StationConfirmation> pendingSalvages = new ConcurrentHashMap<>();
+    private final Map<UUID, StationConfirmation> pendingRepairs = new ConcurrentHashMap<>();
     private final Map<UUID, Long> acrobaticsTeleportCooldowns = new ConcurrentHashMap<>();
 
     public NeoForgeBootstrap() {
@@ -201,24 +204,23 @@ public final class NeoForgeBootstrap {
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onFished);
         NeoForge.EVENT_BUS.addListener(this::onFoodFinished);
         NeoForge.EVENT_BUS.addListener(this::onAnvilRepair);
-        NeoForge.EVENT_BUS.addListener(this::onAnimalTame);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onAnimalTame);
         NeoForge.EVENT_BUS.addListener(this::onLeftClickBlock);
+        NeoForge.EVENT_BUS.addListener(this::onSalvageBlock);
         NeoForge.EVENT_BUS.addListener(this::onRightClickBlock);
         NeoForge.EVENT_BUS.addListener(this::onRightClickItem);
         NeoForge.EVENT_BUS.addListener(this::onRightClickEmpty);
         NeoForge.EVENT_BUS.addListener(this::onAttackEntity);
-        NeoForge.EVENT_BUS.addListener(this::onSalvageBlock);
-        NeoForge.EVENT_BUS.addListener(this::onFall);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, this::onFall);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::registerCommands);
     }
 
     public static void recordSmelting(ServerPlayer player, ItemStack output) {
-        var furnace = CURRENT_SMELTING_FURNACE.get();
-        if (furnace == null || !ClassicGate.allows(player, furnace.getLevel(), furnace.getBlockPos())) return;
         var instance = INSTANCE;
         if (instance != null) {
-            var outputPath = BuiltInRegistries.ITEM.getKey(output.getItem()).getPath();
+            var outputId = BuiltInRegistries.ITEM.getKey(output.getItem());
+            var outputPath = "minecraft".equals(outputId.getNamespace()) ? outputId.getPath() : outputId.toString();
             var action = switch (outputPath) {
                 case "iron_ingot" -> "raw_iron";
                 case "gold_ingot" -> "raw_gold";
@@ -548,6 +550,8 @@ public final class NeoForgeBootstrap {
             var current = server.getPlayerList().getPlayer(id);
             if (current != null && current != leaving) return;
             notifications.clear(id);
+            pendingRepairs.remove(id);
+            pendingSalvages.remove(id);
             abilities.clear(id);
             acrobaticsTeleportCooldowns.remove(id);
             if (progress != null) progress.unload(id);
@@ -557,7 +561,7 @@ public final class NeoForgeBootstrap {
     private void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
         if (event.isCanceled() || !(event.getEntity() instanceof ServerPlayer player)) return;
         var state = event.getPlacedBlock();
-        if (trackedSkillBlock(state)) {
+        if (trackedSkillBlock(state) && !(state.is(BlockTags.CROPS) && !herbalismMature(state))) {
             var pos = event.getPos();
             if (provenance != null) provenance.markPlaced(new BlockKey(worldId(player), pos.getX(), pos.getY(), pos.getZ()));
         }
@@ -607,15 +611,26 @@ public final class NeoForgeBootstrap {
                 || player instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
         if (!attempt.authorized() || !ClassicGate.allows(player, player.level(), pos)) return;
         var result = progress == null ? null : progress.blockBreak(action);
-        if (result != null && result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(player, feedback));
-        else if (result != null && "profile_loading_queued".equals(result.reason())) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.queued", SkillMessages.locale(player.clientInformation().language()))));
-        else if (result != null) notifications.profileWarning(player.getUUID(), result.reason(), Instant.now())
-                .ifPresent(keyName -> player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                        SkillMessages.text(keyName, SkillMessages.locale(player.clientInformation().language())))));
+        if (result != null && result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(player, feedback));
+        else if (result != null && "profile_loading_queued".equals(result.reason())) {
+            if (notifications.notifyQueued(player.getUUID(), Instant.now()))
+                SkillChat.bar(player, ChatFormatting.YELLOW, "profile.queued");
+        } else if (result != null) notifications.profileWarning(player.getUUID(), result.reason(), Instant.now())
+                .ifPresent(keyName -> SkillChat.bar(player, ChatFormatting.RED, keyName));
         if (result == null || !result.accepted()) return;
         var effect = result.blockEffect();
         if (effect != null && effect.abilityDurabilityCost()) player.getMainHandItem().hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
-        if (effect != null && effect.extraDrops() > 0) event.getDrops().forEach(drop -> drop.getItem().grow(drop.getItem().getCount() * effect.extraDrops()));
+        if (effect != null && effect.extraDrops() > 0) {
+            // Append copies only of the original drops. Growing a full stack can exceed the item limit.
+            for (var original : java.util.List.copyOf(event.getDrops())) {
+                for (int i = 0; i < effect.extraDrops(); i++) {
+                    var bonus = new net.minecraft.world.entity.item.ItemEntity(event.getLevel(),
+                            original.getX(), original.getY(), original.getZ(), original.getItem().copy());
+                    bonus.setDefaultPickUpDelay();
+                    event.getDrops().add(bonus);
+                }
+            }
+        }
         if (effect != null && effect.chainBreaks() > 0) chainBreak(player, pos, event.getState(), effect);
         var active = effect != null && effect.chainBreaks() == 8 && effect.chainSameType();
         if (result.skillId().path().equals("excavation")) addExcavationTreasures(player, event.getState(), active, drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
@@ -714,13 +729,15 @@ public final class NeoForgeBootstrap {
                     }
                 }
                 var acrobaticsSkill = SkillId.parse("bigbangskills:acrobatics");
-                if (event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow
-                        && skillConfig.rule(SkillId.parse("bigbangskills:unarmed")).enabled()
+                boolean againstPlayer = attacker(event.getSource()) != null;
+                boolean attack = event.getSource().getEntity() != null && event.getSource().getEntity() != victim;
+                if (attack && event.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow
+                        && skillConfig.rule(SkillId.parse("bigbangskills:unarmed")).allowsCombat(againstPlayer)
                         && combat.arrowDeflect(profile)) {
                     event.setCanceled(true);
                     return;
                 }
-                if (skillConfig.rule(acrobaticsSkill).enabled()
+                if (attack && skillConfig.rule(acrobaticsSkill).allowsCombat(againstPlayer)
                         && !(event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_LIGHTNING) && formulas.value("acrobatics.prevent_dodge_lightning") > 0)) {
                     var dodge = acrobatics.resolveDodge(profile, event.getAmount(), event.getEntity().getHealth());
                     if (dodge.dodgeTriggered()) {
@@ -798,7 +815,7 @@ public final class NeoForgeBootstrap {
         if (!result.accepted()) return;
         if (pending.target().isAlive()) applyCombatEffect(attacker, pending.target(), resolution.effect(), event.getSource(),
                 event.getNewDamage(), skillConfig.rule(result.skillId()).pvp());
-        notifications.recordXp(attacker.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(attacker, feedback));
+        notifications.recordXp(attacker.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(attacker, feedback));
     }
 
     private void onLivingDeath(LivingDeathEvent event) {
@@ -816,7 +833,7 @@ public final class NeoForgeBootstrap {
 
     public static boolean tryTrickShot(net.minecraft.world.entity.projectile.AbstractArrow arrow, net.minecraft.world.phys.BlockHitResult hit) {
         var instance = INSTANCE;
-        if (instance == null || !(arrow.getOwner() instanceof ServerPlayer player) || !(arrow.getWeaponItem().getItem() instanceof CrossbowItem)
+        if (instance == null || !(arrow.getOwner() instanceof ServerPlayer player) || !(arrow.getWeaponItem() != null && arrow.getWeaponItem().getItem() instanceof CrossbowItem)
                 || instance.progress == null) return false;
         if (blockedShot(arrow) || !ClassicGate.allows(player, arrow) || !ClassicGate.area(arrow.level(), hit.getBlockPos())) return false;
         var skill = SkillId.parse("bigbangskills:crossbows");
@@ -931,10 +948,11 @@ public final class NeoForgeBootstrap {
 
     private void chainBreak(ServerPlayer player, net.minecraft.core.BlockPos origin, BlockState original, BlockBreakEffect effect) {
         // Match Fabric until per-position protection is available.
-        if (!Boolean.getBoolean("bigbangskills.testing.allowUnprotectedChains")) return;
+        if (!SkillConfig.chainsEnabled()) return;
         var level = player.serverLevel();
         if (provenance == null || !provenance.reliable()) return;
-        var treeFeller = effect.chainSameType();
+        var treeFeller = effect.chainSameType() && (original.is(BlockTags.LOGS) || original.is(WOODCUTTING)
+                || gameplay.hasBlockXp(SkillId.parse("bigbangskills:woodcutting"), BuiltInRegistries.BLOCK.getKey(original.getBlock()).toString()));
         if (treeFeller && formulas.value("woodcutting.tree_feller_sounds") > 0) player.level().playSound(null, origin, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 1.0F, 1.0F);
         var woodcutting = SkillId.parse("bigbangskills:woodcutting");
         var woodcuttingLevel = progress == null ? 0 : progress.progress(player.getUUID()).map(value -> value.get(woodcutting) == null ? 0 : value.get(woodcutting).level()).orElse(0);
@@ -1265,8 +1283,12 @@ public final class NeoForgeBootstrap {
 
     private void onAnimalTame(AnimalTameEvent event) {
         if (event.isCanceled() || !(event.getTamer() instanceof ServerPlayer player)) return;
-        if (!ClassicGate.allows(player, event.getAnimal())) return;
-        var id = BuiltInRegistries.ENTITY_TYPE.getKey(event.getAnimal().getType()).toString();
+        if (!ClassicGate.allows(player, event.getAnimal()) || event.getAnimal().getTags().contains("bigbangskills_cotw")) return;
+        if (event.getAnimal() instanceof net.minecraft.world.entity.TamableAnimal pet && (pet.isTame() || pet.getOwnerUUID() != null)
+                || event.getAnimal() instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse
+                        && (horse.isTamed() || horse.getOwnerUUID() != null)) return;
+        var key = BuiltInRegistries.ENTITY_TYPE.getKey(event.getAnimal().getType());
+        var id = "minecraft".equals(key.getNamespace()) ? key.getPath() : key.toString();
         awardActivity(player, SkillId.parse("bigbangskills:taming"), "animal_taming." + id, com.bigbangcraft.bigbangskills.api.XpSource.TAMING, false, true);
     }
 
@@ -1283,13 +1305,14 @@ public final class NeoForgeBootstrap {
             player.level().getServer().execute(() -> markFluidPlacement(player.level(), target));
         }
         if (!ClassicGate.allows(player, event.getLevel(), event.getPos())) return;
+        if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;
         if (remoteBlastMining(player, event.getPos(), event.getLevel())) { event.setCanceled(true); return; }
         if (activateBlockAbility(player, event.getLevel().getBlockState(event.getPos()))) event.setCanceled(true);
     }
 
     private void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         if (event.isCanceled() || !(event.getEntity() instanceof ServerPlayer player)) return;
-        if (activateItemAbility(player)) event.setCanceled(true);
+        if (event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND && activateItemAbility(player)) event.setCanceled(true);
     }
 
     private void onRightClickEmpty(PlayerInteractEvent.RightClickEmpty event) {
@@ -1314,7 +1337,7 @@ public final class NeoForgeBootstrap {
         var skill = SkillId.parse("bigbangskills:taming");
         var profile = progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("taming.call_of_the_wild")).findFirst().orElse(null);
-        if (profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel() || !skillConfig.rule(skill).enabled()) return false;
+        if (!skillConfig.rule(skill).enabled() || profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel() || !skillConfig.rule(skill).enabled()) return false;
         var owned = world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, player.getBoundingBox().inflate(64), entity -> entity.getType() == type &&
                 ((entity instanceof net.minecraft.world.entity.TamableAnimal tame && tame.getOwner() == player) ||
                         (entity instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse && horse.isTamed() && player.getUUID().equals(horse.getOwnerUUID())))).size();
@@ -1348,7 +1371,7 @@ public final class NeoForgeBootstrap {
         var skill = SkillId.parse("bigbangskills:unarmed");
         var profile = progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("unarmed.block_cracker")).findFirst().orElse(null);
-        if (profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel() || !skillConfig.rule(skill).enabled()) return false;
+        if (!skillConfig.rule(skill).enabled() || profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel() || !skillConfig.rule(skill).enabled()) return false;
         var block = world.getBlockState(pos).getBlock();
         var replacement = switch (BuiltInRegistries.BLOCK.getKey(block).getPath()) {
             case "stone_bricks" -> "cracked_stone_bricks";
@@ -1374,22 +1397,25 @@ public final class NeoForgeBootstrap {
         var skill = SkillId.parse("bigbangskills:taming");
         var profile = progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("taming.beast_lore")).findFirst().orElse(null);
-        if (profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel()) return false;
+        if (!skillConfig.rule(skill).enabled() || profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel()) return false;
         var animal = (net.minecraft.world.entity.LivingEntity) entity;
         var owner = entity instanceof net.minecraft.world.entity.TamableAnimal tame ? tame.getOwnerUUID()
                 : ((net.minecraft.world.entity.animal.horse.AbstractHorse) entity).getOwnerUUID();
-        var message = "Beast Lore: health " + animal.getHealth() + "/" + animal.getMaxHealth() + (owner == null ? "" : " owner=" + owner);
+        var locale = SkillChat.locale(player);
+        var message = SkillMessages.text("beast.health", locale, animal.getHealth(), animal.getMaxHealth());
+        if (owner != null) message += " · " + SkillMessages.text("beast.owner", locale, playerName(player.getServer(), owner, locale));
         if (entity instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse
                 && !(horse instanceof net.minecraft.world.entity.animal.horse.Llama)) {
             var speed = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
             var jump = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.JUMP_STRENGTH);
-            if (speed != null) message += " speed=" + speed.getValue() * 43;
+            if (speed != null) message += " · " + SkillMessages.text("beast.speed", locale, speed.getValue() * 43);
             if (jump != null) {
                 var value = jump.getValue();
-                message += " jump=" + (-0.1817584952 * Math.pow(value, 3) + 3.689713992 * Math.pow(value, 2) + 2.128599134 * value - 0.343930367);
+                message += " · " + SkillMessages.text("beast.jump", locale,
+                        -0.1817584952 * Math.pow(value, 3) + 3.689713992 * Math.pow(value, 2) + 2.128599134 * value - 0.343930367);
             }
         }
-        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(message));
+        player.displayClientMessage(SkillChat.line(message, ChatFormatting.AQUA), true);
         return true;
     }
 
@@ -1400,19 +1426,19 @@ public final class NeoForgeBootstrap {
         if (!ClassicGate.allows(player, event.getLevel(), event.getPos())) return;
         if (herbalismInteraction(player, event.getItemStack(), event.getPos(), event.getLevel())) { event.setCanceled(true); return; }
         var blockId = BuiltInRegistries.BLOCK.getKey(event.getLevel().getBlockState(event.getPos()).getBlock()).toString();
-        if (blockId.equals(formulas.repairAnvilBlock()) && repair(player, event.getItemStack())) { event.setCanceled(true); return; }
+        if (blockId.equals(formulas.repairAnvilBlock()) && repair(player, event.getItemStack(), event.getPos(), event.getHand())) { event.setCanceled(true); return; }
         if (!blockId.equals(formulas.salvageAnvilBlock())) return;
         if (!skillConfig.rule(SkillId.parse("bigbangskills:salvage")).enabled()) return;
         var stack = event.getItemStack();
         var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         var rule = itemTables.salvageRule(itemId);
-        if (rule == null || !stack.isDamageableItem()) return;
+        if (rule == null || stack.getCount() != 1 || !stack.isDamageableItem()) return;
         event.setCanceled(true);
         var profile = progress == null ? null : progress.progress(player.getUUID()).orElse(null);
         if (profile == null) return;
-        if (!confirmSalvage(player, stack, event.getLevel())) return;
+        if (!confirmSalvage(player, event.getPos(), event.getHand())) return;
         var result = salvage.resolve(profile, itemId, stack.getDamageValue(), stack.getMaxDamage(), rule, stack.isEnchanted());
-        if (!result.accepted()) { if (formulas.value("salvage.messages_enabled") > 0) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("salvage.unavailable", SkillMessages.locale(player.clientInformation().language()), result.reason()))); return; }
+        if (!result.accepted()) { if (formulas.value("salvage.messages_enabled") > 0) SkillChat.bar(player, ChatFormatting.RED, "salvage." + result.reason(), rule.minimumLevel()); return; }
         var material = BuiltInRegistries.ITEM.get(ResourceLocation.parse(rule.resultId()));
         if (material == null || material == net.minecraft.world.item.Items.AIR) return;
         var arcaneBooks = arcaneSalvageDrops(stack, profile);
@@ -1422,7 +1448,7 @@ public final class NeoForgeBootstrap {
         if (formulas.value("salvage.use_sounds_enabled") > 0) event.getLevel().playSound(null, event.getPos(), SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 1.0F, 1.0F);
     }
 
-    private boolean repair(ServerPlayer player, ItemStack stack) {
+    private boolean repair(ServerPlayer player, ItemStack stack, net.minecraft.core.BlockPos pos, net.minecraft.world.InteractionHand hand) {
         var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         var tableRule = itemTables.repairRule(itemId);
         var category = tableRule == null ? null : tableRule.category();
@@ -1430,12 +1456,15 @@ public final class NeoForgeBootstrap {
         if (stack.getCount() != 1 || stack.getDamageValue() <= 0) return true;
         var profile = progress == null ? null : progress.progress(player.getUUID()).orElse(null);
         if (profile == null) return true;
-        if (!confirmRepair(player, stack)) return true;
+        if (!confirmRepair(player, pos, hand)) return true;
         var materialId = com.bigbangcraft.bigbangskills.common.skill.RepairEngine.materialItem(category, itemId);
         var material = materialId == null ? null : BuiltInRegistries.ITEM.get(ResourceLocation.parse(materialId));
         var skill = SkillId.parse("bigbangskills:repair");
         var materialStack = material == null || material == net.minecraft.world.item.Items.AIR ? null : repairMaterialStack(player, material);
-        if (materialStack == null) return true;
+        if (materialStack == null) {
+            if (formulas.value("repair.messages_enabled") > 0) SkillChat.bar(player, ChatFormatting.RED, "repair.material");
+            return true;
+        }
         var state = profile.get(skill);
         if (state == null || !skillConfig.rule(skill).enabled()) return true;
         var quantity = tableRule.minimumQuantity() > 0 ? tableRule.minimumQuantity() : com.bigbangcraft.bigbangskills.common.skill.RepairEngine.minimumQuantity(itemId);
@@ -1463,35 +1492,26 @@ public final class NeoForgeBootstrap {
         return null;
     }
 
-    private boolean confirmRepair(ServerPlayer player, ItemStack stack) {
+    private boolean confirmRepair(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.InteractionHand hand) {
         if (formulas.value("repair.confirmation_required") <= 0) return true;
-        var now = player.level().getGameTime();
-        var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        var previous = pendingRepairs.get(player.getUUID());
-        if (previous != null && previous.itemId().equals(itemId) && previous.damage() == stack.getDamageValue() && previous.expiresAt() >= now) {
-            pendingRepairs.remove(player.getUUID());
-            return true;
-        }
-        pendingRepairs.put(player.getUUID(), new PendingSalvage(itemId, stack.getDamageValue(), now + 60));
-        if (formulas.value("repair.messages_enabled") > 0) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("repair.confirm", SkillMessages.locale(player.getLanguage()))));
+        var next = StationConfirmation.capture(player, pos, hand);
+        var previous = pendingRepairs.remove(player.getUUID());
+        if (previous != null && previous.confirms(next)) return true;
+        pendingRepairs.put(player.getUUID(), next);
+        if (formulas.value("repair.messages_enabled") > 0) SkillChat.bar(player, ChatFormatting.YELLOW, "repair.confirm");
         return false;
     }
 
-    private boolean confirmSalvage(ServerPlayer player, ItemStack stack, net.minecraft.world.level.Level world) {
+    private boolean confirmSalvage(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.InteractionHand hand) {
         if (formulas.value("salvage.confirmation_required") <= 0) return true;
-        var now = world.getGameTime();
-        var itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        var previous = pendingSalvages.get(player.getUUID());
-        if (previous != null && previous.itemId().equals(itemId) && previous.damage() == stack.getDamageValue() && previous.expiresAt() >= now) {
-            pendingSalvages.remove(player.getUUID());
-            return true;
-        }
-        pendingSalvages.put(player.getUUID(), new PendingSalvage(itemId, stack.getDamageValue(), now + 60));
-        if (formulas.value("salvage.messages_enabled") > 0) player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("salvage.confirm", SkillMessages.locale(player.clientInformation().language()))));
+        var next = StationConfirmation.capture(player, pos, hand);
+        var previous = pendingSalvages.remove(player.getUUID());
+        if (previous != null && previous.confirms(next)) return true;
+        pendingSalvages.put(player.getUUID(), next);
+        if (formulas.value("salvage.messages_enabled") > 0) SkillChat.bar(player, ChatFormatting.YELLOW, "salvage.confirm");
         return false;
     }
 
-    private record PendingSalvage(String itemId, int damage, long expiresAt) {}
 
     private java.util.List<ItemStack> arcaneSalvageDrops(ItemStack stack, com.bigbangcraft.bigbangskills.common.progression.PlayerProgress profile) {
         var skill = SkillId.parse("bigbangskills:salvage");
@@ -1514,6 +1534,7 @@ public final class NeoForgeBootstrap {
     }
 
     private void onFall(LivingFallEvent event) {
+        if (event.isCanceled() || !(event.getDamageMultiplier() > 0) || !Float.isFinite(event.getDistance())) return;
         if (!ClassicGate.allows(event.getEntity())) return;
         if (!(event.getEntity() instanceof ServerPlayer player) || progress == null) return;
         var profile = progress.progress(player.getUUID()).orElse(null);
@@ -1527,7 +1548,11 @@ public final class NeoForgeBootstrap {
         var cooldown = acrobaticsTeleportCooldowns.computeIfPresent(player.getUUID(), (id, until) -> until > System.currentTimeMillis() ? until : null);
         var result = cooldown == null ? progress.award(new SkillAwardAction(player.getUUID(), skill, amount,
                 com.bigbangcraft.bigbangskills.api.XpSource.FALL, "fall", ProgressionScope.server("default"), true, false, false, true)) : null;
-        if (result != null && result.accepted() && effect.rollTriggered()) event.setDamageMultiplier((float) effect.damageMultiplier());
+        if (result != null && result.accepted()) {
+            notifications.recordXp(player.getUUID(), skill, result.amount(), result.previousLevel(), result.currentLevel(), Instant.now())
+                    .forEach(feedback -> SkillChat.feedback(player, feedback));
+            if (effect.rollTriggered()) event.setDamageMultiplier(event.getDamageMultiplier() * (float) effect.damageMultiplier());
+        }
     }
 
     private void awardActivity(ServerPlayer player, SkillId skill, String action, com.bigbangcraft.bigbangskills.api.XpSource source, boolean pvp, boolean pve) {
@@ -1539,7 +1564,7 @@ public final class NeoForgeBootstrap {
     private void awardActivity(ServerPlayer player, SkillId skill, BigDecimal amount, com.bigbangcraft.bigbangskills.api.XpSource source, boolean pvp, boolean pve, String reason) {
         if (progress == null || amount.signum() <= 0) return;
         var result = progress.award(new SkillAwardAction(player.getUUID(), skill, amount, source, reason, ProgressionScope.server("default"), true, false, pvp, pve));
-        if (result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> sendFeedback(player, feedback));
+        if (result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(player, feedback));
     }
 
     private void addExcavationTreasures(ServerPlayer player, BlockState state, boolean abilityActive, java.util.function.Consumer<ItemStack> drops) {
@@ -1665,7 +1690,7 @@ public final class NeoForgeBootstrap {
         if (ownerOf(source.getEntity()) == owner) return SkillId.parse("bigbangskills:taming");
         if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.ThrownTrident) return SkillId.parse("bigbangskills:tridents");
         if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow) {
-            return arrow.getWeaponItem().getItem() instanceof CrossbowItem
+            return arrow.getWeaponItem() != null && arrow.getWeaponItem().getItem() instanceof CrossbowItem
                     ? SkillId.parse("bigbangskills:crossbows")
                     : SkillId.parse("bigbangskills:archery");
         }
@@ -1717,7 +1742,7 @@ public final class NeoForgeBootstrap {
                 });
         skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendSkill(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"))));
-        skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"))))));
+        skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"), true)))));
         skillsCommand.then(Commands.literal("top").executes(context -> sendTop(context.getSource(), "mining")).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> sendTop(context.getSource(), StringArgumentType.getString(context, "skill")))));
         dispatcher.register(skillsCommand);
         dispatcher.register(adminCommands());
@@ -1738,12 +1763,13 @@ public final class NeoForgeBootstrap {
     }
 
     private int sendStatus(CommandSourceStack source) {
-        if (progress == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("BigBangSkills: runtime unavailable")); return 0; }
-        PersistenceStatusFormatter.format(progress.status(), Clock.systemUTC()).forEach(line -> source.sendSystemMessage(net.minecraft.network.chat.Component.literal(line)));
+        if (progress == null) { SkillChat.message(source, ChatFormatting.RED, "runtime.unavailable"); return 0; }
+        PersistenceStatusFormatter.format(progress.status(), Clock.systemUTC(), SkillChat.locale(source))
+                .forEach(line -> source.sendSystemMessage(SkillChat.line(line, ChatFormatting.AQUA)));
         var tracker = provenance;
         if (tracker != null) {
-            source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Provenance sections: " + tracker.sectionCount()));
-            source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Provenance positions: " + tracker.size()));
+            SkillChat.message(source, ChatFormatting.AQUA, "status.sections", tracker.sectionCount());
+            SkillChat.message(source, ChatFormatting.AQUA, "status.positions", tracker.size());
         }
         return 1;
     }
@@ -1752,34 +1778,46 @@ public final class NeoForgeBootstrap {
         try {
             RuntimePersistenceConfig.loadOrCreate(Path.of("config", "bigbangskills", "runtime.properties"));
             DatabaseConfig.loadOrCreate(Path.of("config", "bigbangskills", "database.properties"));
-            source.sendSystemMessage(net.minecraft.network.chat.Component.literal("BigBangSkills configuration validated; restart-required settings were not applied live."));
+            SkillChat.message(source, ChatFormatting.GREEN, "reload.success");
+            SkillChat.message(source, ChatFormatting.YELLOW, "reload.restart");
             return 1;
         } catch (Exception failure) {
-            source.sendSystemMessage(net.minecraft.network.chat.Component.literal("BigBangSkills reload failed: " + failure.getMessage()));
+            System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, "reload.failed", failure); SkillChat.message(source, ChatFormatting.RED, "reload.failed");
             return 0;
         }
     }
 
     private int sendTop(CommandSourceStack source, String requested) {
-        if (progress == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("BigBangSkills: runtime unavailable")); return 0; }
+        if (progress == null) { SkillChat.message(source, ChatFormatting.RED, "runtime.unavailable"); return 0; }
         var skill = parseSkill(requested);
-        if (skill == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Unknown skill: " + requested)); return 0; }
+        if (skill == null || skills.get(skill).isEmpty()) { SkillChat.message(source, ChatFormatting.RED, "skill.not_found", requested); return 0; }
+        if (com.bigbangcraft.bigbangskills.common.skill.SkillRelationships.isChild(skill)) {
+            SkillChat.message(source, ChatFormatting.YELLOW, "ranking.derived");
+            return 0;
+        }
         progress.leaderboard(skill, ProgressionScope.server("default"), 10).whenComplete((rows, failure) -> source.getServer().execute(() -> {
-            if (failure != null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Leaderboard unavailable: " + failure.getMessage())); return; }
-            source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Top " + skill.path()));
-            for (var i = 0; i < rows.size(); i++) source.sendSystemMessage(net.minecraft.network.chat.Component.literal((i + 1) + ". " + playerName(source.getServer(), rows.get(i).playerId()) + " - " + rows.get(i).totalXp().stripTrailingZeros().toPlainString() + " XP"));
+            if (failure != null) { System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, "ranking.unavailable", failure); SkillChat.message(source, ChatFormatting.RED, "ranking.unavailable"); return; }
+            var locale = SkillChat.locale(source);
+            SkillChat.message(source, ChatFormatting.GOLD, "ranking.title", SkillMessages.text("bigbangskills.skill." + skill.path(), locale));
+            if (rows.isEmpty()) SkillChat.message(source, ChatFormatting.GRAY, "ranking.empty");
+            for (var i = 0; i < rows.size(); i++) {
+                var row = rows.get(i);
+                source.sendSystemMessage(SkillChat.line((i + 1) + ". " + playerName(source.getServer(), row.playerId(), locale),
+                        i < 3 ? ChatFormatting.GOLD : ChatFormatting.AQUA)
+                        .append(SkillChat.line(" · " + SkillMessages.number(row.totalXp(), locale) + " XP", ChatFormatting.GREEN)));
+            }
         }));
         return 1;
     }
 
     private int adminXp(CommandContext<CommandSourceStack> context, String operation) {
         var source = context.getSource();
-        if (progress == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("BigBangSkills: runtime unavailable")); return 0; }
+        if (progress == null) { SkillChat.message(source, ChatFormatting.RED, "runtime.unavailable"); return 0; }
         var player = target(source, StringArgumentType.getString(context, "player"));
         var skill = parseSkill(StringArgumentType.getString(context, "skill"));
         BigDecimal amount;
-        try { amount = new BigDecimal(StringArgumentType.getString(context, "amount")); } catch (NumberFormatException failure) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Invalid XP amount")); return 0; }
-        if (player == null || skill == null || amount.signum() < 0) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Invalid player, skill or XP")); return 0; }
+        try { amount = new BigDecimal(StringArgumentType.getString(context, "amount")); } catch (NumberFormatException failure) { SkillChat.message(source, ChatFormatting.RED, "admin.invalid_xp"); return 0; }
+        if (player == null || skill == null || amount.signum() < 0) { SkillChat.message(source, ChatFormatting.RED, "admin.invalid_target"); return 0; }
         var future = "set".equals(operation) ? progress.adminSet(player, skill, amount, ProgressionScope.server("default"), "admin_xp_set") : progress.adminAdjust(player, skill, "remove".equals(operation) ? amount.negate() : amount, ProgressionScope.server("default"), "admin_xp_" + operation);
         return completeAdmin(source, future, operation);
     }
@@ -1790,30 +1828,32 @@ public final class NeoForgeBootstrap {
         var skill = parseSkill(StringArgumentType.getString(context, "skill"));
         var level = IntegerArgumentType.getInteger(context, "level");
         com.bigbangcraft.bigbangskills.common.skill.SkillDefinition definition = skill == null ? null : skills.get(skill).orElse(null);
-        if (player == null || definition == null || level > definition.maxLevel()) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Invalid player, skill or level")); return 0; }
+        if (progress == null || player == null || definition == null || level > definition.maxLevel() || level > 100_000) { SkillChat.message(source, ChatFormatting.RED, "admin.invalid_level"); return 0; }
         return completeAdmin(source, progress.adminSet(player, skill, definition.curve().totalXpForLevel(level), ProgressionScope.server("default"), "admin_level_set"), "level_set");
     }
 
     private int adminReset(CommandContext<CommandSourceStack> context, String requestedSkill) {
         var source = context.getSource();
         var player = target(source, StringArgumentType.getString(context, "player"));
-        if (player == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Unknown player; use an online name or cached UUID")); return 0; }
+        if (player == null) { SkillChat.message(source, ChatFormatting.RED, "admin.unknown_player"); return 0; }
         var requested = requestedSkill == null ? null : parseSkill(requestedSkill);
-        if (requestedSkill != null && requested == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Unknown skill")); return 0; }
-        if (progress == null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Skills unavailable")); return 0; }
+        if (requestedSkill != null && requested == null) { SkillChat.message(source, ChatFormatting.RED, "admin.unknown_skill"); return 0; }
+        if (progress == null) { SkillChat.message(source, ChatFormatting.RED, "runtime.unavailable"); return 0; }
         progress.adminReset(player, requested, ProgressionScope.server("default")).whenComplete((summary, failure) ->
-                source.getServer().execute(() -> source.sendSystemMessage(net.minecraft.network.chat.Component.literal(
-                        failure == null ? "BigBangSkills reset accepted " + summary.accepted() + "/" + summary.requested()
-                                + " (online changes pending flush)" : "BigBangSkills reset failed, check individual skills"))));
+                source.getServer().execute(() -> {
+                    if (failure != null) SkillChat.message(source, ChatFormatting.RED, "admin.reset_failed");
+                    else SkillChat.message(source, summary.accepted() == summary.requested() ? ChatFormatting.GREEN : ChatFormatting.YELLOW,
+                            "admin.reset", summary.accepted(), summary.requested());
+                }));
         return 1;
     }
 
     private int completeAdmin(CommandSourceStack source, java.util.concurrent.CompletionStage<PlayerProgressService.AdminResult> future, String operation) {
         future.whenComplete((result, failure) -> source.getServer().execute(() -> {
-            if (failure != null) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Admin operation failed: " + failure.getMessage())); return; }
-            if (!result.accepted()) { source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Admin operation rejected: " + result.reason())); return; }
+            if (failure != null) { System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, "admin.failure", failure); SkillChat.message(source, ChatFormatting.RED, "admin.failure"); return; }
+            if (!result.accepted()) { SkillChat.message(source, ChatFormatting.RED, "admin." + result.reason()); return; }
             System.getLogger("BigBangSkills").log(System.Logger.Level.INFO, "admin actor=" + source.getTextName() + " target=" + result.playerId() + " operation=" + operation + " skill=" + result.skillId() + " oldXp=" + result.oldXp() + " newXp=" + result.newXp() + " oldLevel=" + result.oldLevel() + " newLevel=" + result.newLevel());
-            source.sendSystemMessage(net.minecraft.network.chat.Component.literal("Admin operation completed: " + result.reason()));
+            SkillChat.message(source, ChatFormatting.GREEN, "admin." + result.reason());
         }));
         return 1;
     }
@@ -1828,40 +1868,31 @@ public final class NeoForgeBootstrap {
         try { return SkillId.parseUserInput(value); } catch (RuntimeException ignored) { return null; }
     }
 
-    private static String playerName(net.minecraft.server.MinecraftServer server, UUID playerId) {
+    private static String playerName(net.minecraft.server.MinecraftServer server, UUID playerId, java.util.Locale locale) {
         var online = server.getPlayerList().getPlayer(playerId);
         if (online != null) return online.getGameProfile().getName();
-        return server.getProfileCache().get(playerId).map(profile -> profile.getName()).orElse(playerId.toString());
+        return server.getProfileCache().get(playerId).map(profile -> profile.getName()).orElse(SkillMessages.text("ranking.offline", locale));
     }
 
     private int sendOverview(ServerPlayer player) {
-        if (progress == null || progress.progress(player.getUUID()).isEmpty()) { player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.loading", SkillMessages.locale(player.clientInformation().language())))); return 0; }
-        SkillMessageFormatter.overview(progress.progress(player.getUUID()).orElseThrow(), skills, SkillMessages.locale(player.clientInformation().language())).forEach(line -> player.sendSystemMessage(net.minecraft.network.chat.Component.literal(line)));
+        if (progress == null || progress.progress(player.getUUID()).isEmpty()) { SkillChat.bar(player, ChatFormatting.YELLOW, "profile.loading"); return 0; }
+        SkillChat.details(player, SkillMessageFormatter.overview(progress.progress(player.getUUID()).orElseThrow(), skills, SkillChat.locale(player)));
         return 1;
     }
 
     private int sendSkill(ServerPlayer player, String skill) {
-        if (progress == null || progress.progress(player.getUUID()).isEmpty()) { player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("profile.loading", SkillMessages.locale(player.clientInformation().language())))); return 0; }
-        SkillMessageFormatter.skill(progress.progress(player.getUUID()).orElseThrow(), skills, skill, SkillMessages.locale(player.clientInformation().language()), skillConfig).forEach(line -> player.sendSystemMessage(net.minecraft.network.chat.Component.literal(line)));
+        if (progress == null || progress.progress(player.getUUID()).isEmpty()) { SkillChat.bar(player, ChatFormatting.YELLOW, "profile.loading"); return 0; }
+        SkillChat.details(player, SkillMessageFormatter.skill(progress.progress(player.getUUID()).orElseThrow(), skills, skill, SkillChat.locale(player), skillConfig));
         return 1;
     }
 
-    private int activateAbility(ServerPlayer player, String requestedSkill, String requestedAbility) {
-        if (!ClassicGate.allows(player)) return 0;
-        var skill = parseSkill(requestedSkill);
-        var definition = skill == null ? null : skills.get(skill).orElse(null);
-        var current = progress == null ? null : progress.progress(player.getUUID()).orElse(null);
-        var level = current == null || skill == null || current.get(skill) == null ? 0 : current.get(skill).level();
-        var ability = skill == null ? null : DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(candidate -> candidate.type() == AbilityType.ACTIVE && (candidate.id().equals(skill.path() + "." + requestedAbility) || candidate.id().equals(requestedAbility))).findFirst().orElse(null);
-        var duration = skill == null || skillConfig.rule(skill).abilityDurationSeconds() == 0
-                ? AbilityService.levelDuration(level, (int) formulas.value("abilities.duration_cap_level"), (int) formulas.value("abilities.duration_increase_level"))
-                : Duration.ofSeconds(skillConfig.rule(skill).abilityDurationSeconds());
-        if (!player.isAlive() || player.isCreative() || player.isSpectator() || player instanceof net.neoforged.neoforge.common.util.FakePlayer
-                || (skillConfig.abilityOnlyWhenSneaking() && !player.isCrouching()) || definition == null || ability == null || current == null || !skillConfig.rule(skill).enabled() || !skillConfig.rule(skill).abilitiesEnabled() || !abilities.activate(player.getUUID(), ability, level, Instant.now(), skillConfig.abilityCooldown(ability), duration)) {
-            player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("ability.unavailable", SkillMessages.locale(player.getLanguage())))); return 0;
-        }
-        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("ability.activated", SkillMessages.locale(player.getLanguage()), SkillMessages.text("bigbangskills.ability." + ability.id(), SkillMessages.locale(player.getLanguage())))));
-        return 1;
+    private int activateAbility(ServerPlayer player, String skill, String ability) {
+        return activateAbility(player, skill, ability, false);
+    }
+
+    private int activateAbility(ServerPlayer player, String skill, String ability, boolean explicit) {
+        return AbilityActivation.activateAbility(player, parseSkill(skill), ability, explicit, progress,
+                skillConfig, formulas, abilities, notifications);
     }
 
     private boolean trackedSkillBlock(BlockState state) {
@@ -1877,7 +1908,8 @@ public final class NeoForgeBootstrap {
     private boolean activateBlockAbility(ServerPlayer player, BlockState state) {
         if (skillConfig.abilityOnlyWhenSneaking() && !player.isCrouching()) return false;
         var item = player.getMainHandItem().getItem();
-        if (state.is(net.minecraft.world.level.block.Blocks.TNT)) return false;
+        if (state.is(net.minecraft.world.level.block.Blocks.TNT) || state.hasBlockEntity()
+                || !trackedSkillBlock(state)) return false;
         String skill;
         String ability;
         var id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
@@ -1916,7 +1948,7 @@ public final class NeoForgeBootstrap {
         if (!player.isCrouching() || (!(player.getMainHandItem().getItem() instanceof net.minecraft.world.item.PickaxeItem) && !detonator)
                 || !world.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.TNT)
                 || player.distanceToSqr(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5) > formulas.value("mining.blast_remote_detonation_distance") * formulas.value("mining.blast_remote_detonation_distance")) return false;
-        if (activateAbility(player, "mining", "blast_mining") == 0) return true;
+        if (activateAbility(player, "mining", "blast_mining", false) == 0) return true;
         var profile = progress == null ? null : progress.progress(player.getUUID()).orElse(null);
         var skill = SkillId.parse("bigbangskills:mining");
         var state = profile == null ? null : profile.get(skill);
@@ -1976,7 +2008,7 @@ public final class NeoForgeBootstrap {
         fishing.expireIdle(tick);
         arrowOrigins.entrySet().removeIf(entry -> entry.getValue().expiresAt() < tick);
         hopperAlchemyTransfers.entrySet().removeIf(entry -> entry.getValue() <= tick);
-        notifications.flush(Instant.now()).forEach(feedback -> { var player = server.getPlayerList().getPlayer(feedback.playerId()); if (player != null) sendFeedback(player, feedback); });
+        notifications.flush(Instant.now()).forEach(feedback -> { var player = server.getPlayerList().getPlayer(feedback.playerId()); if (player != null) SkillChat.feedback(player, feedback); });
     }
 
     private void tickRuptures() {
@@ -2015,16 +2047,6 @@ public final class NeoForgeBootstrap {
         private final ServerPlayer owner;
         private SummonedPet(ServerPlayer owner, net.minecraft.world.entity.Entity entity, int ticksRemaining) {
             this.owner = owner; this.entity = entity; this.ticksRemaining = ticksRemaining;
-        }
-    }
-
-    private static void sendFeedback(ServerPlayer player, NotificationService.Feedback feedback) {
-        var locale = SkillMessages.locale(player.clientInformation().language());
-        var skill = SkillMessages.text("bigbangskills.skill." + feedback.skillId().path(), locale);
-        player.displayClientMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("xp.gained", locale, feedback.amount().stripTrailingZeros().toPlainString(), skill)), true);
-        if (feedback.toLevel() > feedback.fromLevel()) {
-            player.sendSystemMessage(net.minecraft.network.chat.Component.literal(SkillMessages.text("level.up", locale, skill, feedback.fromLevel(), feedback.toLevel())));
-            player.playNotifySound(SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 1.0F, 1.0F);
         }
     }
 

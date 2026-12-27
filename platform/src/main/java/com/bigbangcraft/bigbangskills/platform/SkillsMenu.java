@@ -42,7 +42,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
     public int open() {
         if (!ClassicGate.access().admits(player.getUUID())) return 0;
         if (service == null || service.progress(player.getUUID()).isEmpty()) {
-            player.sendSystemMessage(Component.literal("Perfil carregando. Tente /skills novamente."));
+            player.sendSystemMessage(SkillChat.line("Perfil carregando. Tente /skills novamente.", YELLOW));
             return 0;
         }
         home();
@@ -52,12 +52,12 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
     private void home() {
         var profile = service.progress(player.getUUID()).orElse(null);
         if (profile == null) { player.closeContainer(); return; }
-        var page = new Page("Skills · Clássicas (beta)", null);
+        var page = new Page("Habilidades clássicas · Beta", null);
         long power = profile.skills().values().stream().filter(s -> !SkillRelationships.isChild(s.skillId()))
                 .mapToLong(s -> s.level()).sum();
         page.info(2, Items.NETHER_STAR, AQUA, "Clássicas · Beta", "Poder " + power, "Sem contar derivadas");
         page.info(4, Items.BOOK, GOLD, "Guia", "Passe o mouse para ler.", "Clique para ver detalhes.", "Consulte no chat", "/skills texto");
-        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Cobblemon · Beta", this::tracks, "Ver 4 trilhas e status");
+        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Cobblemon · Beta", this::tracks, "Ver as quatro trilhas");
         for (int i = 0; i < ORDER.length; i++) {
             var id = SkillId.parse("bigbangskills:" + ORDER[i]);
             var skill = registry.get(id).orElseThrow();
@@ -99,16 +99,19 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             var roll = chance(a, level, formulas);
             double reduction = a.id().equals("mining.demolitions_expertise") && rank > 0
                     ? new BlastMiningEngine(formulas).damageReductionPercent(rank) : -1;
-            boolean paused = reduction == 0 || !rule.enabled() || active && !rule.abilitiesEnabled() || roll.orElse(1) <= 0
-                    || !rule.pvp() && (a.id().equals("archery.daze") || a.id().equals("unarmed.disarm"))
+            long remaining = active ? abilities.secondsLeft(player.getUUID(), a.id()) : 0;
+            boolean paused = !config.available(a) || active && !abilities.available()
+                    || reduction == 0 || roll.orElse(1) <= 0
                     || a.id().equals("unarmed.block_cracker") && formulas.value("combat.unarmed.block_cracker_enabled") <= 0
-                    || a.id().equals("fishing.magic_hunter") && !config.fishingDropsEnabled()
                     || a.id().endsWith("_limit_break") && !rule.pvp() && (!rule.pve() || formulas.value("combat.limit_break_allow_pve") <= 0);
             var lore = new ArrayList<String>();
-            lore.add(paused ? "Desativada" : rank == 0 ? "Bloqueada" : running ? "Em uso" : active ? "Ativável" : "Passiva liberada");
+            lore.add(paused ? "Desativada" : rank == 0 ? "Bloqueada" : running ? "Em uso"
+                    : remaining > 0 ? "Em recarga · " + remaining + " s" : active ? "Ativável" : "Passiva liberada");
             lore.add("Nv. " + a.unlockLevel() + " · Grau " + rank + "/" + a.rankUnlockLevels().size());
             if (rank > 0 && rank < a.rankUnlockLevels().size()) lore.add("Próximo grau · Nv. " + a.rankUnlockLevels().get(rank));
             if (reduction >= 0) lore.add("Redução na própria TNT " + number(BigDecimal.valueOf(reduction)) + "%");
+            else if (a.id().equals("excavation.giga_drill_breaker") && !SkillConfig.chainsEnabled())
+                lore.add("Três tentativas de tesouro por bloco. Sem quebra em área.");
             else lore.add(effect(a));
             if (a.id().equals("mining.blast_mining") && rank > 0) {
                 var blast = new BlastMiningEngine(formulas);
@@ -131,10 +134,10 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             }
             boolean locked = paused || rank == 0;
             int slot = 9 + 9 * (i / 5) + i % 5 + (9 - Math.min(5, list.size() - i / 5 * 5)) / 2;
-            page.info(slot, locked ? Items.GRAY_DYE : running ? Items.NETHER_STAR : active ? Items.LIGHT_BLUE_DYE : Items.LIME_DYE,
-                    locked ? GRAY : active ? AQUA : GREEN, name("bigbangskills.ability." + a.id()), lore.toArray(String[]::new));
+            page.info(slot, locked ? Items.GRAY_DYE : running ? Items.NETHER_STAR : remaining > 0 ? Items.CLOCK : active ? Items.LIGHT_BLUE_DYE : Items.LIME_DYE,
+                    locked ? GRAY : remaining > 0 && !running ? YELLOW : active ? AQUA : GREEN, name("bigbangskills.ability." + a.id()), lore.toArray(String[]::new));
         }
-        if (!SkillRelationships.isChild(skill.id())) page.button(44, Items.GOLD_INGOT, GOLD, "Ranking", () -> ranking(skill, icon), "Top 10 por XP");
+        if (!SkillRelationships.isChild(skill.id())) page.button(44, Items.GOLD_INGOT, GOLD, "Classificação", () -> ranking(skill, icon), "10 melhores por XP");
         page.show();
     }
 
@@ -145,13 +148,13 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         service.leaderboard(skill.id(), ProgressionScope.server("default"), 10).whenComplete((rows, error) ->
                 server.execute(() -> {
                     if (!loading.current()) return;
-                    var page = new Page("Top 10 · " + name(skill.nameKey()), back);
-                    if (error != null || rows.isEmpty()) page.info(22, Items.PAPER, GRAY, error == null ? "Sem registros" : "Ranking indisponível");
+                    var page = new Page("10 melhores · " + name(skill.nameKey()), back);
+                    if (error != null || rows.isEmpty()) page.info(22, Items.PAPER, GRAY, error == null ? "Sem registros" : "Classificação indisponível");
                     else for (int i = 0; i < rows.size(); i++) {
                         var row = rows.get(i);
                         var online = server.getPlayerList().getPlayer(row.playerId());
                         var username = online != null ? online.getGameProfile().getName()
-                                : server.getProfileCache().get(row.playerId()).map(p -> p.getName()).orElse("Jogador offline");
+                                : server.getProfileCache().get(row.playerId()).map(p -> p.getName()).orElse("Jogador desconectado");
                         page.info(11 + i % 5 + i / 5 * 9, i < 3 ? Items.GOLD_INGOT : Items.IRON_INGOT,
                                 i < 3 ? GOLD : WHITE, (i + 1) + "º " + username, number(row.totalXp()) + " XP");
                     }

@@ -20,6 +20,8 @@ def ordered(body, *tokens):
             return False
     return True
 
+check("secondary breaks are opt-in for lab use only", ordered(read("SkillConfig"),
+      "boolean chainsEnabled()", 'Boolean.getBoolean("bigbangskills.testing.allowUnprotectedChains")'))
 neo = read("NeoForgeBootstrap")
 before = neo.split("private void onBlockBreak(")[1].split("private void onBlockDrops(")[0]
 drops = neo.split("private void onBlockDrops(")[1].split("\n    }")[0]
@@ -29,7 +31,7 @@ check("match actor, position, state, survival and accepted result",
               "attempt.state() != event.getState()", "FakePlayer", "progress.blockBreak(", "!result.accepted()) return;",
               "addExcavationTreasures(", "replantHerbalism("))
 check("expire attempts at tick end", ordered(neo, "void onServerTick(", "breakAttempts.clear()"))
-check("quarantine secondary breaks", ordered(neo, "private void chainBreak(", "allowUnprotectedChains", ".destroyBlock("))
+check("quarantine secondary breaks", ordered(neo, "private void chainBreak(", "SkillConfig.chainsEnabled()", ".destroyBlock("))
 check("defer combat effects", "applyCombatEffect(" not in neo.split("void onDamagePost(")[0]
       and ordered(neo, "void onDamagePost(", "!result.accepted()", "applyCombatEffect("))
 fabric = read("FabricBootstrap")
@@ -83,8 +85,8 @@ for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
           "rupture.target.hurt(", "ClassicGate.allows(pet.owner, pet.entity)"))
     check(name + " blast preflight", ordered(code, "boolean processBlastExplosion(", "ClassicGate.allows(player, tnt)",
           "ClassicGate.area(level, pos)", "level.setBlock("))
-    check(name + " no protected activation", ordered(code, "int activateAbility(", "ClassicGate.allows(player)",
-          "abilities.activate(") and "abilities.clearWhere(" in code)
+    check(name + " no protected activation", ordered(code, "int activateAbility(", "AbilityActivation.activateAbility(")
+          and ordered(read("AbilityActivation"), "int activateAbility(", "ClassicGate.allows(player)", "abilities.activate(") and "abilities.clearWhere(" in code)
     check(name + " station and meal checks", code.count("ClassicGate.station(") == 4
           and "menu.bigbangskills$getAccess().evaluate(" in code and ordered(code, "void recordFood(",
           "ClassicGate.allows(player)", "getFoodData("))
@@ -113,5 +115,5 @@ check("pilot filters login and skills commands", ordered(fabric, "ClassicGate.ac
       'Commands.literal("skills")', "ClassicGate.access().admits(p.getUUID())"))
 check("pilot requires genuine protected target checks", ordered(pokemon, "void scan(", "ClassicGate.allows(player, entity)",
       "void battleStart(", "eligible(player, PokemonSkill.TRAINER, battle)", "ClassicGate.allows(opponent.getEntity())", "opponent.getEntity().level() != player.level()", "void battle(",
-      "eligible(player, PokemonSkill.TRAINER, battle)", "ClassicGate.allows(proof.target())", "player.level() != proof.target().level()", "if (!eligible(player, skill, wild)) return;", "ledger.submit("))
+      "eligible(player, PokemonSkill.TRAINER, battle)", "ClassicGate.allows(proof.target())", "player.level() != proof.target().level()", "if (!eligible(player, skill, wild)) return;", "ledger.submitReceipt("))
 raise SystemExit(1 if failed else 0)
