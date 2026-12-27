@@ -49,10 +49,15 @@ class FieldPackTest {
         var vitrine = new TreeMap<>(ranked);
         vitrine.put("bigbangessentials", "1.0.2.6+build.1678");
         assertEquals(Set.of("bigminecraftaddons", "bigbanggyms"), FieldPack.difference(vitrine));
-        vitrine.put("bigminecraftaddons", "0.8.22+porto.galeria.votes.3");
+        vitrine.put("bigminecraftaddons", "0.8.22+porto.galeria.votes.4");
         assertEquals(Set.of("bigbanggyms"), FieldPack.difference(vitrine));
         vitrine.put("bigbanggyms", "0.5.5");
         assertTrue(FieldPack.difference(vitrine).isEmpty());
+        var wrongAddon = new TreeMap<>(vitrine);
+        wrongAddon.put("bigminecraftaddons", "0.8.22+porto.galeria.votes.3");
+        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(wrongAddon, true));
+        wrongAddon.put("bigminecraftaddons", "0.8.22+galeria.2.votes.4");
+        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(wrongAddon, true));
         var mixed = new TreeMap<>(ranked);
         mixed.put("bigbanggyms", "0.5.5");
         assertFalse(FieldPack.difference(mixed).isEmpty());

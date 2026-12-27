@@ -23,7 +23,7 @@ public final class VitrinePack {
             "bigbangfishing", new Pin("0.3.6", "d0ab60ec4713c59edb8c847ddd33c36dbab2775a9de10a659ae81f3932344f67"),
             "bigbangleaderboards", new Pin("0.1.0", "b00c2526bcc182a1dcd6c54352cf1c81055c18211083fae94e4254c4a8f659c8"),
             "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
-            "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.3", "292fdb8e0d8f5469b2ca3f718eef895a5f66b2667ebc6b3d3e45ade42ab9a8c8"));
+            "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.4", "4e25768f0bafe16e64b4eb99745afc02b31853e20b85f30c55c24ed9248a8c87"));
 
     static boolean requested(Map<String,String> mods) {
         return PINS.get("bigbanggyms").version().equals(mods.get("bigbanggyms"))
@@ -58,7 +58,7 @@ public final class VitrinePack {
                 var meta = mod.getMetadata();
                 if (!meta.getId().equals("bigbangskills")) mods.put(meta.getId(), meta.getVersion().getFriendlyString());
             }
-            if ("0.1.0-hml.26-porto".equals(version.apply("bigbangskills")) || requested(mods)) {
+            if ("0.1.0-hml.26-porto-menu.1".equals(version.apply("bigbangskills")) || requested(mods)) {
                 verify(mods, id -> loader.getModContainer(id).orElseThrow().getOrigin().getPaths());
             }
             return version;
