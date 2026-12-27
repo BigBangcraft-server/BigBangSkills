@@ -1,6 +1,7 @@
 package com.bigbangcraft.bigbangskills.common.persistence;
 
 import java.math.BigDecimal;
+import com.bigbangcraft.bigbangskills.common.leaderboard.RankingValue;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,11 @@ public interface ProgressRepository extends AutoCloseable {
             .thenApply(ignored -> futures.stream().map(CompletableFuture::join).flatMap(Optional::stream).toList());
     }
     default CompletionStage<List<LeaderboardRow>> leaderboard(SkillId skillId, ProgressionScope scope, int limit) { return CompletableFuture.completedFuture(List.of()); }
+    int RANKING_BATCH = 512;
+    default CompletionStage<List<RankingValue>> rankingBatch(ProgressionScope scope, RankingValue after) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Ranking queries unavailable"));
+    }
+
     CompletionStage<Boolean> applyDelta(UUID eventId, UUID playerId, SkillId skillId, ProgressionScope scope, BigDecimal delta, XpSource source, String reason);
     /** True only for a new commit or a verified replay of precisely the same operation. */
     default CompletionStage<Boolean> applyOrConfirmDelta(UUID eventId, UUID playerId, SkillId skillId,

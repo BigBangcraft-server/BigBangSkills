@@ -3,6 +3,7 @@ package com.bigbangcraft.bigbangskills.persistence;
 import com.bigbangcraft.bigbangskills.api.*;
 import com.bigbangcraft.bigbangskills.common.persistence.*;
 import java.math.BigDecimal;
+import com.bigbangcraft.bigbangskills.common.leaderboard.RankingValue;
 import java.sql.*;
 import java.time.Instant;
 import java.util.Collection;
@@ -88,6 +89,31 @@ public final class JdbcProgressRepository implements ProgressRepository {
                 try (var rows = p.executeQuery()) {
                     var result = new java.util.ArrayList<LeaderboardRow>();
                     while (rows.next()) result.add(new LeaderboardRow(UUID.fromString(rows.getString(1)), rows.getBigDecimal(2), rows.getTimestamp(3).toInstant()));
+                    return List.copyOf(result);
+                }
+            } catch (SQLException failure) { throw new CompletionException(failure); }
+        }, executor);
+    }
+
+    @Override public CompletionStage<List<RankingValue>> rankingBatch(ProgressionScope scope, RankingValue after) {
+        // Keyset pagination on the primary key. Yield the SQL executor to saves between batches.
+        return CompletableFuture.supplyAsync(() -> {
+            String sql = """
+                    SELECT player_uuid, skill_id, total_xp, updated_at FROM player_progress
+                    WHERE scope_type=? AND scope_id=? AND total_xp>0
+                    AND (player_uuid, skill_id) > (?, ?)
+                    ORDER BY player_uuid, skill_id LIMIT ?
+                    """;
+            try (var c = dataSource.getConnection(); var p = c.prepareStatement(sql)) {
+                p.setString(1, scope.type().name());
+                p.setString(2, scope.id());
+                p.setString(3, after == null ? "" : after.player().toString());
+                p.setString(4, after == null ? "" : after.skill().toString());
+                p.setInt(5, RANKING_BATCH);
+                try (var rows = p.executeQuery()) {
+                    var result = new java.util.ArrayList<RankingValue>();
+                    while (rows.next()) result.add(new RankingValue(UUID.fromString(rows.getString(1)),
+                            SkillId.parse(rows.getString(2)), rows.getBigDecimal(3), rows.getTimestamp(4).toInstant()));
                     return List.copyOf(result);
                 }
             } catch (SQLException failure) { throw new CompletionException(failure); }

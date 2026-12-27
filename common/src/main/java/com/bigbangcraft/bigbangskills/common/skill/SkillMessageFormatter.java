@@ -1,6 +1,7 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
 import com.bigbangcraft.bigbangskills.common.progression.PlayerProgress;
+import com.bigbangcraft.bigbangskills.common.progression.PowerLevelCalculator;
 import com.bigbangcraft.bigbangskills.common.progression.SkillProgress;
 import com.bigbangcraft.bigbangskills.common.ability.AbilityDefinition;
 import com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig;
@@ -18,7 +19,7 @@ public final class SkillMessageFormatter {
     public static List<String> overview(PlayerProgress progress, SkillRegistry registry, Locale locale) {
         var lines = new ArrayList<String>();
         lines.add(SkillMessages.text("overview.title", locale));
-        lines.add(SkillMessages.text("overview.power", locale, progress.skills().values().stream().filter(state -> !SkillRelationships.isChild(state.skillId())).mapToLong(SkillProgress::level).sum()));
+        lines.add(SkillMessages.text("overview.power", locale, PowerLevelCalculator.power(progress, registry)));
         registry.snapshot().keySet().stream().sorted((a, b) -> a.toString().compareTo(b.toString())).forEach(id -> {
             var state = progress.get(id);
             if (state == null) return;

@@ -29,6 +29,9 @@ class JdbcProgressRepositoryMySqlTest {
             assertFalse(repository.applyAdminDelta(UUID.randomUUID(), player, skill, scope, BigDecimal.TEN, "stale", 1).toCompletableFuture().join());
             assertEquals(60, repository.load(player, skill, scope).toCompletableFuture().join().orElseThrow().totalXp().intValueExact());
             assertEquals(player, repository.leaderboard(skill, scope, 1).toCompletableFuture().get().getFirst().playerId());
+            var batch = repository.rankingBatch(scope, null).toCompletableFuture().join();
+            assertTrue(batch.stream().anyMatch(r -> r.player().equals(player) && r.xp().intValueExact() == 60));
+            assertTrue(repository.rankingBatch(scope, batch.getLast()).toCompletableFuture().join().isEmpty());
         }
     }
 }

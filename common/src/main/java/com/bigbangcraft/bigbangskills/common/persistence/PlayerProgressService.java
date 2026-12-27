@@ -1,6 +1,9 @@
 package com.bigbangcraft.bigbangskills.common.persistence;
 
 import com.bigbangcraft.bigbangskills.api.ProgressionScope;
+import com.bigbangcraft.bigbangskills.api.SkillId;
+import com.bigbangcraft.bigbangskills.common.config.PilotAccess;
+import com.bigbangcraft.bigbangskills.common.leaderboard.Rankings;
 import com.bigbangcraft.bigbangskills.api.XpSource;
 import com.bigbangcraft.bigbangskills.common.config.RuntimePersistenceConfig;
 import com.bigbangcraft.bigbangskills.common.progression.PlayerProgress;
@@ -75,6 +78,8 @@ public final class PlayerProgressService implements AutoCloseable {
     private final Clock clock;
     private final Map<UUID, Entry> entries = new ConcurrentHashMap<>();
     private final Map<String, LeaderboardCache> leaderboardCache = new ConcurrentHashMap<>();
+    private record RankingCache(ProgressionScope scope, PilotAccess access, Instant started, CompletableFuture<Rankings> result) {}
+    private volatile RankingCache rankingCache;
     private final AtomicLong loads = new AtomicLong();
     private final AtomicLong loadFailures = new AtomicLong();
     private final AtomicLong saves = new AtomicLong();
@@ -418,11 +423,34 @@ public final class PlayerProgressService implements AutoCloseable {
             if (delta.signum() == 0) return CompletableFuture.completedFuture(new AdminResult(true, playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "unchanged"));
             return repository.applyAdminDelta(UUID.randomUUID(), playerId, skillId, scope, delta, reason,
                     row.map(ProgressRow::revision).orElse(0L)).thenApply(saved -> {
-                if (saved) leaderboardCache.remove(skillId + "|" + scope);
+                if (saved) {
+                    leaderboardCache.remove(skillId + "|" + scope);
+                    rankingCache = null;
+                }
                 return saved ? new AdminResult(true, playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "accepted")
                         : new AdminResult(false, playerId, skillId, oldXp, oldXp, oldLevel, oldLevel, "persistence_rejected");
             });
         }, mainExecutor);
+    }
+
+    /** Main thread. Share a refresh among all readers and copy only unflushed balances for the worker. */
+    public CompletionStage<Rankings> rankings(ProgressionScope scope, PilotAccess access) {
+        if (!accepting || !initialized) return CompletableFuture.failedFuture(new IllegalStateException("Profiles unavailable"));
+        var now = clock.instant();
+        var cache = rankingCache;
+        if (cache != null && cache.scope().equals(scope) && cache.access().equals(access)
+                && !cache.result().isCompletedExceptionally()
+                && (!cache.result().isDone() || now.isBefore(cache.started().plusSeconds(30)))) return cache.result();
+        var pending = new java.util.HashMap<UUID, Map<SkillId, BigDecimal>>();
+        for (var entry : entries.values()) {
+            if (!entry.scope.equals(scope) || entry.progress == null || entry.saves.isEmpty() || entry.state == State.FAILED) continue;
+            var balances = new java.util.HashMap<SkillId, BigDecimal>();
+            for (var save : entry.saves) balances.put(save.skillId(), entry.progress.get(save.skillId()).totalXp());
+            pending.put(entry.playerId, Map.copyOf(balances));
+        }
+        var result = Rankings.load(repository, scope, registry, access, now, Map.copyOf(pending)).toCompletableFuture();
+        rankingCache = new RankingCache(scope, access, now, result);
+        return result;
     }
 
     public CompletionStage<List<LeaderboardRow>> leaderboard(com.bigbangcraft.bigbangskills.api.SkillId skillId, ProgressionScope scope, int limit) {
@@ -452,6 +480,7 @@ public final class PlayerProgressService implements AutoCloseable {
         entry.progress.refreshDerived();
         entry.saves.addLast(event);
         leaderboardCache.remove(skillId + "|" + entry.scope);
+        rankingCache = null;
         entry.state = State.DIRTY;
         return new AdminResult(true, entry.playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "accepted");
     }
