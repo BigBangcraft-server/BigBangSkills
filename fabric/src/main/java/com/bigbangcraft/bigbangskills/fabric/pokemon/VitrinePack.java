@@ -19,7 +19,7 @@ public final class VitrinePack {
     static final Map<String,Pin> PINS = Map.of(
             "bigbangdungeon", new Pin("1.7.5", "083e31d4e3edff5f1e897db548108a11e860ca4fb161c6341f9dc526d6989148"),
             "bigbangessentials", new Pin("1.0.2.6+build.1678", "e4631aba0cf8b0923f78216b81422b9f36239e3f47bc262ccc29a19a2a38fe71"),
-            "bigbanggyms", new Pin("0.5.5", "101ee5b7e9fd269ae60adf8f93ecabe53b761d480a319cd1ae01209dcf80339a"),
+            "bigbanggyms", new Pin("0.5.6", "a1c1542fec44c30a0a1db8b446d719d9d33646af7223377044adc9bed22e126c"),
             "bigbangfishing", new Pin("0.3.6", "d0ab60ec4713c59edb8c847ddd33c36dbab2775a9de10a659ae81f3932344f67"),
             "bigbangleaderboards", new Pin("0.1.0", "b00c2526bcc182a1dcd6c54352cf1c81055c18211083fae94e4254c4a8f659c8"),
             "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
@@ -58,7 +58,7 @@ public final class VitrinePack {
                 var meta = mod.getMetadata();
                 if (!meta.getId().equals("bigbangskills")) mods.put(meta.getId(), meta.getVersion().getFriendlyString());
             }
-            if ("0.1.0-hml.26-porto-menu.2".equals(version.apply("bigbangskills")) || requested(mods)) {
+            if ("0.1.0-hml.26-porto-menu.3".equals(version.apply("bigbangskills")) || requested(mods)) {
                 verify(mods, id -> loader.getModContainer(id).orElseThrow().getOrigin().getPaths());
             }
             return version;
