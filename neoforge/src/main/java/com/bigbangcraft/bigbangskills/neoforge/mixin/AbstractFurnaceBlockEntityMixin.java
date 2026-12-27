@@ -2,7 +2,6 @@ package com.bigbangcraft.bigbangskills.neoforge.mixin;
 
 import com.bigbangcraft.bigbangskills.neoforge.NeoForgeBootstrap;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Container;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,8 +24,6 @@ public abstract class AbstractFurnaceBlockEntityMixin {
     @Inject(method = "awardUsedRecipesAndPopExperience", at = @At("HEAD"))
     private void bigbangskills$recordSmelting(ServerPlayer player, CallbackInfo callback) {
         NeoForgeBootstrap.beginSmeltingXp((AbstractFurnaceBlockEntity) (Object) this, player);
-        var output = ((Container) (Object) this).getItem(2);
-        if (!output.isEmpty()) NeoForgeBootstrap.recordSmelting(player, output);
     }
 
     @Inject(method = "awardUsedRecipesAndPopExperience", at = @At("RETURN"))
