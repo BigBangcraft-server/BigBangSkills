@@ -1157,9 +1157,11 @@ public final class FabricBootstrap implements ModInitializer {
                     || (serverPlayer.getMainHandItem().getItem() instanceof AxeItem && gameplay.hasBlockXp(SkillId.parse("bigbangskills:woodcutting"), blockId));
             var mining = !wood && (state.is(MINING) || (serverPlayer.getMainHandItem().getItem() instanceof PickaxeItem
                     && (state.is(BlockTags.MINEABLE_WITH_PICKAXE) || gameplay.hasBlockXp(SkillId.parse("bigbangskills:mining"), blockId))));
-            var excavation = !wood && !mining && (state.is(BlockTags.MINEABLE_WITH_SHOVEL)
-                    || (serverPlayer.getMainHandItem().getItem() instanceof net.minecraft.world.item.ShovelItem
-                    && gameplay.hasBlockXp(SkillId.parse("bigbangskills:excavation"), blockId)));
+            var excavation = !wood && !mining
+                    && (serverPlayer.getMainHandItem().getItem() instanceof net.minecraft.world.item.ShovelItem
+                    || serverPlayer.getMainHandItem().is(ItemTags.SHOVELS))
+                    && (state.is(BlockTags.MINEABLE_WITH_SHOVEL)
+                    || gameplay.hasBlockXp(SkillId.parse("bigbangskills:excavation"), blockId));
             var herbalism = !wood && !mining && !excavation && (state.is(BlockTags.FLOWERS) || state.is(BlockTags.CROPS)
                     || gameplay.hasBlockXp(SkillId.parse("bigbangskills:herbalism"), blockId)) && HerbalismActions.mature(state);
             var abilityActive = (mining && abilities.isActive(serverPlayer.getUUID(), "bigbangskills:mining.super_breaker", Instant.now()))
