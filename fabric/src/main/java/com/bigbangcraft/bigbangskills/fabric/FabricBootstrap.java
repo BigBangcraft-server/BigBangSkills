@@ -184,6 +184,7 @@ public final class FabricBootstrap implements ModInitializer {
 
     public FabricBootstrap() {
         INSTANCE = this;
+        UltimineXp.configure(Path.of("config", "bigbangskills", "ultimine.properties"));
         skillConfig = SkillConfig.loadOrCreate(Path.of("config", "bigbangskills", "skills.properties"));
         skills = DefaultSkills.registry(skillConfig);
         formulas = SkillFormulaConfig.loadOrCreate(Path.of("config", "bigbangskills", "skills", "formulas.properties"));
@@ -1183,13 +1184,18 @@ public final class FabricBootstrap implements ModInitializer {
                     || serverPlayer instanceof net.fabricmc.fabric.api.entity.FakePlayer) return;
             if (!attempt.authorized() || !ClassicGate.allows(serverPlayer, world, pos)
                 || !ClassicGate.hasBuildingAccess(serverPlayer)) return;
+            boolean suppressedXp = !UltimineXp.allowed();
             action = preparation.confirmBreak(serverPlayer, action, gameplay, progress, skillConfig, formulas, abilities);
-            var result = progress == null ? null : progress.blockBreak(action);
-            if (result != null && result.accepted()) notifications.recordXp(serverPlayer.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(serverPlayer, feedback));
-            else if (result != null && "profile_loading_queued".equals(result.reason())) {
+            var profile = suppressedXp && progress != null ? progress.progress(serverPlayer.getUUID()).orElse(null) : null;
+            var result = progress == null ? null : suppressedXp
+                    ? profile == null ? null : gameplay.blockEffectsWithoutXp(profile, action)
+                    : progress.blockBreak(action);
+            if (!suppressedXp && result != null && (result.accepted() || "profile_loading_queued".equals(result.reason()))) UltimineXp.credited();
+            if (!suppressedXp && result != null && result.accepted()) notifications.recordXp(serverPlayer.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(serverPlayer, feedback));
+            else if (!suppressedXp && result != null && "profile_loading_queued".equals(result.reason())) {
                 if (notifications.notifyQueued(serverPlayer.getUUID(), Instant.now()))
                     SkillChat.bar(serverPlayer, ChatFormatting.YELLOW, "profile.queued");
-            } else if (result != null) notifications.profileWarning(serverPlayer.getUUID(), result.reason(), Instant.now())
+            } else if (!suppressedXp && result != null) notifications.profileWarning(serverPlayer.getUUID(), result.reason(), Instant.now())
                     .ifPresent(keyName -> SkillChat.bar(serverPlayer, ChatFormatting.RED, keyName));
             if (result == null || !result.accepted()) return;
             var effect = result.blockEffect();
@@ -1199,8 +1205,8 @@ public final class FabricBootstrap implements ModInitializer {
             if (effect != null && effect.chainBreaks() > 0 && world instanceof net.minecraft.server.level.ServerLevel serverLevel) chainBreak(serverLevel, pos, state, serverPlayer, effect);
             if (world instanceof net.minecraft.server.level.ServerLevel serverLevel) {
                 int rolls = effect == null ? 0 : effect.treasureRolls();
-                if (result.skillId().path().equals("excavation")) addExcavationTreasures(serverPlayer, state, rolls, drop -> Block.popResource(serverLevel, pos, drop));
-                if (result.skillId().path().equals("herbalism")) addHerbalismTreasure(serverPlayer, state, drop -> Block.popResource(serverLevel, pos, drop));
+                if (result.skillId().path().equals("excavation")) addExcavationTreasures(serverPlayer, state, rolls, drop -> Block.popResource(serverLevel, pos, drop), !suppressedXp);
+                if (result.skillId().path().equals("herbalism")) addHerbalismTreasure(serverPlayer, state, drop -> Block.popResource(serverLevel, pos, drop), !suppressedXp);
                 if (result.skillId().path().equals("herbalism")) plants.replantHerbalism(serverPlayer, state, pos, serverLevel, progress);
             }
         });
@@ -1217,6 +1223,7 @@ public final class FabricBootstrap implements ModInitializer {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> allowDamage(entity, source, amount));
         ServerLifecycleEvents.SERVER_STARTED.register(this::serverStarted);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            UltimineXp.clear();
             PENDING_COMBAT.remove();
             preparedFishing.clear();
             dropBonuses.clear();
@@ -1728,7 +1735,7 @@ public final class FabricBootstrap implements ModInitializer {
         return result;
     }
 
-    private void addExcavationTreasures(ServerPlayer player, BlockState state, int rolls, java.util.function.Consumer<ItemStack> drops) {
+    private void addExcavationTreasures(ServerPlayer player, BlockState state, int rolls, java.util.function.Consumer<ItemStack> drops, boolean awardXp) {
         if (!state.is(BlockTags.MINEABLE_WITH_SHOVEL) || progress == null) return;
         var skill = SkillId.parse("bigbangskills:excavation");
         var profile = progress.progress(player.getUUID()).orElse(null);
@@ -1741,11 +1748,11 @@ public final class FabricBootstrap implements ModInitializer {
             var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(reward.itemId()));
             if (item == null || item == net.minecraft.world.item.Items.AIR) continue;
             drops.accept(new ItemStack(item, reward.amount()));
-            awardActivity(player, skill, reward.xp(), com.bigbangcraft.bigbangskills.api.XpSource.BLOCK_BREAK, false, true, "archaeology." + reward.itemId());
+            if (awardXp) awardActivity(player, skill, reward.xp(), com.bigbangcraft.bigbangskills.api.XpSource.BLOCK_BREAK, false, true, "archaeology." + reward.itemId());
         }
     }
 
-    private void addHerbalismTreasure(ServerPlayer player, BlockState state, java.util.function.Consumer<ItemStack> drops) {
+    private void addHerbalismTreasure(ServerPlayer player, BlockState state, java.util.function.Consumer<ItemStack> drops, boolean awardXp) {
         if (progress == null || (formulas.value("herbalism.prevent_afk_leveling") > 0 && player.getVehicle() != null)) return;
         var skill = SkillId.parse("bigbangskills:herbalism");
         var profile = progress.progress(player.getUUID()).orElse(null);
@@ -1757,7 +1764,7 @@ public final class FabricBootstrap implements ModInitializer {
             var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(reward.itemId()));
             if (item == null || item == net.minecraft.world.item.Items.AIR) return;
             drops.accept(new ItemStack(item, reward.amount()));
-            awardActivity(player, skill, BigDecimal.valueOf(reward.xp()), com.bigbangcraft.bigbangskills.api.XpSource.BLOCK_BREAK, false, true, "hylian_luck." + reward.itemId());
+            if (awardXp) awardActivity(player, skill, BigDecimal.valueOf(reward.xp()), com.bigbangcraft.bigbangskills.api.XpSource.BLOCK_BREAK, false, true, "hylian_luck." + reward.itemId());
         });
     }
 
