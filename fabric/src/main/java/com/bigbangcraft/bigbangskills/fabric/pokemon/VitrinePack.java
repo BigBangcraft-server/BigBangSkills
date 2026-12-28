@@ -18,12 +18,13 @@ public final class VitrinePack {
     record Pin(String version, String sha256) {}
     static final Map<String,Pin> PINS = Map.of(
             "bigbangdungeon", new Pin("1.7.5", "083e31d4e3edff5f1e897db548108a11e860ca4fb161c6341f9dc526d6989148"),
-            "bigbangessentials", new Pin("1.0.2.6+build.1678", "e4631aba0cf8b0923f78216b81422b9f36239e3f47bc262ccc29a19a2a38fe71"),
+            "bigbangessentials", new Pin("1.0.2.6+build.1690", "ef0d43a6b878c406cc63eee5eb7dae166587202a323994b3ce9d6038fcf37736"),
             "bigbanggyms", new Pin("0.5.7", "0f753e3e587969e92559221e233985d314a240999a2fd92a58c68ec3a0700978"),
             "bigbangfishing", new Pin("0.3.6", "d0ab60ec4713c59edb8c847ddd33c36dbab2775a9de10a659ae81f3932344f67"),
             "bigbangleaderboards", new Pin("0.2.0", "f783631dc38b142c205ea8958241da0184cbae5808d1d1f1fd9fb9d5948371a7"),
+            "easyvip", new Pin("1.6.2", "f63743169ff8c2c4c7d52e0c77f24a4e9ade895b0447f252d434ab60a0c83a4f"),
             "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
-            "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.6", "c5eb0769065f369417e2e69a0547931fa0193f3eb6c423c8fb71c124ce569897"));
+            "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.7.avisos.1", "3a0e4b7c7104dcd5d3283728f44a2511092a14eabb7cca648c02f3854eb5af67"));
 
     static boolean requested(Map<String,String> mods) {
         return PINS.get("bigbanggyms").version().equals(mods.get("bigbanggyms"))
