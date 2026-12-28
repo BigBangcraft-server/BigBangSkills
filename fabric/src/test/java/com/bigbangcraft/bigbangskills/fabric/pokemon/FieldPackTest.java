@@ -33,7 +33,7 @@ class FieldPackTest {
         ranked.put("bigbangdungeon", "1.7.5");
         ranked.put("bigbangfishing", "0.3.6");
         assertEquals(Set.of("bigbangleaderboards"), FieldPack.difference(ranked));
-        ranked.put("bigbangleaderboards", "0.1.0");
+        ranked.put("bigbangleaderboards", "0.2.0");
         assertEquals(240, ranked.size());
         assertTrue(FieldPack.difference(ranked).isEmpty());
         for (String id : List.of("bigbangsafari", "bigbangdungeon", "bigbangessentials")) {

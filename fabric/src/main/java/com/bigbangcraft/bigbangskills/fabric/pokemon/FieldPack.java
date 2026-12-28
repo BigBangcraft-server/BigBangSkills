@@ -8,7 +8,7 @@ import java.util.*;
 final class FieldPack {
     // The four ranking artifacts were exercised together. Reject partial upgrades.
     private static final Map<String,String> RANKINGS = Map.of(
-            "bigbangleaderboards", "0.1.0", "bigbangsafari", "0.1.4",
+            "bigbangleaderboards", "0.2.0", "bigbangsafari", "0.1.4",
             "bigbangdungeon", "1.7.5", "bigbangfishing", "0.3.6");
 
     private FieldPack() {}

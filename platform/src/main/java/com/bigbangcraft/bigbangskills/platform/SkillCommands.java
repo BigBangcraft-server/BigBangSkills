@@ -89,8 +89,8 @@ public final class SkillCommands {
     }
 
     private LiteralArgumentBuilder<CommandSourceStack> top(String name) {
-        return Commands.literal(name).executes(ctx -> top(ctx.getSource(), ""))
-                .then(skillArgument().executes(ctx -> top(ctx.getSource(), getString(ctx, "skill"))));
+        return Commands.literal(name).executes(ctx -> top(ctx.getSource(), "", name.equals("mctop")))
+                .then(skillArgument().executes(ctx -> top(ctx.getSource(), getString(ctx, "skill"), name.equals("mctop"))));
     }
 
     private LiteralArgumentBuilder<CommandSourceStack> rank(String name) {
@@ -98,7 +98,7 @@ public final class SkillCommands {
                 .then(skillArgument().executes(ctx -> rank(ctx.getSource(), getString(ctx, "skill"))));
     }
 
-    private int top(CommandSourceStack source, String input) {
+    private int top(CommandSourceStack source, String input, boolean visual) {
         String query = input.strip();
         int split = query.lastIndexOf(' ');
         String last = query.substring(split + 1);
@@ -111,6 +111,15 @@ public final class SkillCommands {
         if (page < 1) { message(source, YELLOW, "ranking.usage"); return 0; }
         var skill = names.resolve(query);
         if (!general(query) && !rankable(source, query, skill)) return 0;
+        if (visual && !last.matches("[+-]?[0-9]+") && source.getEntity() instanceof ServerPlayer player) {
+            try {
+                var open = Class.forName("com.bigbangcraft.leaderboards.Leaderboards")
+                        .getMethod("openSkills", ServerPlayer.class, String.class);
+                if (Boolean.TRUE.equals(open.invoke(null, player, skill == null ? "overall" : skill.path()))) return 1;
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                // Older or absent Leaderboards. Keep the original paginated chat.
+            }
+        }
         int requested = page;
         return read(source, data -> RankingChat.top(source, data, skill, requested));
     }
