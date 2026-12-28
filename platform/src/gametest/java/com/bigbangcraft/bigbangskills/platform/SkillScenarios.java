@@ -383,6 +383,17 @@ public abstract class SkillScenarios {
             world.setBlockAndUpdate(pos, Blocks.OAK_LOG.defaultBlockState());
             p.gameMode.destroyBlock(pos);
             s.xp("woodcutting", "70");
+            for (var item : List.of(Items.AIR, Items.DIAMOND_PICKAXE, Items.IRON_AXE, Items.IRON_HOE)) {
+                p.setItemInHand(HAND, new ItemStack(item));
+                for (var block : List.of(Blocks.DIRT, Blocks.SAND, Blocks.GRAVEL)) {
+                    world.setBlockAndUpdate(pos, block.defaultBlockState());
+                    h.assertTrue(p.gameMode.destroyBlock(pos), block + " not broken with " + item);
+                    s.xp("excavation", "0");
+                    s.xp("mining", "15");
+                    s.xp("woodcutting", "70");
+                    s.xp("herbalism", "0");
+                }
+            }
             p.setItemInHand(HAND, new ItemStack(Items.IRON_SHOVEL));
             world.setBlockAndUpdate(pos, Blocks.DIRT.defaultBlockState());
             h.assertTrue(p.gameMode.destroyBlock(pos), "Natural dirt not broken");
