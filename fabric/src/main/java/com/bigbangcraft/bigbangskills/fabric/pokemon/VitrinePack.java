@@ -23,7 +23,7 @@ public final class VitrinePack {
             "bigbangfishing", new Pin("0.3.6", "d0ab60ec4713c59edb8c847ddd33c36dbab2775a9de10a659ae81f3932344f67"),
             "bigbangleaderboards", new Pin("0.2.0", "f783631dc38b142c205ea8958241da0184cbae5808d1d1f1fd9fb9d5948371a7"),
             "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
-            "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.5", "c58b1b420a68187ad9bdc599120c03a65a70cafcf140e527ab198dae10202f13"));
+            "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.6", "c5eb0769065f369417e2e69a0547931fa0193f3eb6c423c8fb71c124ce569897"));
 
     static boolean requested(Map<String,String> mods) {
         return PINS.get("bigbanggyms").version().equals(mods.get("bigbanggyms"))
