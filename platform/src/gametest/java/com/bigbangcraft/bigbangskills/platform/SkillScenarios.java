@@ -18,6 +18,10 @@ import com.bigbangcraft.bigbangskills.common.progression.PlayerProgress;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.concurrent.CompletableFuture;
@@ -368,6 +372,85 @@ public abstract class SkillScenarios {
                         "ordinary break lost XP");
             } catch (ReflectiveOperationException | java.io.IOException failure) { throw new AssertionError(failure); }
         });
+    }
+
+    protected void scenario_reloadGameplay(GameTestHelper h) {
+        run(h, s -> {
+            var root = Path.of("config", "bigbangskills");
+            var rules = root.resolve("skills.properties");
+            var miningTable = root.resolve("skills/mining-xp.properties");
+            var actions = root.resolve("skills/actions-xp.properties");
+            var formulas = root.resolve("skills/formulas.properties");
+            var player = s.player();
+            var server = player.getServer();
+            Runnable reload = () -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "skillsadmin reload");
+            // The scenario restores all files and live rules within the same server tick.
+            try {
+                var originalRules = Files.readString(rules);
+                var originalMining = Files.readString(miningTable);
+                var originalActions = Files.readString(actions);
+                var originalFormulas = Files.readString(formulas);
+                try {
+                    setLevel(s, "mining", 50);
+                    setLevel(s, "excavation", 50);
+                    player.setItemInHand(HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+                    auditBreak(s, Blocks.STONE);
+                    s.xp("mining", "75515");
+
+                    var abilities = field("abilities", AbilityService.class);
+                    var excavation = SkillId.parseUserInput("excavation");
+                    var drill = com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog.all().get(excavation)
+                            .stream().filter(a -> a.id().equals("excavation.giga_drill_breaker")).findFirst().orElseThrow();
+                    h.assertTrue(abilities.activate(player.getUUID(), drill, 50, Instant.now(),
+                            drill.cooldown(), java.time.Duration.ofSeconds(30)), "Cannot prepare cooldown fixture");
+                    long cooldown = abilities.secondsLeft(player.getUUID(), drill.id());
+                    Files.writeString(rules, originalRules + "\nskill.mining.xp_multiplier=0.5\n"
+                            + "skill.mining.abilities_enabled=false\nskill.acrobatics.xp_multiplier=0.025\n");
+                    Files.writeString(miningTable, originalMining + "\nminecraft:stone=40\n");
+                    Files.writeString(actions, originalActions + "\nacrobatics|fall=640\n");
+                    Files.writeString(formulas, originalFormulas + "\nexcavation.giga_drill_xp_multiplier=5\n");
+                    reload.run();
+                    h.assertTrue(abilities.secondsLeft(player.getUUID(), drill.id()) >= cooldown - 1
+                            && abilities.isActive(player.getUUID(), drill.id(), Instant.now()), "Reload reset the active ability or cooldown");
+                    s.expect("skills ability mining super_breaker", "desativada");
+                    auditBreak(s, Blocks.STONE);
+                    s.xp("mining", "75535");
+                    player.setItemInHand(HAND, new ItemStack(Items.IRON_SHOVEL));
+                    auditBreak(s, Blocks.DIRT);
+                    s.xp("excavation", "75700");
+                    // End the spawn protection period before simulating the landing.
+                    for (int i = 0; i < 65; i++) player.tick();
+                    land(s, 5, 18);
+                    s.xp("acrobatics", "32");
+
+                    player.setItemInHand(HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+                    Files.writeString(miningTable, originalMining + "\nminecraft:stone=1000\n");
+                    Files.writeString(formulas, originalFormulas + "\nunknown.invalid=1\n");
+                    reload.run();
+                    auditBreak(s, Blocks.STONE);
+                    s.xp("mining", "75555");
+
+                    Files.writeString(formulas, originalFormulas);
+                    Files.writeString(rules, originalRules + "\nexperience.linear_base=1021\n");
+                    reload.run();
+                    auditBreak(s, Blocks.STONE);
+                    s.xp("mining", "75575");
+                } finally {
+                    Files.writeString(rules, originalRules);
+                    Files.writeString(miningTable, originalMining);
+                    Files.writeString(actions, originalActions);
+                    Files.writeString(formulas, originalFormulas);
+                    reload.run();
+                }
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        });
+    }
+
+    private static void auditBreak(Session s, net.minecraft.world.level.block.Block block) {
+        s.h().getLevel().setBlockAndUpdate(s.pos(), block.defaultBlockState());
+        s.h().assertTrue(s.player().gameMode.destroyBlock(s.pos()), "Block break failed: " + block);
     }
 
     protected void scenario_gatheringTools(GameTestHelper h) {

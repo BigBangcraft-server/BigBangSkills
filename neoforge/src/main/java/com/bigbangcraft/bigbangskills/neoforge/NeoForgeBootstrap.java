@@ -1,6 +1,5 @@
 package com.bigbangcraft.bigbangskills.neoforge;
 
-import com.bigbangcraft.bigbangskills.platform.CombatWeapons;
 import com.bigbangcraft.bigbangskills.platform.HerbalismActions;
 import com.bigbangcraft.bigbangskills.platform.ArrowOrigin;
 import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
@@ -17,20 +16,16 @@ import com.bigbangcraft.bigbangskills.common.antiexploit.BlockProvenanceService;
 import com.bigbangcraft.bigbangskills.common.antiexploit.StationOwnerPersistence;
 import com.bigbangcraft.bigbangskills.common.config.RuntimePersistenceConfig;
 import com.bigbangcraft.bigbangskills.common.config.SkillConfig;
-import com.bigbangcraft.bigbangskills.common.config.SkillXpTables;
 import com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig;
 import com.bigbangcraft.bigbangskills.common.config.TamingSummonTables;
 import com.bigbangcraft.bigbangskills.common.config.AlchemyConcoctionTables;
-import com.bigbangcraft.bigbangskills.common.config.CombatWeaponTables;
 import com.bigbangcraft.bigbangskills.common.config.SkillItemTables;
-import com.bigbangcraft.bigbangskills.common.config.DiminishedReturnsConfig;
 import com.bigbangcraft.bigbangskills.common.config.HerbalismTreasureTables;
 import com.bigbangcraft.bigbangskills.common.persistence.PersistenceStatusFormatter;
 import com.bigbangcraft.bigbangskills.common.persistence.PlayerProgressService;
 import com.bigbangcraft.bigbangskills.common.notification.NotificationService;
 import com.bigbangcraft.bigbangskills.common.skill.BlockBreakAction;
 import com.bigbangcraft.bigbangskills.common.skill.BlockBreakEffect;
-import com.bigbangcraft.bigbangskills.common.skill.BlastMiningEngine;
 import com.bigbangcraft.bigbangskills.common.skill.DefaultSkills;
 import com.bigbangcraft.bigbangskills.common.skill.GameplayService;
 import com.bigbangcraft.bigbangskills.common.skill.SkillMessageFormatter;
@@ -44,13 +39,13 @@ import com.bigbangcraft.bigbangskills.common.skill.CombatSkillEngine;
 import com.bigbangcraft.bigbangskills.common.skill.AcrobaticsEngine;
 import com.bigbangcraft.bigbangskills.common.skill.SkillAwardAction;
 import com.bigbangcraft.bigbangskills.common.skill.SalvageEngine;
-import com.bigbangcraft.bigbangskills.common.skill.FishingEngine;
 import com.bigbangcraft.bigbangskills.common.skill.FishingTreasureEngine;
 import com.bigbangcraft.bigbangskills.common.skill.FishingShakeEngine;
 import com.bigbangcraft.bigbangskills.common.skill.TamingEngine;
 import com.bigbangcraft.bigbangskills.common.skill.HerbalismEngine;
 import com.bigbangcraft.bigbangskills.common.ability.AbilityService;
 import com.bigbangcraft.bigbangskills.platform.AbilityActivation;
+import com.bigbangcraft.bigbangskills.platform.GameplayReload;
 import com.bigbangcraft.bigbangskills.platform.SkillChat;
 import com.bigbangcraft.bigbangskills.platform.StationConfirmation;
 import net.minecraft.ChatFormatting;
@@ -127,6 +122,7 @@ public final class NeoForgeBootstrap {
     private static final ThreadLocal<java.util.Deque<PendingCombat>> PENDING_COMBAT = ThreadLocal.withInitial(java.util.ArrayDeque::new);
     private static final TagKey<Block> MINING = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("bigbangskills", "mining_ores"));
     private static final TagKey<Block> WOODCUTTING = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("bigbangskills", "woodcutting_logs"));
+    private final GameplayReload gameplayReload;
     private final SkillConfig skillConfig;
     private final SkillRegistry skills;
     private final GameplayService gameplay;
@@ -134,16 +130,13 @@ public final class NeoForgeBootstrap {
     private AbilityService abilities = new AbilityService(Clock.systemUTC());
     private final CombatSkillEngine combat;
     private final SkillFormulaConfig formulas;
-    private final BlastMiningEngine blastMining;
     private final SkillItemTables itemTables;
     private final SalvageEngine salvage;
-    private final FishingEngine fishing;
     private final FishingTreasureEngine fishingTreasures;
     private final FishingShakeEngine fishingShake;
     private final TamingEngine taming;
     private final TamingSummonTables tamingSummons;
     private final AlchemyConcoctionTables alchemyConcoctions;
-    private final CombatWeapons combatWeapons;
     private final AcrobaticsEngine acrobatics;
     private final com.bigbangcraft.bigbangskills.common.skill.ExcavationTreasureEngine excavationTreasures;
     private final HerbalismEngine herbalism;
@@ -172,12 +165,11 @@ public final class NeoForgeBootstrap {
 
     public NeoForgeBootstrap() {
         INSTANCE = this;
-        skillConfig = SkillConfig.loadOrCreate(Path.of("config", "bigbangskills", "skills.properties"));
+        gameplayReload = new GameplayReload(Path.of("config", "bigbangskills"));
+        skillConfig = gameplayReload.skills();
         skills = DefaultSkills.registry(skillConfig);
-        formulas = SkillFormulaConfig.loadOrCreate(Path.of("config", "bigbangskills", "skills", "formulas.properties"));
-        blastMining = new BlastMiningEngine(formulas);
+        formulas = gameplayReload.formulas();
         salvage = new SalvageEngine(formulas);
-        fishing = new FishingEngine((int) formulas.value("fishing.exploit_move_range"), (int) formulas.value("fishing.exploit_over_fish_limit"), formulas);
         fishingShake = FishingShakeEngine.loadOrCreate(Path.of("config", "bigbangskills", "skills", "fishing-shake.properties"));
         fishingTreasures = FishingTreasureEngine.loadOrCreate(Path.of("config", "bigbangskills", "skills", "fishing-treasures.properties"));
         acrobatics = new AcrobaticsEngine(formulas, java.util.concurrent.ThreadLocalRandom.current()::nextDouble);
@@ -185,17 +177,13 @@ public final class NeoForgeBootstrap {
         excavationTreasures = com.bigbangcraft.bigbangskills.common.skill.ExcavationTreasureEngine.loadOrCreate(Path.of("config", "bigbangskills", "skills", "excavation-treasures.properties"));
         herbalism = new HerbalismEngine(HerbalismTreasureTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "herbalism-treasures.properties")).all());
         plants = new HerbalismActions(skillConfig, formulas, herbalism);
-        gameplay = new GameplayService(skills, SkillXpTables.loadOrCreate(Path.of("config", "bigbangskills", "skills")), skillConfig, formulas,
-                DiminishedReturnsConfig.loadOrCreate(Path.of("config", "bigbangskills", "diminished-returns.properties")));
+        gameplay = gameplayReload.gameplay(skills);
         combat = new CombatSkillEngine(formulas, skillConfig);
         combatEffects = new CombatEffects(combat, skillConfig, formulas);
         taming = new TamingEngine(formulas, java.util.concurrent.ThreadLocalRandom.current()::nextDouble);
         tamingSummons = TamingSummonTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "taming-summons.properties"));
         alchemyConcoctions = AlchemyConcoctionTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "alchemy-concoctions.properties"));
-        combatWeapons = new CombatWeapons(
-                CombatWeaponTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "combat-weapons.properties")),
-                formulas.value("combat.unarmed.items_as_unarmed") > 0);
-        preparation = new AbilityActivation(combatWeapons);
+        preparation = new AbilityActivation(gameplayReload::weapons);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(this::onServerStopped);
@@ -694,7 +682,7 @@ public final class NeoForgeBootstrap {
                 .filter(value -> value.id().equals("mining.blast_mining")).findFirst().orElse(null);
         if (state == null || ability == null || !skillConfig.rule(skill).enabled() || !skillConfig.rule(skill).abilitiesEnabled()) return false;
         var rank = ability.rankForLevel(state.level());
-        var engine = blastMining;
+        var engine = gameplayReload.blastMining();
         var bonusMultiplier = engine.bonusDropMultiplier(rank, formulas.value("mining.blast_bonus_drops_enabled") > 0);
         // An owner may have changed dimensions since priming. Never project the event into their new world.
         if (!(eventLevel instanceof net.minecraft.server.level.ServerLevel level)
@@ -756,7 +744,7 @@ public final class NeoForgeBootstrap {
                                 .filter(value -> value.id().equals("mining.demolitions_expertise")).findFirst().orElse(null);
                         if (state != null && ability != null && state.level() >= ability.unlockLevel()) {
                             var rank = ability.rankForLevel(state.level());
-                            event.setAmount((float) (event.getAmount() * (1.0 - blastMining.damageReductionPercent(rank) / 100.0)));
+                            event.setAmount((float) (event.getAmount() * (1.0 - gameplayReload.blastMining().damageReductionPercent(rank) / 100.0)));
                         }
                     }
                 }
@@ -1005,7 +993,7 @@ public final class NeoForgeBootstrap {
                 || player instanceof net.neoforged.neoforge.common.util.FakePlayer
                 || !skillConfig.rule(SkillId.parse("bigbangskills:fishing")).enabled()) return;
         if (!ClassicGate.allows(player, hook)) return;
-        if (!fishing.acceptCatch(player.getUUID(), hook.getX(), hook.getY(), hook.getZ(), player.level().getGameTime())) return;
+        if (!gameplayReload.fishing().acceptCatch(player.getUUID(), hook.getX(), hook.getY(), hook.getZ(), player.level().getGameTime())) return;
         var drop = event.getDrops().stream().findFirst().orElse(null);
         if (drop == null) return;
         eligibleFishing.add(hook.getUUID());
@@ -1047,7 +1035,7 @@ public final class NeoForgeBootstrap {
                 .filter(value -> value.id().equals("fishing.shake")).findFirst().orElse(null);
         if (state == null || ability == null || state.level() < ability.unlockLevel()
                 || !instance.skillConfig.rule(skill).enabled()
-                || java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= instance.fishing.shakeChance(instance.fishing.shakeRank(state.level())) / 100.0) return;
+                || java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= instance.gameplayReload.fishing().shakeChance(instance.gameplayReload.fishing().shakeRank(state.level())) / 100.0) return;
         var count = instance.shakenTargets.getOrDefault(target.getUUID(), 0);
         if (count >= 4) return;
         var entityId = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
@@ -1096,7 +1084,7 @@ public final class NeoForgeBootstrap {
         if (fish && state != null && ability != null && state.level() >= ability.unlockLevel()
                 && instance.skillConfig.rule(skill).enabled()) {
             var food = player.getFoodData();
-            food.setFoodLevel(Math.min(20, instance.fishing.fishermanDiet(state.level(), food.getFoodLevel())));
+            food.setFoodLevel(Math.min(20, instance.gameplayReload.fishing().fishermanDiet(state.level(), food.getFoodLevel())));
         }
         var herbalism = SkillId.parse("bigbangskills:herbalism");
         var herbalismState = profile == null ? null : profile.get(herbalism);
@@ -1141,7 +1129,7 @@ public final class NeoForgeBootstrap {
         var profile = instance.progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("fishing.treasure_hunter")).findFirst().orElse(null);
         var state = profile == null ? null : profile.get(skill);
-        return state == null || ability == null ? vanillaXp : instance.fishing.boostedVanillaXp(vanillaXp, ability.rankForLevel(state.level()));
+        return state == null || ability == null ? vanillaXp : instance.gameplayReload.fishing().boostedVanillaXp(vanillaXp, ability.rankForLevel(state.level()));
     }
 
     public static int[] fishingWaitReduction(net.minecraft.world.entity.projectile.FishingHook hook) {
@@ -1159,7 +1147,7 @@ public final class NeoForgeBootstrap {
         var rod = player.getMainHandItem();
         var enchantments = rod.getOrDefault(net.minecraft.core.component.DataComponents.ENCHANTMENTS, net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
         for (var enchantment : enchantments.keySet()) if (enchantment.unwrapKey().map(key -> key.location().getPath()).orElse("").equals("lure")) lure = enchantments.getLevel(enchantment);
-        return new int[]{instance.fishing.masterAnglerMinWaitReduction(state.level(), boat), instance.fishing.masterAnglerMaxWaitReduction(state.level(), boat, lure), instance.fishing.masterAnglerMinWaitCap(), instance.fishing.masterAnglerMaxWaitCap()};
+        return new int[]{instance.gameplayReload.fishing().masterAnglerMinWaitReduction(state.level(), boat), instance.gameplayReload.fishing().masterAnglerMaxWaitReduction(state.level(), boat, lure), instance.gameplayReload.fishing().masterAnglerMinWaitCap(), instance.gameplayReload.fishing().masterAnglerMaxWaitCap()};
     }
 
     public static void iceFishing(net.minecraft.world.entity.projectile.FishingHook hook) {
@@ -1583,7 +1571,7 @@ public final class NeoForgeBootstrap {
                     ? SkillId.parse("bigbangskills:crossbows")
                     : SkillId.parse("bigbangskills:archery");
         }
-        return combatWeapons.held(owner.getMainHandItem());
+        return gameplayReload.weapons().held(owner.getMainHandItem());
     }
 
     private BigDecimal combatXp(net.minecraft.world.damagesource.DamageSource source, LivingEntity target, String targetId, SkillId skill, boolean pvp) {
@@ -1628,7 +1616,7 @@ public final class NeoForgeBootstrap {
     private com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> adminCommands() {
         var root = Commands.literal("skillsadmin").requires(source -> source.hasPermission(2));
         root.then(Commands.literal("status").executes(context -> sendStatus(context.getSource())));
-        root.then(Commands.literal("reload").executes(context -> reload(context.getSource())));
+        root.then(Commands.literal("reload").executes(context -> gameplayReload.reload(context.getSource())));
         root.then(Commands.literal("xp").then(Commands.literal("add").then(adminXp("add"))).then(Commands.literal("remove").then(adminXp("remove"))).then(Commands.literal("set").then(adminXp("set"))));
         root.then(Commands.literal("level").then(Commands.literal("set").then(Commands.argument("player", StringArgumentType.word()).then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("level", IntegerArgumentType.integer(ProgressionScale.CURRENT.initialLevel)).executes(this::adminLevel))))));
         root.then(Commands.literal("reset").then(Commands.argument("player", StringArgumentType.word()).executes(context -> adminReset(context, null)).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> adminReset(context, StringArgumentType.getString(context, "skill"))))));
@@ -1649,19 +1637,6 @@ public final class NeoForgeBootstrap {
             SkillChat.message(source, ChatFormatting.AQUA, "status.positions", tracker.size());
         }
         return 1;
-    }
-
-    private int reload(CommandSourceStack source) {
-        try {
-            RuntimePersistenceConfig.loadOrCreate(Path.of("config", "bigbangskills", "runtime.properties"));
-            DatabaseConfig.loadOrCreate(Path.of("config", "bigbangskills", "database.properties"));
-            SkillChat.message(source, ChatFormatting.GREEN, "reload.success");
-            SkillChat.message(source, ChatFormatting.YELLOW, "reload.restart");
-            return 1;
-        } catch (Exception failure) {
-            System.getLogger("BigBangSkills").log(System.Logger.Level.WARNING, "reload.failed", failure); SkillChat.message(source, ChatFormatting.RED, "reload.failed");
-            return 0;
-        }
     }
 
     private int adminXp(CommandContext<CommandSourceStack> context, String operation) {
@@ -1763,13 +1738,13 @@ public final class NeoForgeBootstrap {
             skill = "woodcutting"; ability = "tree_feller";
         } else if (item instanceof net.minecraft.world.item.PickaxeItem) {
             skill = "mining"; ability = "super_breaker";
-        } else if (combatWeapons.matches(player.getMainHandItem(), "axes")) {
+        } else if (gameplayReload.weapons().matches(player.getMainHandItem(), "axes")) {
             skill = "axes"; ability = "skull_splitter";
         } else if (item instanceof net.minecraft.world.item.ShovelItem) {
             skill = "excavation"; ability = "giga_drill_breaker";
         } else if (item instanceof net.minecraft.world.item.HoeItem) {
             skill = "herbalism"; ability = "green_terra";
-        } else if (combatWeapons.matches(player.getMainHandItem(), "swords")) {
+        } else if (gameplayReload.weapons().matches(player.getMainHandItem(), "swords")) {
             skill = "swords"; ability = "serrated_strikes";
         } else {
             return false;
@@ -1782,10 +1757,10 @@ public final class NeoForgeBootstrap {
         var item = player.getMainHandItem().getItem();
         if (player.getMainHandItem().isEmpty()) return activateAbility(player, "unarmed", "berserk") > 0;
         if (item instanceof PickaxeItem) return activateAbility(player, "mining", "super_breaker") > 0;
-        if (combatWeapons.matches(player.getMainHandItem(), "axes")) return activateAbility(player, "axes", "skull_splitter") > 0;
+        if (gameplayReload.weapons().matches(player.getMainHandItem(), "axes")) return activateAbility(player, "axes", "skull_splitter") > 0;
         if (item instanceof net.minecraft.world.item.ShovelItem) return activateAbility(player, "excavation", "giga_drill_breaker") > 0;
         if (item instanceof net.minecraft.world.item.HoeItem) return activateAbility(player, "herbalism", "green_terra") > 0;
-        if (combatWeapons.matches(player.getMainHandItem(), "swords")) return activateAbility(player, "swords", "serrated_strikes") > 0;
+        if (gameplayReload.weapons().matches(player.getMainHandItem(), "swords")) return activateAbility(player, "swords", "serrated_strikes") > 0;
         return false;
     }
 
@@ -1803,7 +1778,7 @@ public final class NeoForgeBootstrap {
         if (state == null || ability == null) return true;
         var biggerBombs = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream()
                 .anyMatch(value -> value.id().equals("mining.bigger_bombs") && state.level() >= value.unlockLevel());
-        var radius = blastMining.radius(ability.rankForLevel(state.level()), biggerBombs);
+        var radius = gameplayReload.blastMining().radius(ability.rankForLevel(state.level()), biggerBombs);
         if (world instanceof net.minecraft.server.level.ServerLevel serverLevel) {
             var tnt = new net.minecraft.world.entity.item.PrimedTnt(serverLevel, pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, player);
             tnt.setFuse(0);
@@ -1843,7 +1818,7 @@ public final class NeoForgeBootstrap {
         combatEffects.tickRuptures();
         tickSummonedPets();
         var tick = server.overworld().getGameTime();
-        fishing.expireIdle(tick);
+        gameplayReload.fishing().expireIdle(tick);
         arrowOrigins.entrySet().removeIf(entry -> entry.getValue().expiresAt() < tick);
         hopperAlchemyTransfers.entrySet().removeIf(entry -> entry.getValue() <= tick);
         notifications.flush(Instant.now()).forEach(feedback -> { var player = server.getPlayerList().getPlayer(feedback.playerId()); if (player != null) SkillChat.feedback(player, feedback); });

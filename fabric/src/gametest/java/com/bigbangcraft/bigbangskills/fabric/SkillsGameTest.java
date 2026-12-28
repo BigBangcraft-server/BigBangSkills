@@ -68,6 +68,8 @@ public final class SkillsGameTest extends SkillScenarios implements FabricGameTe
     public void gathering(GameTestHelper h) { scenario_gathering(h); }
     @GameTest(template = EMPTY_STRUCTURE, batch = "gathering_tools", timeoutTicks = 400)
     public void gatheringTools(GameTestHelper h) { scenario_gatheringTools(h); }
+    @GameTest(template = EMPTY_STRUCTURE, batch = "gameplay_reload", timeoutTicks = 600)
+    public void reloadGameplay(GameTestHelper h) { scenario_reloadGameplay(h); }
     @GameTest(template = EMPTY_STRUCTURE, batch = "ultimine", timeoutTicks = 400)
     public void ultimine(GameTestHelper h) { scenario_ultimine(h); }
     @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 240)

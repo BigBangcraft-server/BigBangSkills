@@ -14,9 +14,17 @@ public final class CombatWeaponTables {
     private CombatWeaponTables(Map<String, SkillId> mappings) { this.mappings = Map.copyOf(mappings); }
 
     public static CombatWeaponTables loadOrCreate(Path file) {
+        return load(file, true);
+    }
+
+    public static CombatWeaponTables read(Path file) {
+        return load(file, false);
+    }
+
+    private static CombatWeaponTables load(Path file, boolean writeDefaults) {
         try {
-            Files.createDirectories(file.toAbsolutePath().normalize().getParent());
-            if (!Files.exists(file)) Files.writeString(file, "# item_id=skill_path (archery, axes, crossbows, maces, spears, swords, taming, tridents or unarmed)\n", StandardCharsets.UTF_8);
+            if (writeDefaults) Files.createDirectories(file.toAbsolutePath().normalize().getParent());
+            if (writeDefaults && !Files.exists(file)) Files.writeString(file, "# item_id=skill_path (archery, axes, crossbows, maces, spears, swords, taming, tridents or unarmed)\n", StandardCharsets.UTF_8);
             var values = new java.util.HashMap<String, SkillId>();
             for (var line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 var value = line.trim(); if (value.isEmpty() || value.startsWith("#")) continue;

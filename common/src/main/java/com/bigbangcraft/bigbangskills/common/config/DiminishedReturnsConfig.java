@@ -28,10 +28,18 @@ public record DiminishedReturnsConfig(boolean enabled, BigDecimal guaranteedMini
     public BigDecimal threshold(SkillId skill) { return thresholds.getOrDefault(skill, BigDecimal.ZERO); }
 
     public static DiminishedReturnsConfig loadOrCreate(Path file) {
+        return load(file, true);
+    }
+
+    public static DiminishedReturnsConfig read(Path file) {
+        return load(file, false);
+    }
+
+    private static DiminishedReturnsConfig load(Path file, boolean writeDefaults) {
         var defaults = defaults();
         try {
-            Files.createDirectories(file.toAbsolutePath().normalize().getParent());
-            if (!Files.exists(file)) { Files.writeString(file, defaults.serialize(), StandardCharsets.UTF_8); return defaults; }
+            if (writeDefaults) Files.createDirectories(file.toAbsolutePath().normalize().getParent());
+            if (writeDefaults && !Files.exists(file)) { Files.writeString(file, defaults.serialize(), StandardCharsets.UTF_8); return defaults; }
             var enabled = defaults.enabled(); var minimum = defaults.guaranteedMinimumFraction(); var interval = defaults.intervalMinutes(); var thresholds = new HashMap<>(defaults.thresholds()); var legacyFile = true;
             for (var line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 var value = line.trim(); if (value.isEmpty() || value.startsWith("#")) continue;

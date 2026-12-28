@@ -71,7 +71,7 @@ expected = {
     "messages", "rankings", "gathering", "placedore", "stations", "taming", "salvageswap", "melee",
     "blockindex", "blockrestart", "blocktransfers", "combataccounting", "fishingandfalls", "projectiles",
     "repair", "teleport", "cooldownload", "readystrike", "miningspeed", "fortune", "fallroute", "mixedaxe",
-    "closeranking", "arrowflight", "sessionboundary", "seeds", "pets", "terrain", "splitrecovery", "spears",
+    "closeranking", "arrowflight", "sessionboundary", "seeds", "pets", "terrain", "splitrecovery", "spears", "reloadgameplay",
 }
 found = {case.get("name", "").lower().split(".")[-1] for case in cases}
 if not expected <= found or any(len(case) for case in cases):

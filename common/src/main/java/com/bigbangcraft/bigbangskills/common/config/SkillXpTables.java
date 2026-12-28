@@ -42,17 +42,25 @@ public final class SkillXpTables {
     }
 
     public static SkillXpTables loadOrCreate(Path directory) {
+        return load(directory, true);
+    }
+
+    public static SkillXpTables read(Path directory) {
+        return load(directory, false);
+    }
+
+    private static SkillXpTables load(Path directory, boolean writeDefaults) {
         try {
-            Files.createDirectories(directory);
+            if (writeDefaults) Files.createDirectories(directory);
             var defaultTables = defaults();
             var defaults = defaultTables.tables;
             var defaultsActions = defaultTables.actionTables;
             return new SkillXpTables(Map.of(
-                    MINING, external(directory.resolve("mining-xp.properties"), defaults.get(MINING)),
-                    WOODCUTTING, external(directory.resolve("woodcutting-xp.properties"), defaults.get(WOODCUTTING))),
-                    externalActions(directory.resolve("actions-xp.properties"), defaultsActions),
-                    externalBooleans(directory.resolve("mining-drops.properties"), defaultTables.miningBonusDrops, "Mining"),
-                    externalBooleans(directory.resolve("woodcutting-drops.properties"), defaultTables.woodcuttingBonusDrops, "Woodcutting"));
+                    MINING, external(directory.resolve("mining-xp.properties"), defaults.get(MINING), writeDefaults),
+                    WOODCUTTING, external(directory.resolve("woodcutting-xp.properties"), defaults.get(WOODCUTTING), writeDefaults)),
+                    externalActions(directory.resolve("actions-xp.properties"), defaultsActions, writeDefaults),
+                    externalBooleans(directory.resolve("mining-drops.properties"), defaultTables.miningBonusDrops, "Mining", writeDefaults),
+                    externalBooleans(directory.resolve("woodcutting-drops.properties"), defaultTables.woodcuttingBonusDrops, "Woodcutting", writeDefaults));
         } catch (IOException failure) {
             throw new IllegalStateException("Could not prepare skill XP config: " + directory, failure);
         }
@@ -83,10 +91,10 @@ public final class SkillXpTables {
     }
     public Map<String, BigDecimal> actionTable(SkillId skillId) { return actionTables.getOrDefault(skillId, Map.of()); }
 
-    private static Map<SkillId, Map<String, BigDecimal>> externalActions(Path file, Map<SkillId, Map<String, BigDecimal>> defaults) throws IOException {
+    private static Map<SkillId, Map<String, BigDecimal>> externalActions(Path file, Map<SkillId, Map<String, BigDecimal>> defaults, boolean writeDefaults) throws IOException {
         var values = new HashMap<SkillId, Map<String, BigDecimal>>();
         defaults.forEach((skill, entries) -> values.put(skill, new HashMap<>(entries)));
-        if (!Files.exists(file)) {
+        if (writeDefaults && !Files.exists(file)) {
             var lines = new StringBuilder("# skill|action=base XP; override action XP here.\n");
             values.entrySet().stream().sorted(Map.Entry.comparingByKey(java.util.Comparator.comparing(SkillId::toString))).forEach(entry -> entry.getValue().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(value -> lines.append(entry.getKey().path()).append('|').append(value.getKey()).append('=').append(value.getValue()).append('\n')));
             Files.writeString(file, lines, StandardCharsets.UTF_8);
@@ -108,8 +116,8 @@ public final class SkillXpTables {
         return values.entrySet().stream().collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> Map.copyOf(entry.getValue())));
     }
 
-    private static Map<String, BigDecimal> external(Path file, Map<String, BigDecimal> defaults) throws IOException {
-        if (!Files.exists(file)) {
+    private static Map<String, BigDecimal> external(Path file, Map<String, BigDecimal> defaults, boolean writeDefaults) throws IOException {
+        if (writeDefaults && !Files.exists(file)) {
             var lines = new StringBuilder("# registry_id=base XP; add modded IDs here without recompiling.\n");
             defaults.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> lines.append(entry.getKey()).append('=').append(entry.getValue()).append('\n'));
             Files.writeString(file, lines, StandardCharsets.UTF_8);
@@ -129,8 +137,8 @@ public final class SkillXpTables {
         return Map.copyOf(values);
     }
 
-    private static Map<String, Boolean> externalBooleans(Path file, Map<String, Boolean> defaults, String skill) throws IOException {
-        if (!Files.exists(file)) {
+    private static Map<String, Boolean> externalBooleans(Path file, Map<String, Boolean> defaults, String skill, boolean writeDefaults) throws IOException {
+        if (writeDefaults && !Files.exists(file)) {
             var lines = new StringBuilder("# block_id=true enables mcMMO-equivalent " + skill + " bonus drops.\n");
             defaults.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> lines.append(entry.getKey()).append('=').append(entry.getValue()).append('\n'));
             Files.writeString(file, lines, StandardCharsets.UTF_8);

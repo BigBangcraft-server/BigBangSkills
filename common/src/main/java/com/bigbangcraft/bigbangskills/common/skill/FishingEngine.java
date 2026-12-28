@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class FishingEngine {
     private static final int[] SHAKE = {15, 20, 25, 35, 45, 55, 65, 75};
     private static final int[] VANILLA_XP = {1, 2, 3, 3, 4, 4, 5, 5};
-    private final ConcurrentHashMap<UUID, CatchState> catches = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, CatchState> catches;
     private final int[] shake;
     private final int[] vanillaXp;
     private final int moveRange;
@@ -27,6 +27,12 @@ public final class FishingEngine {
     public FishingEngine() { this(3, 10, SkillFormulaConfig.defaults()); }
     public FishingEngine(int moveRange, int overFishLimit) { this(moveRange, overFishLimit, SkillFormulaConfig.defaults()); }
     public FishingEngine(int moveRange, int overFishLimit, SkillFormulaConfig formulas) {
+        this(moveRange, overFishLimit, formulas, new ConcurrentHashMap<>());
+    }
+
+    private FishingEngine(int moveRange, int overFishLimit, SkillFormulaConfig formulas,
+                          ConcurrentHashMap<UUID, CatchState> catches) {
+        this.catches = catches;
         if (moveRange < 0 || overFishLimit < 1) throw new IllegalArgumentException("Invalid fishing exploit limits");
         this.shake = ranks(formulas, "fishing.shake_chance_rank_", SHAKE);
         this.vanillaXp = ranks(formulas, "fishing.vanilla_xp_multiplier_rank_", VANILLA_XP);
@@ -40,6 +46,10 @@ public final class FishingEngine {
         this.masterAnglerMinWaitCap = integer(formulas, "fishing.master_angler_min_wait_cap", true);
         this.masterAnglerMaxWaitCap = integer(formulas, "fishing.master_angler_max_wait_cap", true);
         this.fishermansDietRankChange = integer(formulas, "fishing.fishermans_diet_rank_change", true);
+    }
+
+    public FishingEngine withSettings(int moveRange, int overFishLimit, SkillFormulaConfig formulas) {
+        return new FishingEngine(moveRange, overFishLimit, formulas, catches);
     }
 
     public int shakeChance(int rank) { return shake[Math.max(1, Math.min(shake.length, rank)) - 1]; }

@@ -8,15 +8,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Server-tunable proc/formula constants shared by both loaders. */
 public final class SkillFormulaConfig {
-    private final Map<String, Double> values;
-    private final String repairAnvilBlock;
-    private final String salvageAnvilBlock;
-    private final String miningDetonatorItem;
+    private record Values(Map<String, Double> formulas, String repairAnvilBlock,
+                          String salvageAnvilBlock, String miningDetonatorItem) {}
 
-    private SkillFormulaConfig(Map<String, Double> values, String repairAnvilBlock, String salvageAnvilBlock, String miningDetonatorItem) { this.values = Map.copyOf(values); this.repairAnvilBlock = repairAnvilBlock; this.salvageAnvilBlock = salvageAnvilBlock; this.miningDetonatorItem = miningDetonatorItem; }
+    private final Supplier<Values> current;
+
+    private SkillFormulaConfig(Map<String, Double> values, String repairAnvilBlock, String salvageAnvilBlock, String miningDetonatorItem) {
+        var loaded = new Values(Map.copyOf(values), repairAnvilBlock, salvageAnvilBlock, miningDetonatorItem);
+        current = () -> loaded;
+    }
+
+    private SkillFormulaConfig(Supplier<Values> current) {
+        this.current = current;
+    }
+
+    public static SkillFormulaConfig live(Supplier<SkillFormulaConfig> source) {
+        return new SkillFormulaConfig(() -> source.get().current.get());
+    }
 
     public static SkillFormulaConfig defaults() { return defaults(ProgressionScale.RETRO_MODE); }
 
@@ -261,17 +273,25 @@ public final class SkillFormulaConfig {
     }
 
     public static SkillFormulaConfig loadOrCreate(Path file) {
+        return load(file, true);
+    }
+
+    public static SkillFormulaConfig read(Path file) {
+        return load(file, false);
+    }
+
+    private static SkillFormulaConfig load(Path file, boolean writeDefaults) {
         var defaults = defaults();
         try {
-            Files.createDirectories(file.toAbsolutePath().normalize().getParent());
-            if (!Files.exists(file)) {
+            if (writeDefaults) Files.createDirectories(file.toAbsolutePath().normalize().getParent());
+            if (writeDefaults && !Files.exists(file)) {
                 Files.writeString(file, defaults.serialize(), StandardCharsets.UTF_8);
                 return defaults;
             }
-            var values = new HashMap<>(defaults.values);
-            var repairAnvilBlock = defaults.repairAnvilBlock;
-            var salvageAnvilBlock = defaults.salvageAnvilBlock;
-            var miningDetonatorItem = defaults.miningDetonatorItem;
+            var values = new HashMap<>(defaults.values());
+            var repairAnvilBlock = defaults.repairAnvilBlock();
+            var salvageAnvilBlock = defaults.salvageAnvilBlock();
+            var miningDetonatorItem = defaults.miningDetonatorItem();
             var present = new java.util.HashSet<String>();
             var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
             // Unmarked installations predate Retro. Translate only exact legacy defaults in memory.
@@ -306,7 +326,7 @@ public final class SkillFormulaConfig {
                         || key.equals("combat.axes.greater_impact_percent") || (key.endsWith("_max_percent") && !key.equals("repair.mastery_max_percent"));
                 boolean denominator = key.endsWith("_max_level") || key.equals("abilities.duration_cap_level")
                         || key.equals("abilities.duration_increase_level") || key.equals("fishing.exploit_over_fish_limit");
-                if (!defaults.values.containsKey(key) || !Double.isFinite(value) || value < 0
+                if (!defaults.values().containsKey(key) || !Double.isFinite(value) || value < 0
                         || (probability && value > 100) || (denominator && (value < 1 || value > Integer.MAX_VALUE))
                         || (key.endsWith("_divisor") && value <= 0)
                         || (key.contains("_duration_ticks") && value > Integer.MAX_VALUE)
@@ -316,26 +336,26 @@ public final class SkillFormulaConfig {
                 present.add(key);
             }
             var loaded = new SkillFormulaConfig(values, repairAnvilBlock, salvageAnvilBlock, miningDetonatorItem);
-            if (!legacy && present.size() < defaults.values.size() + 3) Files.writeString(file, loaded.serialize(), StandardCharsets.UTF_8);
+            if (writeDefaults && !legacy && present.size() < defaults.values().size() + 3) Files.writeString(file, loaded.serialize(), StandardCharsets.UTF_8);
             return loaded;
         } catch (IOException failure) {
             throw new IllegalStateException("Could not load formula config: " + file, failure);
         }
     }
 
-    public double value(String key) { return values.getOrDefault(key, 0.0); }
-    public String repairAnvilBlock() { return repairAnvilBlock; }
-    public String salvageAnvilBlock() { return salvageAnvilBlock; }
-    public String miningDetonatorItem() { return miningDetonatorItem; }
-    public Map<String, Double> values() { return values; }
+    public double value(String key) { return values().getOrDefault(key, 0.0); }
+    public String repairAnvilBlock() { return current.get().repairAnvilBlock(); }
+    public String salvageAnvilBlock() { return current.get().salvageAnvilBlock(); }
+    public String miningDetonatorItem() { return current.get().miningDetonatorItem(); }
+    public Map<String, Double> values() { return current.get().formulas(); }
 
     private String serialize() {
         var output = new StringBuilder("# Probabilidades de 0 a 100. Limites de nivel e divisores positivos. repair.mastery_max_percent e um bonus.\n");
         output.append("# scale=").append(ProgressionScale.CURRENT).append('\n');
-        output.append("repair.anvil_block=").append(repairAnvilBlock).append('\n');
-        output.append("salvage.anvil_block=").append(salvageAnvilBlock).append('\n');
-        output.append("mining.detonator_item=").append(miningDetonatorItem).append('\n');
-        values.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> output.append(entry.getKey()).append('=').append(entry.getValue()).append('\n'));
+        output.append("repair.anvil_block=").append(repairAnvilBlock()).append('\n');
+        output.append("salvage.anvil_block=").append(salvageAnvilBlock()).append('\n');
+        output.append("mining.detonator_item=").append(miningDetonatorItem()).append('\n');
+        values().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> output.append(entry.getKey()).append('=').append(entry.getValue()).append('\n'));
         return output.toString();
     }
 }

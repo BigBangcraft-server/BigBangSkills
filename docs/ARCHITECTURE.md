@@ -146,6 +146,13 @@ O adapter registra e localiza mensagens, mas a aplicação valida tudo no common
 
 Os comandos admin exigem operador vanilla (`permission level 2`) nos adapters atuais; a API não depende de LuckPerms. IDs e valores são validados, mutações passam pelo `PlayerProgressService` e são registradas em log estruturado com actor/target/skill/valores. As consultas sugerem nomes de habilidades. Permissões nomeadas continuam como integração posterior.
 
+`/skillsadmin reload` aplica a configuração de jogo sem reiniciar. Edite os arquivos e execute o comando pelo console ou por uma conta com permissão de operador.
+
+- `skills.properties` aplica multiplicadores de XP, regras PvE/PvP e ajustes de preparação, duração e recarga das próximas ativações.
+- `skills/formulas.properties`, as tabelas de XP e de drops de mineração e madeira, `skills/combat-weapons.properties` e `diminished-returns.properties` também são relidos.
+
+Uma configuração inválida mantém o conjunto anterior em uso e registra a causa no log. A recarga preserva os perfis, o XP acumulado e os prazos de habilidades e recargas já iniciados. Curva de XP, limites de nível e `skill.<id>.enabled` exigem reinício. Se uma dessas definições estiver alterada, o comando indica a chave e mantém o conjunto anterior. Banco, execução e os demais arquivos são carregados na inicialização.
+
 ## Server-side first
 
 A regra de produto é explícita: `BigBangSkills Core` é totalmente server-side. Um cliente Minecraft vanilla, sem o mod instalado, deve conectar e usar toda a gameplay/progressão. O servidor é authoritative para XP, níveis, cooldowns, abilities, provenance e persistência. Qualquer módulo de cliente futuro será opcional, presentation-only e nunca pré-requisito para gameplay.

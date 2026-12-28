@@ -15,15 +15,16 @@ import com.bigbangcraft.bigbangskills.common.persistence.PlayerProgressService;
 import com.bigbangcraft.bigbangskills.common.skill.SkillMessages;
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import static net.minecraft.ChatFormatting.*;
 import static com.bigbangcraft.bigbangskills.platform.SkillChat.*;
 
 /** Commands ask for a reason. An ordinary right-click must also work when a skill is locked. */
 public final class AbilityActivation {
-    private final CombatWeapons combatWeapons;
+    private final Supplier<CombatWeapons> combatWeapons;
 
-    public AbilityActivation(CombatWeapons combatWeapons) {
+    public AbilityActivation(Supplier<CombatWeapons> combatWeapons) {
         this.combatWeapons = combatWeapons;
     }
 
@@ -102,7 +103,7 @@ public final class AbilityActivation {
         var held = player.getMainHandItem();
         var item = held.getItem();
         return switch (skill) {
-            case "swords", "axes" -> combatWeapons.matches(held, skill);
+            case "swords", "axes" -> combatWeapons.get().matches(held, skill);
             case "unarmed" -> held.isEmpty();
             case "woodcutting" -> item instanceof net.minecraft.world.item.AxeItem;
             case "mining" -> item instanceof net.minecraft.world.item.PickaxeItem;

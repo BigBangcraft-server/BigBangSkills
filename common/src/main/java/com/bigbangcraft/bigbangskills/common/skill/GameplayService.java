@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
 
 public final class GameplayService {
     public record Outcome(boolean accepted, SkillId skillId, BigDecimal amount, String reason, UUID requestId, com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int previousLevel, int currentLevel, BlockBreakEffect blockEffect, BigDecimal headExtra) {
@@ -33,11 +34,11 @@ public final class GameplayService {
     private static final SkillId EXCAVATION = SkillId.parse("bigbangskills:excavation");
     private static final SkillId HERBALISM = SkillId.parse("bigbangskills:herbalism");
     private final SkillRegistry registry;
-    private final SkillXpTables xpTables;
+    private final Supplier<SkillXpTables> xpTables;
     private final SkillConfig config;
     private final SkillFormulaConfig formulas;
     private final DoubleSupplier randomUnit;
-    private final DiminishedReturnsConfig diminishedReturns;
+    private final Supplier<DiminishedReturnsConfig> diminishedReturns;
     private Instant nextSweep = Instant.MIN;
     private final java.util.Map<UUID, java.util.Map<SkillId, RecentGain>> recentXp = new java.util.HashMap<>();
     private final XpService xp = new XpService();
@@ -56,6 +57,12 @@ public final class GameplayService {
         this(registry, xpTables, config, formulas, DiminishedReturnsConfig.defaults(), randomUnit);
     }
     public GameplayService(SkillRegistry registry, SkillXpTables xpTables, SkillConfig config, SkillFormulaConfig formulas, DiminishedReturnsConfig diminishedReturns, DoubleSupplier randomUnit) {
+        this(registry, () -> xpTables, config, formulas, () -> diminishedReturns, randomUnit);
+    }
+
+    public GameplayService(SkillRegistry registry, Supplier<SkillXpTables> xpTables,
+                           SkillConfig config, SkillFormulaConfig formulas,
+                           Supplier<DiminishedReturnsConfig> diminishedReturns, DoubleSupplier randomUnit) {
         this.registry = registry;
         this.xpTables = xpTables;
         this.config = config;
@@ -68,7 +75,7 @@ public final class GameplayService {
     }
     public Outcome blockBreak(PlayerProgress player, BlockBreakAction action, com.bigbangcraft.bigbangskills.api.ProgressionScope scope, int percent) {
         var skill = skillFor(action);
-        var amount = skill == null ? BigDecimal.ZERO : xpTables.xpFor(skill, action.blockId());
+        var amount = skill == null ? BigDecimal.ZERO : xpTables.get().xpFor(skill, action.blockId());
         return blockBreak(player, action, amount, amount, scope, percent);
     }
 
@@ -83,7 +90,7 @@ public final class GameplayService {
         var rule = config.rule(skill);
         var state = player.get(skill);
         if (!rule.enabled() || !rule.pve() || state == null || registry.get(skill).filter(SkillDefinition::enabled).isEmpty()
-                || xpTables.xpFor(skill, action.blockId()).signum() <= 0
+                || xpTables.get().xpFor(skill, action.blockId()).signum() <= 0
                 || rule.xpMultiplier().signum() <= 0 || config.globalXpMultiplier().signum() <= 0) return rejected("zero_xp");
         return new Outcome(true, skill, BigDecimal.ZERO, "effects_only", null, null,
                 state.level(), state.level(), blockEffect(skill, action, state.level()));
@@ -110,13 +117,13 @@ public final class GameplayService {
 
     public Outcome award(PlayerProgress player, SkillId skill, String action, XpSource source, String reason,
                          com.bigbangcraft.bigbangskills.api.ProgressionScope scope, boolean pvp, boolean pve, UUID playerId) {
-        return award(player, new SkillAwardAction(playerId, skill, xpTables.xpForAction(skill, action), source, reason, scope, true, false, pvp, pve));
+        return award(player, new SkillAwardAction(playerId, skill, xpTables.get().xpForAction(skill, action), source, reason, scope, true, false, pvp, pve));
     }
-    public BigDecimal xpForAction(SkillId skill, String action) { return xpTables.xpForAction(skill, action); }
-    public BigDecimal xpForBlock(SkillId skill, String blockId) { return xpTables.xpFor(skill, blockId); }
+    public BigDecimal xpForAction(SkillId skill, String action) { return xpTables.get().xpForAction(skill, action); }
+    public BigDecimal xpForBlock(SkillId skill, String blockId) { return xpTables.get().xpFor(skill, blockId); }
     public boolean hasBlockXp(SkillId skill, String blockId) { return xpForBlock(skill, blockId).signum() > 0; }
     public int woodcuttingBonusDropCopies(String blockId, int level, DoubleSupplier random) {
-        return new WoodcuttingEngine().bonusDropCopies(level, xpTables.woodcuttingBonusDropsEnabled(blockId),
+        return new WoodcuttingEngine().bonusDropCopies(level, xpTables.get().woodcuttingBonusDropsEnabled(blockId),
                 unlocked(WOODCUTTING, "clean_cuts", level), unlocked(WOODCUTTING, "harvest_lumber", level),
                 formulas.value("woodcutting.clean_cuts_max_percent"), (int) formulas.value("woodcutting.clean_cuts_max_level"),
                 formulas.value("woodcutting.harvest_lumber_max_percent"), (int) formulas.value("woodcutting.harvest_lumber_max_level"), random);
@@ -132,7 +139,7 @@ public final class GameplayService {
     }
     public BigDecimal combatXp(String targetPath, boolean pvp) {
         if (pvp) return BigDecimal.valueOf(formulas.value("combat.pvp_base_xp"));
-        var table = xpTables.actionTable(SkillId.parse("bigbangskills:combat"));
+        var table = xpTables.get().actionTable(SkillId.parse("bigbangskills:combat"));
         var specific = table.get("multiplier." + targetPath);
         if (specific == null && targetPath.startsWith("minecraft:"))
             specific = table.get("multiplier." + targetPath.substring("minecraft:".length()));
@@ -147,7 +154,7 @@ public final class GameplayService {
         var decision = eligibility.check(action.realPlayer(), action.eventCancelled(), action.placed(), action.provenanceKnown());
         if (!decision.accepted()) return rejected(decision.reason());
         var skill = skillFor(action);
-        var amount = action.miningBlock() ? miningXp : action.woodcuttingBlock() ? woodcuttingXp : xpTables.xpFor(skill == EXCAVATION ? EXCAVATION : HERBALISM, action.blockId());
+        var amount = action.miningBlock() ? miningXp : action.woodcuttingBlock() ? woodcuttingXp : xpTables.get().xpFor(skill == EXCAVATION ? EXCAVATION : HERBALISM, action.blockId());
         if (skill == null) return rejected("block_not_configured");
         if (skill == HERBALISM && action.insideVehicle() && formulas.value("herbalism.prevent_afk_leveling") > 0) return rejected("afk_leveling_disabled");
         if (!config.rule(skill).enabled()) return rejected("skill_disabled");
@@ -195,7 +202,7 @@ public final class GameplayService {
         }
         if (skill.equals(MINING)) {
             var silkTouchAllowed = formulas.value("mining.double_drops_silk_touch") > 0;
-            var doubleDropsEnabled = xpTables.miningBonusDropsEnabled(action.blockId())
+            var doubleDropsEnabled = xpTables.get().miningBonusDropsEnabled(action.blockId())
                     && unlocked(skill, "double_drops", level) && (!action.silkTouch() || silkTouchAllowed);
             boolean active = action.abilityActive() && unlocked(skill, "super_breaker", level);
             int copies = 0;
@@ -206,7 +213,7 @@ public final class GameplayService {
                     copies = active && formulas.value("mining.super_breaker_allow_triple_drops") > 0 ? 2 : 1;
             }
             return new BlockBreakEffect(copies, active && abilityDurabilityCost);
-        } else if (skill.equals(WOODCUTTING) && xpTables.woodcuttingBonusDropsEnabled(action.blockId())) {
+        } else if (skill.equals(WOODCUTTING) && xpTables.get().woodcuttingBonusDropsEnabled(action.blockId())) {
             if (unlocked(skill, "clean_cuts", level)
                     && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("woodcutting.clean_cuts_max_level"), formulas.value("woodcutting.clean_cuts_max_percent")), randomUnit)) {
                 return new BlockBreakEffect(2, action.abilityActive());
@@ -232,6 +239,7 @@ public final class GameplayService {
     }
 
     private synchronized BigDecimal diminish(UUID playerId, SkillId skill, BigDecimal raw, BigDecimal multiplier, int percent) {
+        var diminishedReturns = this.diminishedReturns.get();
         var threshold = diminishedReturns.threshold(skill);
         if (!diminishedReturns.enabled() || threshold.signum() <= 0 || raw.signum() <= 0 || SkillRelationships.isChild(skill)) return raw;
         var now = Instant.now();
