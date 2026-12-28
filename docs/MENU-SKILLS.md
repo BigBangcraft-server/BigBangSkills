@@ -1,14 +1,20 @@
-# Painel de skills
+# Painel de Skills no Celular do Treinador
+
+Use **Celular → Skills** ou `/skills`. A estrela leva ao poder geral no pódio. O guia abre resumo, posição, recargas e ajuda. A trilha Pokémon consulta o mesmo perfil da extensão Fabric. Clique nos cartões e use a roda ou as setas para mudar de página. **Voltar** ou Esc retorna uma etapa, **Início** abre a primeira página de Skills, **Celular** abre a central e **Fechar** sai.
+
+A grade mostra 19 clássicas e quatro trilhas Pokémon quando a consulta está disponível. A barra mede o nível atual. O saldo indica XP total, seguido do que falta para o próximo nível. Fundição e Salvamento mostram suas origens. Clique no ícone da ficha para ver o próximo marco e em cada efeito para ler seus requisitos. Em **Guia e recargas → Recargas**, clique em **Atualizar** para consultar os tempos de novo.
+
+O painel é de consulta. Os efeitos dependem de configuração, área, alvo e equipamento. A ficha indica os recursos em teste e o que está desligado ou em observação. Preparar, ativar, acampar, usar Pulso ou escolher parâmetros de rota e comparação continuam nos controles e comandos originais. Nenhum comando administrativo faz parte do menu.
+
+## Compatibilidade
+
+No Fabric, o servidor fornece a página `bigbangskills:panel` sobre `bigminecraftaddons:service_v1`. A seleção de ações é do servidor, com o próprio jogador como origem. O cliente Porto anterior usa sua tela genérica e lore. Sem registro do serviço ou com `-Dbigbangskills.legacyMenu=true`, abre o baú de cinco linhas. NeoForge conserva o baú. A imagem abaixo ilustra o modelo anterior.
 
 ![Grade direta e alternativa por categoria, com dados fictícios](menu-skills.png)
 
-A grade direta evita uma etapa para consultar as 19 clássicas. O layout usa o baú de cinco linhas do cliente 1.21.1, com a mesma lógica de consulta do servidor para os dois loaders. A alternativa por categorias exigiria mais uma tela. O desenho compara slots e exemplos de texto, com abreviações no lugar dos itens. A interface real usa itens vanilla e a escala definida pelo cliente.
+Na tela de baú, passe o mouse sobre os itens para ler a ficha. Só os itens marcados com **» Clique** executam ações. Na tela genérica do cliente anterior, abra o cartão para consultar o texto completo. O nível, o XP e os benefícios refletem o momento em que a ficha abriu. Reabra para atualizar.
 
-- Abra `/skills`. Passe o mouse sobre cada item. Só os botões com **» Clique** respondem ao clique esquerdo. A seta volta e a barreira fecha. A tela não ativa habilidades nem movimenta itens.
-- O nível e os benefícios refletem o momento em que a ficha abriu. Reabra para atualizar. Chances base pressupõem ação elegível e força máxima. Área, alvo, equipamento, saques secundários e configuração podem mudar o resultado.
-- Clique na estrela para abrir o poder geral ou no lingote de ouro da ficha para ver o top daquela habilidade. Use **Anterior**, **Próxima** e **Minha posição** para navegar. O painel e o chat compartilham a classificação.
-- No Fabric, o olho abre as quatro trilhas do Cobblemon quando a extensão está disponível. Respeita as condições de consulta do jogador. O painel não emite XP ou chaves.
-- `/skills texto` mantém o resumo. Continuam disponíveis `/skills mining`, `/skills top mining`, `/skills ability` com os argumentos e os comandos Pokémon. Administração permanece separada.
+`/skills texto` mantém o resumo. Continuam disponíveis `/skills mining`, `/skills top mining`, `/skills ability` com os argumentos e os comandos Pokémon. Administração permanece separada.
 
 ## Preparar e usar
 

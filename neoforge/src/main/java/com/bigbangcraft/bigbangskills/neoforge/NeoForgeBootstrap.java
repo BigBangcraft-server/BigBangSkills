@@ -1617,7 +1617,7 @@ public final class NeoForgeBootstrap {
                 .executes(context -> {
                     var player = context.getSource().getPlayerOrException();
                     return new SkillsMenu(player, progress, skills, skillConfig, formulas, abilities, preparation,
-                            null).open();
+                            null, null).open();
                 });
         skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"), true)))));
