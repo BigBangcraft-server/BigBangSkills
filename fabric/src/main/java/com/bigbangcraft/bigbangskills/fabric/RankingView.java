@@ -15,6 +15,18 @@ import net.minecraft.server.level.ServerPlayer;
 public final class RankingView {
     private RankingView() {}
 
+    // Both mods load this operator-owned file at boot. The Leaderboards engine may
+    // not exist yet when Fabric calls our SERVER_STARTED listener.
+    static Set<UUID> exclusions(java.nio.file.Path file) throws java.io.IOException {
+        if (java.nio.file.Files.notExists(file)) return Set.of();
+        try (var reader = java.nio.file.Files.newBufferedReader(file)) {
+            var entries = com.google.gson.JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("excluded");
+            var ids = new HashSet<UUID>();
+            for (var entry : entries) ids.add(UUID.fromString(entry.getAsString()));
+            return Set.copyOf(ids);
+        }
+    }
+
     public static Map<String, String> choices(UUID viewer) {
         if (FabricBootstrap.rankingService() == null || !ClassicGate.access().admits(viewer)) return Map.of();
         var labels = new LinkedHashMap<String, String>();

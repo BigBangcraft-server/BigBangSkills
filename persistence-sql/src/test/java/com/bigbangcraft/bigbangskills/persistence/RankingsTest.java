@@ -57,6 +57,14 @@ class RankingsTest {
             assertEquals(new UUID(0,11), mining.page(2).getFirst().player());
             assertTrue(mining.page(Integer.MAX_VALUE).isEmpty());
             assertTrue(mining.page(0).isEmpty());
+            var bot = new UUID(0, 512);
+            var hidden = Rankings.load(db, SCOPE, DefaultSkills.registry(), OPEN, Instant.now(),
+                    Map.of(bot, Map.of(MINING, new BigDecimal("500000"))), Set.of(bot)).toCompletableFuture().get();
+            assertEquals(512, hidden.overall().size());
+            assertEquals(0, hidden.overall().position(bot));
+            assertEquals(0, hidden.skills().get(MINING).position(bot));
+            assertEquals(512, hidden.skills().get(MINING).position(new UUID(0, 513)));
+            assertEquals(0, hidden.skills().get(SWORDS).size());
         }
     }
 

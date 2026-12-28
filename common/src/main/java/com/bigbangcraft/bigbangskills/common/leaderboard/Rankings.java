@@ -47,7 +47,13 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
 
     public static CompletionStage<Rankings> load(ProgressRepository repository, ProgressionScope scope,
             SkillRegistry registry, PilotAccess access, Instant now, Map<UUID, Map<SkillId, BigDecimal>> pending) {
-        return new Builder(registry, access, now, pending).read(repository, scope, null);
+        return load(repository, scope, registry, access, now, pending, Set.of());
+    }
+
+    public static CompletionStage<Rankings> load(ProgressRepository repository, ProgressionScope scope,
+            SkillRegistry registry, PilotAccess access, Instant now, Map<UUID, Map<SkillId, BigDecimal>> pending,
+            Set<UUID> excluded) {
+        return new Builder(registry, access, now, pending, Set.copyOf(excluded)).read(repository, scope, null);
     }
 
     private static final class Builder {
@@ -56,10 +62,12 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
         private final Map<UUID, Score> totals = new HashMap<>();
         private final long initialPower;
         private final PilotAccess access;
+        private final Set<UUID> excluded;
         private final Instant now;
         private final Map<UUID, Map<SkillId, BigDecimal>> pending;
 
-        Builder(SkillRegistry registry, PilotAccess access, Instant now, Map<UUID, Map<SkillId, BigDecimal>> pending) {
+        Builder(SkillRegistry registry, PilotAccess access, Instant now, Map<UUID, Map<SkillId, BigDecimal>> pending, Set<UUID> excluded) {
+            this.excluded = excluded;
             definitions = registry.snapshot();
             definitions.values().stream().filter(PowerLevelCalculator::counts)
                     .forEach(def -> bySkill.put(def.id(), new ArrayList<>()));
@@ -89,7 +97,7 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
         }
 
         private void add(RankingValue row) {
-            if (!access.admits(row.player()) || !bySkill.containsKey(row.skill()) || row.xp().signum() <= 0) return;
+            if (excluded.contains(row.player()) || !access.admits(row.player()) || !bySkill.containsKey(row.skill()) || row.xp().signum() <= 0) return;
             var def = definitions.get(row.skill());
             int level = def.curve().levelAt(row.xp(), def.maxLevel());
             bySkill.get(row.skill()).add(new Score(row.player(), level, row.xp(), row.updatedAt()));
