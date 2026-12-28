@@ -26,6 +26,22 @@ class GatheringMechanicsTest {
     private static final SkillId WOODCUTTING = SkillId.parse("bigbangskills:woodcutting");
     private static final SkillId EXCAVATION = SkillId.parse("bigbangskills:excavation");
 
+    @Test void extraBreakCanApplyEffectsWithoutChangingXp() {
+        var id = UUID.randomUUID();
+        var player = new PlayerProgress(id);
+        player.put(new SkillProgress(MINING, BigDecimal.valueOf(75500), 50, 7));
+        var service = new GameplayService(DefaultSkills.registry(), com.bigbangcraft.bigbangskills.common.config.SkillXpTables.defaults(),
+                com.bigbangcraft.bigbangskills.common.config.SkillConfig.defaults(), () -> 0.0);
+        var action = new BlockBreakAction(id, "minecraft:diamond_ore", "world", true, false, true, false, false, true, false, true);
+        var result = service.blockEffectsWithoutXp(player, action);
+        assertTrue(result.accepted());
+        assertTrue(result.blockEffect().abilityDurabilityCost());
+        assertEquals(0, result.amount().signum());
+        assertEquals(BigDecimal.valueOf(75500), player.get(MINING).totalXp());
+        assertEquals(7, player.get(MINING).revision());
+        assertFalse(service.blockEffectsWithoutXp(player, new BlockBreakAction(id, "minecraft:diamond_ore", "world", true, false, true, false, true, true, false, true)).accepted());
+    }
+
     @Test void activeMiningStillRollsAndHonorsSilkAndTriplePolicies(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
         var id = SkillId.parseUserInput("mining");
         for (int expected : new int[]{0,1,2}) for (boolean silk : new boolean[]{false,true}) {

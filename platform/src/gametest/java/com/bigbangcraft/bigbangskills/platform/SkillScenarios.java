@@ -320,6 +320,56 @@ public abstract class SkillScenarios {
         });
     }
 
+    protected void scenario_ultimine(GameTestHelper h) {
+        try { Class.forName("dev.ftb.mods.ftbultimine.FTBUltimine"); }
+        catch (ClassNotFoundException absent) { h.succeed(); return; }
+        run(h, s -> {
+            try {
+                var player = s.player();
+                var world = h.getLevel();
+                player.setItemInHand(HAND, new ItemStack(Items.NETHERITE_PICKAXE));
+                var dataClass = Class.forName("dev.ftb.mods.ftbultimine.FTBUltiminePlayerData");
+                var data = dataClass.getConstructor(UUID.class).newInstance(player.getUUID());
+                var cached = dataClass.getDeclaredField("cachedBlocks");
+                cached.setAccessible(true);
+                var method = Arrays.stream(Class.forName("dev.ftb.mods.ftbultimine.FTBUltimine").getDeclaredMethods())
+                        .filter(m -> m.getName().equals("breakBlocksInShape")).findFirst().orElseThrow();
+                method.setAccessible(true);
+                var controller = Class.forName("com.bigbangcraft.bigbangskills.fabric.UltimineXp");
+                var configure = controller.getMethod("configure", java.nio.file.Path.class);
+                var config = java.nio.file.Path.of("config", "bigbangskills", "ultimine.properties");
+                for (boolean extra : new boolean[] {false, true}) {
+                    java.nio.file.Files.writeString(config, "extra_block_xp=" + extra + "\n");
+                    configure.invoke(null, config);
+                    var blocks = new ArrayList<BlockPos>();
+                    var start = s.pos().offset(extra ? 12 : 0, 0, 0);
+                    for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) {
+                        var pos = start.offset(x, 0, z);
+                        world.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                        blocks.add(pos);
+                    }
+                    cached.set(data, blocks);
+                    var before = s.progress().get(SkillId.parseUserInput("mining")).totalXp();
+                    method.invoke(null, world, start, Blocks.STONE.defaultBlockState(), player,
+                            new BlockHitResult(Vec3.atCenterOf(start), Direction.UP, start, false), data);
+                    long broken = blocks.stream().filter(world::isEmptyBlock).count();
+                    var gained = s.progress().get(SkillId.parseUserInput("mining")).totalXp().subtract(before);
+                    h.assertTrue(broken == 64, "Ultimine broke " + broken + " blocks");
+                    h.assertTrue(extra ? gained.compareTo(new BigDecimal("15")) > 0 : gained.compareTo(new BigDecimal("15")) == 0,
+                            "Ultimine extra=" + extra + " gained=" + gained);
+                }
+                java.nio.file.Files.writeString(config, "extra_block_xp=false\n");
+                configure.invoke(null, config);
+                var single = s.pos().offset(24, 0, 0);
+                world.setBlockAndUpdate(single, Blocks.STONE.defaultBlockState());
+                var before = s.progress().get(SkillId.parseUserInput("mining")).totalXp();
+                h.assertTrue(player.gameMode.destroyBlock(single), "ordinary break failed");
+                h.assertTrue(s.progress().get(SkillId.parseUserInput("mining")).totalXp().compareTo(before) > 0,
+                        "ordinary break lost XP");
+            } catch (ReflectiveOperationException | java.io.IOException failure) { throw new AssertionError(failure); }
+        });
+    }
+
     protected void scenario_gathering(GameTestHelper h) {
         run(h, s -> {
             var p = s.player();

@@ -72,6 +72,23 @@ public final class GameplayService {
         return blockBreak(player, action, amount, amount, scope, percent);
     }
 
+    /** Resolve normal block effects without changing progress or writing an XP receipt. */
+    public Outcome blockEffectsWithoutXp(PlayerProgress player, BlockBreakAction action) {
+        if (!player.playerId().equals(action.playerId())) return rejected("player_mismatch");
+        var decision = eligibility.check(action.realPlayer(), action.eventCancelled(), action.placed(), action.provenanceKnown());
+        if (!decision.accepted()) return rejected(decision.reason());
+        var skill = skillFor(action);
+        if (skill == null) return rejected("block_not_configured");
+        if (skill == HERBALISM && action.insideVehicle() && formulas.value("herbalism.prevent_afk_leveling") > 0) return rejected("afk_leveling_disabled");
+        var rule = config.rule(skill);
+        var state = player.get(skill);
+        if (!rule.enabled() || !rule.pve() || state == null || registry.get(skill).filter(SkillDefinition::enabled).isEmpty()
+                || xpTables.xpFor(skill, action.blockId()).signum() <= 0
+                || rule.xpMultiplier().signum() <= 0 || config.globalXpMultiplier().signum() <= 0) return rejected("zero_xp");
+        return new Outcome(true, skill, BigDecimal.ZERO, "effects_only", null, null,
+                state.level(), state.level(), blockEffect(skill, action, state.level()));
+    }
+
     public Outcome award(PlayerProgress player, SkillAwardAction action) {
         return award(player, action, 0);
     }

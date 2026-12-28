@@ -240,3 +240,7 @@ Eventos carregam estado anterior/novo, scope, requestId e origem. Eventos de dom
 * serialização dos objetos e requestId repetido.
 
 Não adicionar framework de testes customizado: JUnit/Gradle existente será suficiente quando o projeto for bootstrapado.
+
+## FTB Ultimine
+
+Em servidores Fabric com FTB Ultimine 2101.1.16, `config/bigbangskills/ultimine.properties` controla o XP das quebras adicionais. O padrão é `extra_block_xp=false`. Assim, cada seleção concede XP de quebra para o primeiro bloco elegível e os demais não geram XP de quebra ou de tesouros de habilidades. Alterar para `true` permite crédito por bloco. Reinicie para aplicar. Quebras fora do Ultimine mantêm as regras normais. Efeitos e saques elegíveis permanecem sujeitos às regras e proteções existentes.
