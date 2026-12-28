@@ -1288,6 +1288,15 @@ public final class FabricBootstrap implements ModInitializer {
             progress.enableRecovery(server.getWorldPath(LevelResource.ROOT).resolve("data/bigbangskills-pending"),
                     serverId() + "|" + config.safeDescription());
             progress.setDatabaseDriver(config.type().name());
+            if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("bigbangleaderboards")) {
+                try {
+                    progress.setRankingExclusions(RankingView.exclusions(
+                            net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("bigbangleaderboards.json")));
+                } catch (java.io.IOException | RuntimeException invalid) {
+                    LOGGER.error("Invalid Leaderboards exclusions. Rankings disabled until restart.");
+                    progress.disableRankings();
+                }
+            }
             progress.setGameplayGate(id -> ClassicGate.allows(server.getPlayerList().getPlayer(id)));
             progress.setHeadRate((id, skill) -> HeadRate.percent(server.getPlayerList().getPlayer(id), skill));
             progress.start(repository::initializeAsync);

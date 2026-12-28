@@ -81,6 +81,16 @@ public final class PlayerProgressService implements AutoCloseable {
     private final Map<String, LeaderboardCache> leaderboardCache = new ConcurrentHashMap<>();
     private record RankingCache(ProgressionScope scope, PilotAccess access, Instant started, CompletableFuture<Rankings> result) {}
     private volatile RankingCache rankingCache;
+    private boolean rankingsDisabled;
+
+    public void disableRankings() { rankingsDisabled = true; }
+    private java.util.Set<UUID> rankingExclusions = java.util.Set.of();
+
+    /** Configure once at startup. Exclusions affect ranking editions only, never persisted balances. */
+    public void setRankingExclusions(java.util.Set<UUID> excluded) {
+        rankingExclusions = java.util.Set.copyOf(excluded);
+        rankingCache = null;
+    }
     private final AtomicLong loads = new AtomicLong();
     private final AtomicLong loadFailures = new AtomicLong();
     private final AtomicLong saves = new AtomicLong();
@@ -448,6 +458,7 @@ public final class PlayerProgressService implements AutoCloseable {
 
     /** Main thread. Share a refresh among all readers and copy only unflushed balances for the worker. */
     public CompletionStage<Rankings> rankings(ProgressionScope scope, PilotAccess access) {
+        if (rankingsDisabled) return CompletableFuture.failedFuture(new IllegalStateException("Invalid exclusions"));
         if (!accepting || !initialized) return CompletableFuture.failedFuture(new IllegalStateException("Profiles unavailable"));
         var now = clock.instant();
         var cache = rankingCache;
@@ -464,7 +475,7 @@ public final class PlayerProgressService implements AutoCloseable {
         }
         var snapshot = Map.copyOf(pending);
         SkillMetrics.RANK_COPY.finish(started);
-        var result = Rankings.load(repository, scope, registry, access, now, snapshot).toCompletableFuture();
+        var result = Rankings.load(repository, scope, registry, access, now, snapshot, rankingExclusions).toCompletableFuture();
         if (started != 0) result.whenComplete((ignored, failure) -> SkillMetrics.RANK_RESPONSE.finish(started));
         rankingCache = new RankingCache(scope, access, now, result);
         return result;
