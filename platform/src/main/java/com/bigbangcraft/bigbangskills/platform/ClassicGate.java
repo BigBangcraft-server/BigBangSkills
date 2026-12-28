@@ -92,13 +92,13 @@ public final class ClassicGate {
             present.add(id);
         });
         var gymVersion = version.apply("bigbanggyms");
-        portRestricted = "0.5.6".equals(gymVersion)
+        portRestricted = ("0.5.6".equals(gymVersion) || "0.5.7".equals(gymVersion))
                 ? method("com.bigbangcraft.gyms.Port", "restricted", ServerPlayer.class) : null;
         productionActivity = new ProductionActivity(server, getClass().getClassLoader(),
                 ResearchCoverage.supported("bigbangsafari", version.apply("bigbangsafari")),
                 ResearchCoverage.supported("bigbanggyms", version.apply("bigbanggyms")),
                 ResearchCoverage.supported("bigbangdungeon", version.apply("bigbangdungeon")),
-                "0.5.5".equals(gymVersion) || "0.5.6".equals(gymVersion));
+                "0.5.5".equals(gymVersion) || "0.5.6".equals(gymVersion) || "0.5.7".equals(gymVersion));
         tournament = present.contains("bigbang_tournaments");
         raid = present.contains("cobblemonraiddens");
         safari = present.contains("bigbangsafari");
