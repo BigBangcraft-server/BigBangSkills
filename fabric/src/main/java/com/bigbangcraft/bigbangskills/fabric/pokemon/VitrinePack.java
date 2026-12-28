@@ -21,7 +21,7 @@ public final class VitrinePack {
             "bigbangessentials", new Pin("1.0.2.6+build.1678", "e4631aba0cf8b0923f78216b81422b9f36239e3f47bc262ccc29a19a2a38fe71"),
             "bigbanggyms", new Pin("0.5.6", "a1c1542fec44c30a0a1db8b446d719d9d33646af7223377044adc9bed22e126c"),
             "bigbangfishing", new Pin("0.3.6", "d0ab60ec4713c59edb8c847ddd33c36dbab2775a9de10a659ae81f3932344f67"),
-            "bigbangleaderboards", new Pin("0.1.0", "b00c2526bcc182a1dcd6c54352cf1c81055c18211083fae94e4254c4a8f659c8"),
+            "bigbangleaderboards", new Pin("0.2.0", "f783631dc38b142c205ea8958241da0184cbae5808d1d1f1fd9fb9d5948371a7"),
             "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
             "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.5", "c58b1b420a68187ad9bdc599120c03a65a70cafcf140e527ab198dae10202f13"));
 

@@ -120,6 +120,8 @@ import java.util.concurrent.Executors;
 public final class FabricBootstrap implements ModInitializer {
     private static final ThreadLocal<net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity> CURRENT_SMELTING_FURNACE = new ThreadLocal<>();
     private static volatile FabricBootstrap INSTANCE;
+    static PlayerProgressService rankingService() { return INSTANCE == null ? null : INSTANCE.progress; }
+    static SkillRegistry rankingRegistry() { return INSTANCE.skills; }
     private static final ThreadLocal<Boolean> ADMIN_DAMAGE = new ThreadLocal<>();
     public static boolean applyCommandDamage(net.minecraft.world.entity.Entity entity,
             net.minecraft.world.damagesource.DamageSource source, float amount) {
