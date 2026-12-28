@@ -27,7 +27,10 @@ Com uma espada na mão principal, clique com o botão direito ou use `/skills ab
 | Comando | Resultado |
 |---|---|
 | `/skills ajuda` | Lista de consultas com atalhos clicáveis. |
-| `/skills top` ou `/mctop` | Poder geral, com dez jogadores por página. |
+| `/skills top` | Poder geral no chat, com dez jogadores por página. |
+| `/mctop` | No Fabric com Leaderboards 0.3.0 e Addons compatível, abre o pódio de cinco em cinco com consulta pessoal. |
+| `/mctop smelting` e `/mctop salvage` | Nível derivado de Fundição ou Salvamento. Só entram perfis com progresso nos pais. |
+| `/mctop hunter`, `breeder`, `trainer` ou `researcher` | Ranking de cada trilha ativa por XP creditado. Não altera o poder geral. |
 | `/skills top 2` | Segunda página do poder geral. |
 | `/skills top espada` ou `/mctop swords` | Top de Espadas por XP acumulado. |
 | `/bigbangskills top espadas 2` | Segunda página de Espadas. |

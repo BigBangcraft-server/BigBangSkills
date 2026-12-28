@@ -21,6 +21,19 @@ class RankingsTest {
     private static final SkillId MINING = SkillId.parseUserInput("mining");
     private static final SkillId SWORDS = SkillId.parseUserInput("swords");
 
+    @Test void derivedUsesTheProfileFormulaAndPreservesPower() {
+        var id = UUID.randomUUID();
+        var mining = Rankings.Board.byXp(List.of(new Rankings.Score(id, 17, BigDecimal.TEN, Instant.EPOCH)));
+        var repair = Rankings.Board.byXp(List.of(new Rankings.Score(id, 8, BigDecimal.ONE, Instant.EPOCH)));
+        var data = new Rankings(Instant.EPOCH, mining,
+                Map.of(MINING, mining, SkillId.parseUserInput("repair"), repair));
+        var smelting = data.derived(SkillId.parseUserInput("smelting")).page(1).getFirst();
+        assertEquals(12, smelting.level());
+        assertEquals(BigDecimal.ZERO, smelting.xp());
+        assertEquals(4, data.derived(SkillId.parseUserInput("salvage")).page(1).getFirst().level());
+        assertEquals(17, data.overall().page(1).getFirst().level());
+    }
+
     @Test void paginatesBeyondFirstSqlBatchWithoutDroppingAnotherSkillOfTheSamePlayer(@TempDir Path dir) throws Exception {
         var ds = new DriverManagerDataSource("jdbc:sqlite:" + dir.resolve("pages.db"));
         try (var db = new JdbcProgressRepository(ds)) {

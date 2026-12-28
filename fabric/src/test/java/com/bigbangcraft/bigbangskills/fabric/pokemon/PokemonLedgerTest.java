@@ -45,6 +45,15 @@ class PokemonLedgerTest {
                 assertEquals(receipt.limit() == null ? 10 : 0, receipt.xp());
             }
             assertEquals(30, ledger.view(owner).join().xp().get(PokemonSkill.BREEDER));
+            var open = new com.bigbangcraft.bigbangskills.common.config.PilotAccess(false, java.util.Set.of());
+            var board = ledger.ranking(PokemonSkill.BREEDER, open).join();
+            assertEquals(1, board.size());
+            var row = board.page(1).getFirst();
+            assertEquals(owner, row.player());
+            assertEquals(30, row.xp().intValueExact());
+            assertEquals(PokemonSkill.level(30), row.level());
+            assertEquals(0, ledger.ranking(PokemonSkill.BREEDER,
+                    com.bigbangcraft.bigbangskills.common.config.PilotAccess.CLOSED).join().size());
         }
     }
 

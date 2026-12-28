@@ -115,6 +115,10 @@ import java.util.concurrent.Executors;
 public final class FabricBootstrap implements ModInitializer {
     private static final ThreadLocal<net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity> CURRENT_SMELTING_FURNACE = new ThreadLocal<>();
     private static volatile FabricBootstrap INSTANCE;
+    static com.bigbangcraft.bigbangskills.fabric.pokemon.PokemonExtension rankingPokemon() {
+        return INSTANCE == null ? null : INSTANCE.pokemonExtension;
+    }
+
     static PlayerProgressService rankingService() { return INSTANCE == null ? null : INSTANCE.progress; }
     static SkillRegistry rankingRegistry() { return INSTANCE.skills; }
     private static final ThreadLocal<Boolean> ADMIN_DAMAGE = new ThreadLocal<>();

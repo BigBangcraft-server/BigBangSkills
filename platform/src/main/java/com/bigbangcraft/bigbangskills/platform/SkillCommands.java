@@ -110,16 +110,16 @@ public final class SkillCommands {
         }
         if (page < 1) { message(source, YELLOW, "ranking.usage"); return 0; }
         var skill = names.resolve(query);
-        if (!general(query) && !rankable(source, query, skill)) return 0;
         if (visual && !last.matches("[+-]?[0-9]+") && source.getEntity() instanceof ServerPlayer player) {
             try {
                 var open = Class.forName("com.bigbangcraft.leaderboards.Leaderboards")
                         .getMethod("openSkills", ServerPlayer.class, String.class);
-                if (Boolean.TRUE.equals(open.invoke(null, player, skill == null ? "overall" : skill.path()))) return 1;
+                if (Boolean.TRUE.equals(open.invoke(null, player, general(query) ? "overall" : skill == null ? query.toLowerCase(java.util.Locale.ROOT) : skill.path()))) return 1;
             } catch (ReflectiveOperationException | LinkageError unavailable) {
                 // Older or absent Leaderboards. Keep the original paginated chat.
             }
         }
+        if (!general(query) && !rankable(source, query, skill)) return 0;
         int requested = page;
         return read(source, data -> RankingChat.top(source, data, skill, requested));
     }
