@@ -11,7 +11,8 @@ class ResearchCoverageTest {
  @TempDir Path dir;
  @Test void conquestGymVersionIsExplicitlyCovered() {
   assertTrue(ResearchCoverage.supported("bigbanggyms","0.5.7"));
-  assertFalse(ResearchCoverage.supported("bigbanggyms","0.5.8"));
+  assertTrue(ResearchCoverage.supported("bigbanggyms","0.5.8"));
+  assertFalse(ResearchCoverage.supported("bigbanggyms","0.5.9"));
  }
  @Test void exactInitializedProvidersOnly() {
   var started=Map.of("bigbangsafari","0.1.2","bigbanggyms","0.5.4","bigbangdungeon","1.7.4+pesca.1",

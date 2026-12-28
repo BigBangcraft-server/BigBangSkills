@@ -26,8 +26,15 @@ public final class VitrinePack {
             "bigbangsafari", new Pin("0.1.4", "9236b74d9b0cea3eaf03975906f79ea2accbe787d6695a39183be4a08af87e6e"),
             "bigminecraftaddons", new Pin("0.8.22+porto.galeria.votes.7.avisos.1", "3a0e4b7c7104dcd5d3283728f44a2511092a14eabb7cca648c02f3854eb5af67"));
 
+    private static final Pin CROWN = new Pin("0.5.8", "f79f326858a4f20e017478fd8bd01e4d5f42823603c809aefffb877f5fb92df0");
+
+    static Pin pin(String id, Map<String,String> mods) {
+        if ("bigbanggyms".equals(id) && CROWN.version().equals(mods.get(id))) return CROWN;
+        return PINS.get(id);
+    }
+
     static boolean requested(Map<String,String> mods) {
-        return PINS.get("bigbanggyms").version().equals(mods.get("bigbanggyms"))
+        return pin("bigbanggyms", mods).version().equals(mods.get("bigbanggyms"))
                 || PINS.get("bigbangessentials").version().equals(mods.get("bigbangessentials"))
                 || PINS.get("bigminecraftaddons").version().equals(mods.get("bigminecraftaddons"));
     }
@@ -44,7 +51,7 @@ public final class VitrinePack {
             try (var input = new DigestInputStream(Files.newInputStream(paths.getFirst()), digest)) {
                 input.transferTo(OutputStream.nullOutputStream());
             }
-            if (!HexFormat.of().formatHex(digest.digest()).equals(entry.getValue().sha256()))
+            if (!HexFormat.of().formatHex(digest.digest()).equals(pin(entry.getKey(), mods).sha256()))
                 throw new IOException("Artifact mismatch " + entry.getKey());
         }
     }

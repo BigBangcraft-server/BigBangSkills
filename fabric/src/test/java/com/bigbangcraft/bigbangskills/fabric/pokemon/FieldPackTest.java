@@ -56,6 +56,10 @@ class FieldPackTest {
         assertEquals(Set.of("bigbanggyms"), FieldPack.difference(vitrine));
         vitrine.put("bigbanggyms", "0.5.7");
         assertTrue(FieldPack.difference(vitrine).isEmpty());
+        var crown = new TreeMap<>(vitrine);
+        crown.put("bigbanggyms", "0.5.8");
+        assertTrue(FieldPack.difference(crown).isEmpty());
+        assertNotEquals(VitrinePack.pin("bigbanggyms", vitrine), VitrinePack.pin("bigbanggyms", crown));
         var wrongAddon = new TreeMap<>(vitrine);
         wrongAddon.put("bigminecraftaddons", "0.8.22+porto.galeria.votes.4");
         assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(wrongAddon, true));

@@ -164,7 +164,7 @@ public final class FabricBootstrap implements ModInitializer {
     private PlayerProgressService progress;
     private record BreakAttempt(UUID owner, BlockKey position) {}
     private record DropBonus(net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos,
-                             BlockState state, int copies) {}
+                             BlockState state, int copies, boolean crownEligible) {}
     private final Map<UUID, DropBonus> dropBonuses = new java.util.HashMap<>();
     private record PendingBreak(BlockBreakAction action, boolean authorized) {}
     private final Map<BreakAttempt, PendingBreak> breakAttempts = new ConcurrentHashMap<>();
@@ -901,8 +901,15 @@ public final class FabricBootstrap implements ModInitializer {
         if (original.isEmpty() || !ClassicGate.allows(player, world, pos) || !ClassicGate.hasBuildingAccess(player))
             return original;
         var drops = new java.util.ArrayList<>(original);
+        int percent = bonus.copies() == 0 && bonus.crownEligible() ? CrownBonus.drops(player) : 0;
         for (var item : original) {
             for (int i = 0; i < bonus.copies(); i++) drops.add(item.copy());
+            if (percent > 0 && CrownBonus.common(item)) {
+                int extra = 0;
+                for (int unit = 0; unit < item.getCount(); unit++)
+                    if (world.random.nextInt(100) < percent) extra++;
+                if (extra > 0) drops.add(item.copyWithCount(extra));
+            }
         }
         return drops;
     }
@@ -1208,8 +1215,11 @@ public final class FabricBootstrap implements ModInitializer {
             if (result == null || !result.accepted()) return;
             var effect = result.blockEffect();
             if (effect != null && effect.abilityDurabilityCost()) serverPlayer.getMainHandItem().hurtAndBreak(1, serverPlayer, EquipmentSlot.MAINHAND);
-            if (effect != null && effect.extraDrops() > 0)
-                dropBonuses.put(serverPlayer.getUUID(), new DropBonus(world, pos.immutable(), state, effect.extraDrops()));
+            int copies = effect == null ? 0 : effect.extraDrops();
+            boolean crownEligible = !suppressedXp && !action.placed() && action.provenanceKnown()
+                    && !action.abilityActive() && !action.silkTouch() && CrownBonus.drops(serverPlayer) > 0;
+            if (copies > 0 || crownEligible)
+                dropBonuses.put(serverPlayer.getUUID(), new DropBonus(world, pos.immutable(), state, copies, crownEligible));
             if (effect != null && effect.chainBreaks() > 0 && world instanceof net.minecraft.server.level.ServerLevel serverLevel) chainBreak(serverLevel, pos, state, serverPlayer, effect);
             if (world instanceof net.minecraft.server.level.ServerLevel serverLevel) {
                 int rolls = effect == null ? 0 : effect.treasureRolls();
@@ -1302,7 +1312,7 @@ public final class FabricBootstrap implements ModInitializer {
                 }
             }
             progress.setGameplayGate(id -> ClassicGate.allows(server.getPlayerList().getPlayer(id)));
-            progress.setHeadRate((id, skill) -> HeadRate.percent(server.getPlayerList().getPlayer(id), skill));
+            progress.setHeadRate((id, skill) -> CrownBonus.xp(server.getPlayerList().getPlayer(id), skill));
             progress.start(repository::initializeAsync);
             LOGGER.info("BigBangSkills database: {}", config.safeDescription());
         } catch (Exception failure) {

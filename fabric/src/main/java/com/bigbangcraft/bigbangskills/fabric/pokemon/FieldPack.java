@@ -37,7 +37,7 @@ final class FieldPack {
                 else diff.add(id);
             });
             if (vitrine) VitrinePack.PINS.forEach((id, pin) -> {
-                if (pin.version().equals(mods.get(id))) diff.remove(id);
+                if (VitrinePack.pin(id, mods).version().equals(mods.get(id))) diff.remove(id);
                 else diff.add(id);
             });
             return diff;
