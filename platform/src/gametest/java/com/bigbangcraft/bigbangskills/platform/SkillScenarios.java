@@ -370,6 +370,38 @@ public abstract class SkillScenarios {
         });
     }
 
+    protected void scenario_gatheringTools(GameTestHelper h) {
+        run(h, s -> {
+            var p = s.player();
+            var pos = s.pos();
+            var world = h.getLevel();
+            for (var item : List.of(Items.AIR, Items.IRON_SWORD, Items.IRON_SHOVEL, Items.IRON_AXE)) {
+                p.setItemInHand(HAND, new ItemStack(item));
+                world.setBlockAndUpdate(pos, Blocks.DIAMOND_ORE.defaultBlockState());
+                h.assertTrue(p.gameMode.destroyBlock(pos), "Diamond ore not broken");
+                s.xp("mining", "0");
+            }
+            for (var item : List.of(Items.AIR, Items.IRON_SWORD, Items.IRON_SHOVEL, Items.DIAMOND_PICKAXE, Items.IRON_HOE)) {
+                p.setItemInHand(HAND, new ItemStack(item));
+                world.setBlockAndUpdate(pos, Blocks.OAK_LOG.defaultBlockState());
+                h.assertTrue(p.gameMode.destroyBlock(pos), "Oak log not broken");
+                s.xp("woodcutting", "0");
+            }
+            p.setItemInHand(HAND, new ItemStack(Items.IRON_HOE));
+            world.setBlockAndUpdate(pos, Blocks.GLOWSTONE.defaultBlockState());
+            h.assertTrue(p.gameMode.destroyBlock(pos), "Glowstone not broken with hoe");
+            s.xp("mining", "15");
+            p.setItemInHand(HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+            world.setBlockAndUpdate(pos, Blocks.DIAMOND_ORE.defaultBlockState());
+            h.assertTrue(p.gameMode.destroyBlock(pos), "Diamond ore not broken with pickaxe");
+            s.xp("mining", "2415");
+            p.setItemInHand(HAND, new ItemStack(Items.IRON_AXE));
+            world.setBlockAndUpdate(pos, Blocks.OAK_LOG.defaultBlockState());
+            h.assertTrue(p.gameMode.destroyBlock(pos), "Oak log not broken with axe");
+            s.xp("woodcutting", "70");
+        });
+    }
+
     protected void scenario_gathering(GameTestHelper h) {
         run(h, s -> {
             var p = s.player();

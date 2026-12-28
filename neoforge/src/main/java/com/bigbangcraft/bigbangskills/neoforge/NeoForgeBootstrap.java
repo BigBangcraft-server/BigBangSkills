@@ -599,10 +599,14 @@ public final class NeoForgeBootstrap {
         var key = new BlockKey(worldId(player), pos.getX(), pos.getY(), pos.getZ());
         var tracker = provenance;
         var blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        var wood = state.is(BlockTags.LOGS) || state.is(WOODCUTTING)
-                || (player.getMainHandItem().getItem() instanceof net.minecraft.world.item.AxeItem && gameplay.hasBlockXp(SkillId.parse("bigbangskills:woodcutting"), blockId));
-        var mining = !wood && (state.is(MINING) || (player.getMainHandItem().getItem() instanceof PickaxeItem
-                && (state.is(BlockTags.MINEABLE_WITH_PICKAXE) || gameplay.hasBlockXp(SkillId.parse("bigbangskills:mining"), blockId))));
+        var held = player.getMainHandItem();
+        var wood = (held.getItem() instanceof net.minecraft.world.item.AxeItem || held.is(net.minecraft.tags.ItemTags.AXES))
+                && (state.is(BlockTags.LOGS) || state.is(WOODCUTTING)
+                || gameplay.hasBlockXp(SkillId.parse("bigbangskills:woodcutting"), blockId));
+        var mining = !wood && (held.getItem() instanceof PickaxeItem || held.is(net.minecraft.tags.ItemTags.PICKAXES)
+                || held.getItem() instanceof net.minecraft.world.item.HoeItem || held.is(net.minecraft.tags.ItemTags.HOES))
+                && (state.is(MINING) || state.is(BlockTags.MINEABLE_WITH_PICKAXE)
+                || gameplay.hasBlockXp(SkillId.parse("bigbangskills:mining"), blockId));
         var excavation = !wood && !mining
                 && (player.getMainHandItem().getItem() instanceof net.minecraft.world.item.ShovelItem
                 || player.getMainHandItem().is(net.minecraft.tags.ItemTags.SHOVELS))
