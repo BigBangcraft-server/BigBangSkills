@@ -1,5 +1,8 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
+import com.bigbangcraft.bigbangskills.common.leaderboard.Rankings;
+import com.bigbangcraft.bigbangskills.common.config.PilotAccess;
+
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -86,6 +89,28 @@ public final class PokemonLedger implements AutoCloseable {
 
     CompletableFuture<Receipt> submitReceipt(Action action, int percent) {
         return execute(c -> apply(c, action, percent));
+    }
+
+    CompletableFuture<Rankings.Board> ranking(PokemonSkill skill, PilotAccess access) {
+        return execute(c -> {
+            var scores = new ArrayList<Rankings.Score>();
+            try (var q = c.prepareStatement("""
+                    SELECT player, sum(xp), max(stamp) FROM pokemon_action
+                    WHERE skill=? AND xp>0 GROUP BY player
+                    """)) {
+                q.setString(1, skill.id);
+                try (var rows = q.executeQuery()) {
+                    while (rows.next()) {
+                        var id = UUID.fromString(rows.getString(1));
+                        if (!access.admits(id)) continue;
+                        int xp = rows.getInt(2);
+                        scores.add(new Rankings.Score(id, PokemonSkill.level(xp), java.math.BigDecimal.valueOf(xp),
+                                Instant.ofEpochMilli(rows.getLong(3))));
+                    }
+                }
+            }
+            return Rankings.Board.byXp(scores);
+        });
     }
 
     CompletableFuture<View> view(UUID player) {

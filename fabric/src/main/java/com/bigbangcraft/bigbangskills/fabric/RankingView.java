@@ -3,7 +3,7 @@ package com.bigbangcraft.bigbangskills.fabric;
 import com.bigbangcraft.bigbangskills.api.ProgressionScope;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.leaderboard.Rankings;
-import com.bigbangcraft.bigbangskills.common.progression.PowerLevelCalculator;
+import com.bigbangcraft.bigbangskills.common.skill.SkillRelationships;
 import com.bigbangcraft.bigbangskills.common.skill.SkillMessages;
 import com.bigbangcraft.bigbangskills.platform.ClassicGate;
 import com.bigbangcraft.bigbangskills.platform.SkillChat;
@@ -32,9 +32,11 @@ public final class RankingView {
         var labels = new LinkedHashMap<String, String>();
         labels.put("overall", "Poder geral");
         FabricBootstrap.rankingRegistry().snapshot().values().stream()
-                .filter(PowerLevelCalculator::counts)
+                .filter(def -> def.enabled())
                 .sorted(Comparator.comparing(def -> def.id().path()))
                 .forEach(def -> labels.put(def.id().path(), SkillMessages.text(def.nameKey(), SkillMessages.PT_BR)));
+        var pokemon = FabricBootstrap.rankingPokemon();
+        if (pokemon != null) pokemon.rankingChoices(labels);
         return Collections.unmodifiableMap(labels);
     }
 
@@ -42,7 +44,7 @@ public final class RankingView {
 
     // Filtering cannot change the provider's tie order. Only visit enough pages to fill
     // the podium and find the viewer, skipping excluded accounts even on later pages.
-    private static Map<Integer, Placed> select(Rankings.Board board, Set<UUID> excluded, UUID viewer) {
+    private static Map<Integer, Placed> select(Rankings.Board board, Set<UUID> excluded, UUID viewer, int offset) {
         int position = board.position(viewer);
         int visible = 0;
         var rows = new HashMap<Integer, Placed>();
@@ -50,9 +52,9 @@ public final class RankingView {
             for (var score : board.page(page)) {
                 if (excluded.contains(score.player())) continue;
                 var placed = new Placed(++visible, score);
-                if (visible <= 5) rows.put(visible, placed);
+                if (visible > offset && visible <= offset + 6) rows.put(visible - offset, placed);
                 if (viewer.equals(score.player())) rows.put(0, placed);
-                if (visible >= 5 && (position == 0 || rows.containsKey(0))) return rows;
+                if (visible >= offset + 6 && (position == 0 || rows.containsKey(0))) return rows;
             }
         }
         return rows;
@@ -60,15 +62,28 @@ public final class RankingView {
 
     /** Key zero denotes the viewer. Other keys are podium places. No identifiers leave the server. */
     public static CompletionStage<Map<Integer, List<String>>> query(ServerPlayer player, String key, Set<UUID> excluded) {
+        return query(player, key, excluded, 1);
+    }
+
+    /** Entries 1..5 are visible. Entry 6 signals the next page. Exclusions filter scores, not readers. */
+    public static CompletionStage<Map<Integer, List<String>>> query(ServerPlayer player, String key,
+            Set<UUID> excluded, int page) {
+        if (page < 1 || page > 10) throw new IllegalArgumentException("page");
         var viewer = player.getUUID();
         var access = ClassicGate.access();
         var service = FabricBootstrap.rankingService();
-        if (service == null || excluded.contains(viewer) || !choices(viewer).containsKey(key))
+        if (service == null || !choices(viewer).containsKey(key))
             return CompletableFuture.failedFuture(new IllegalStateException("Ranking indisponível"));
         var server = player.server;
         var skill = key.equals("overall") ? null : SkillId.parse("bigbangskills:" + key);
-        return service.rankings(ProgressionScope.server("default"), access)
-                .thenApplyAsync(data -> select(skill == null ? data.overall() : data.skills().get(skill), excluded, viewer))
+        boolean derived = skill != null && SkillRelationships.isChild(skill);
+        boolean pokemon = skill != null && !FabricBootstrap.rankingRegistry().snapshot().containsKey(skill);
+        CompletionStage<Rankings.Board> board = pokemon
+                ? FabricBootstrap.rankingPokemon().ranking(key, access)
+                : service.rankings(ProgressionScope.server("default"), access)
+                        .thenApplyAsync(data -> skill == null ? data.overall()
+                                : derived ? data.derived(skill) : data.skills().get(skill));
+        return board.thenApplyAsync(data -> select(data, excluded, viewer, (page - 1) * 5))
                 .thenApplyAsync(rows -> {
                     if (service != FabricBootstrap.rankingService() || access != ClassicGate.access()
                             || server.getPlayerList().getPlayer(viewer) != player || !access.admits(viewer))
@@ -77,7 +92,7 @@ public final class RankingView {
                     rows.forEach((slot, placed) -> {
                         var score = placed.score();
                         String name = SkillChat.playerName(server, score.player(), SkillMessages.PT_BR);
-                        String value = (skill == null ? "Poder " : "Nv. ") + score.level() + " · "
+                        String value = derived ? "Nv. " + score.level() : (skill == null ? "Poder " : "Nv. ") + score.level() + " · "
                                 + SkillMessages.number(score.xp(), SkillMessages.PT_BR) + " XP";
                         result.put(slot, List.of(name, "#" + placed.place(), value));
                     });

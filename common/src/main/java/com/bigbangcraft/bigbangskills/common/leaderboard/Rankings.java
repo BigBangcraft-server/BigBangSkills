@@ -8,6 +8,9 @@ import com.bigbangcraft.bigbangskills.common.persistence.ProgressRepository;
 import com.bigbangcraft.bigbangskills.common.progression.PowerLevelCalculator;
 import com.bigbangcraft.bigbangskills.common.skill.SkillDefinition;
 import com.bigbangcraft.bigbangskills.common.skill.SkillRegistry;
+import com.bigbangcraft.bigbangskills.common.progression.PlayerProgress;
+import com.bigbangcraft.bigbangskills.common.progression.SkillProgress;
+import com.bigbangcraft.bigbangskills.common.skill.SkillRelationships;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
@@ -29,6 +32,10 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
         private final List<Score> scores;
         private final Map<UUID, Integer> positions = new HashMap<>();
 
+        public static Board byXp(List<Score> scores) {
+            return new Board(new ArrayList<>(scores), false);
+        }
+
         private Board(List<Score> scores, boolean power) {
             scores.sort(power ? Comparator.comparingLong(Score::level).reversed().thenComparing(BY_XP) : BY_XP);
             this.scores = List.copyOf(scores);
@@ -43,6 +50,27 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
             int start = (page - 1) * PAGE_SIZE;
             return scores.subList(start, start + Math.min(PAGE_SIZE, size() - start));
         }
+    }
+
+    /** Derived skills have no XP balance. Reuse the profile calculation, never add them to power. */
+    public Board derived(SkillId child) {
+        var profiles = new HashMap<UUID, PlayerProgress>();
+        var dates = new HashMap<UUID, Instant>();
+        for (var parent : SkillRelationships.parents(child)) {
+            var board = skills.get(parent);
+            if (board == null) continue;
+            for (var row : board.scores) {
+                profiles.computeIfAbsent(row.player(), PlayerProgress::new)
+                        .put(new SkillProgress(parent, row.xp(), Math.toIntExact(row.level()), 0));
+                dates.merge(row.player(), row.updatedAt(), (a, b) -> a.isAfter(b) ? a : b);
+            }
+        }
+        var rows = new ArrayList<Score>();
+        profiles.forEach((id, profile) -> {
+            profile.refreshDerived();
+            rows.add(new Score(id, profile.get(child).level(), BigDecimal.ZERO, dates.get(id)));
+        });
+        return new Board(rows, true);
     }
 
     public static CompletionStage<Rankings> load(ProgressRepository repository, ProgressionScope scope,

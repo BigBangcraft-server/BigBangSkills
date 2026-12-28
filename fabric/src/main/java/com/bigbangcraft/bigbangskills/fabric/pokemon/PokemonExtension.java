@@ -1,5 +1,8 @@
 package com.bigbangcraft.bigbangskills.fabric.pokemon;
 
+import com.bigbangcraft.bigbangskills.common.leaderboard.Rankings;
+import com.bigbangcraft.bigbangskills.common.config.PilotAccess;
+
 import com.bigbangcraft.bigbangskills.platform.ClassicGate;
 import com.bigbangcraft.bigbangskills.platform.SkillsMenu.Track;
 import java.util.List;
@@ -31,6 +34,19 @@ public final class PokemonExtension {
     private final boolean compatible;
     private PokemonConfig config;
     private PokemonLedger ledger;
+
+    public void rankingChoices(java.util.Map<String, String> labels) {
+        if (config == null || ledger == null) return;
+        for (var skill : PokemonSkill.values())
+            if (config.skillEnabled(skill)) labels.put(skill.id, skill.label);
+    }
+
+    public java.util.concurrent.CompletionStage<Rankings.Board> ranking(String key, PilotAccess access) {
+        var skill = PokemonSkill.valueOf(key.toUpperCase(java.util.Locale.ROOT));
+        if (config == null || ledger == null || !config.skillEnabled(skill))
+            return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("Pokémon indisponível"));
+        return ledger.ranking(skill, access);
+    }
     private PokemonUi adapter;
 
     public PokemonExtension() {
