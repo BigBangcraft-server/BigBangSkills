@@ -32,7 +32,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                          SkillConfig config, SkillFormulaConfig formulas, AbilityService abilities, AbilityActivation preparation,
                          Consumer<Consumer<List<Track>>> pokemon, Presentation presentation) {
     public record Presentation(MenuType<?> type, BiFunction<MenuProvider, CompoundTag, MenuProvider> wrap) {}
-    public record Track(String id, String label, String status, String guide, int level, int xp, int floor, Integer next) {}
+    public record Track(String id, String label, String status, String guide, String resource, boolean keys, int level, int xp, int floor, Integer next) {}
 
     private static final String[] ORDER = {
             "mining", "woodcutting", "excavation", "herbalism", "fishing", "taming", "acrobatics",
@@ -48,8 +48,11 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
     public int open() {
         if (!ClassicGate.access().admits(player.getUUID())) return 0;
         if (service == null || service.progress(player.getUUID()).isEmpty()) {
-            player.sendSystemMessage(SkillChat.line("Perfil carregando. Tente /skills novamente.", YELLOW));
-            return 0;
+            var page = new Page("Perfil de Skills", null);
+            page.button(22, Items.CLOCK, YELLOW, "Tentar novamente", () -> command("skills"),
+                    service == null ? "Serviço indisponível" : "Perfil carregando…");
+            page.show();
+            return 1;
         }
         home();
         return 1;
@@ -71,8 +74,38 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                 "Habilidades derivadas usam a média das principais. Abra cada ficha para ver os requisitos.");
         page.button(19, Items.MAP, GOLD, "Resumo", () -> command("skills status"), "Níveis e XP no chat");
         page.button(21, Items.COMPASS, GOLD, "Minha posição", () -> command("skills rank"), "Posições no chat");
-        page.button(23, Items.CLOCK, AQUA, "Recargas", () -> command("skills recargas"), "Tempos atuais no chat");
+        page.button(23, Items.CLOCK, AQUA, "Recargas", this::cooldowns, "Veja o estado das ativas");
         page.button(25, Items.PAPER, AQUA, "Comandos", () -> command("skills ajuda"), "Atalhos no chat");
+        page.show();
+    }
+
+    private void cooldowns() {
+        var profile = service.progress(player.getUUID()).orElse(null);
+        if (profile == null) { open(); return; }
+        var page = new Page("Recargas", this::guide);
+        page.button(2, Items.CLOCK, GOLD, "Atualizar", this::cooldowns, "Tempos ao abrir a página");
+        page.button(6, Items.PAPER, AQUA, "Lista no chat", () -> command("skills recargas"), "/skills recargas");
+        var id = player.getUUID();
+        var now = Instant.now();
+        int slot = 9;
+        for (int i = 0; i < ORDER.length; i++) {
+            var skill = registry.get(SkillId.parse("bigbangskills:" + ORDER[i])).orElseThrow();
+            var state = profile.get(skill.id());
+            if (state == null) continue;
+            var icon = ICONS[i];
+            for (var ability : DefaultAbilityCatalog.all().getOrDefault(skill.id(), List.of())) {
+                if (ability.type() != AbilityType.ACTIVE) continue;
+                long seconds = abilities.secondsLeft(id, ability.id());
+                String status = !config.available(ability, formulas) || !abilities.available() ? "Desativada"
+                        : state.level() < ability.unlockLevel() ? "Requer Nv. " + ability.unlockLevel()
+                        : abilities.isActive(id, ability.id(), now) ? "Em uso"
+                        : preparation.prepared(player, ability) ? "Em preparo"
+                        : seconds > 0 ? "Em recarga · " + seconds + " s" : "Sem recarga";
+                page.button(slot++, icon, AQUA, name("bigbangskills.ability." + ability.id()),
+                        () -> details(skill, icon, this::cooldowns), status, name(skill.nameKey()) + " · Nv. " + state.level());
+            }
+        }
+        if (slot == 9) page.info(22, Items.GRAY_DYE, GRAY, "Sem habilidades ativas");
         page.show();
     }
 
@@ -81,10 +114,10 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         if (profile == null) { player.closeContainer(); return; }
         var page = new Page("Skills · Clássicas", null);
         long power = PowerLevelCalculator.power(profile, registry);
-        page.button(2, Items.NETHER_STAR, GOLD, "Poder geral · " + power, () -> { if (hasCommand("mctop")) command("mctop"); else ranking(null, Items.NETHER_STAR, 1); },
+        page.button(2, Items.NETHER_STAR, GOLD, "Poder geral · " + power, () -> { if (presentation != null && hasCommand("mctop")) command("mctop"); else ranking(null, Items.NETHER_STAR, 1); },
                 "Classificação geral", "Soma dos níveis das principais habilitadas.", "/skills top");
-        page.button(4, Items.BOOK, GOLD, "Guia e recargas", this::guide, "Clique para ver detalhes.", "/skills status", "/skills rank", "/skills ajuda");
-        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Pokémon · Beta", this::tracks, "Ver as quatro trilhas");
+        page.button(4, Items.BOOK, GOLD, "Guia e recargas", this::guide, "Resumo e posições", "Comandos no chat");
+        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Pokémon · Beta", this::tracks, "Ver as quatro trilhas", "Nível, XP e recursos");
         for (int i = 0; i < ORDER.length; i++) {
             var id = SkillId.parse("bigbangskills:" + ORDER[i]);
             var skill = registry.get(id).orElseThrow();
@@ -107,12 +140,16 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
     }
 
     private void details(SkillDefinition skill, Item icon) {
+        details(skill, icon, this::home);
+    }
+
+    private void details(SkillDefinition skill, Item icon, Runnable back) {
         var state = service.progress(player.getUUID()).map(p -> p.get(skill.id())).orElse(null);
         if (state == null) { home(); return; }
         int level = state.level();
-        var page = new Page(name(skill.nameKey()) + " · Beta", this::home);
+        var page = new Page(name(skill.nameKey()) + " · Beta", back);
         var rule = config.rule(skill.id());
-        page.info(4, icon, AQUA, "Nível " + level, overview(skill, state, a -> config.available(a, formulas)).toArray(String[]::new));
+        page.info(4, icon, AQUA, name(skill.nameKey()) + " · Nv. " + level, overview(skill, state, a -> config.available(a, formulas)).toArray(String[]::new));
         page.info(2, Items.MAP, GOLD, "Regras de combate", "PvE " + (rule.pve() ? "sim" : "não"),
                 "PvP " + (rule.pvp() ? "sim" : "não"), "A área pode limitar efeitos.");
         page.info(6, Items.BOOK, GOLD, "Como ler", "Verde · passiva liberada", "Azul · ativável", "Cinza · bloqueada", "Chance base considera força máxima.", "/skills " + skill.id().path());
@@ -174,7 +211,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                     locked ? GRAY : remaining > 0 && !running ? YELLOW : active ? AQUA : GREEN, name("bigbangskills.ability." + a.id()), lore.toArray(String[]::new));
         }
         if (PowerLevelCalculator.counts(skill)) page.button(44, Items.GOLD_INGOT, GOLD, "Classificação",
-                () -> { if (hasCommand("mctop")) command("mctop " + skill.id().path()); else ranking(skill, icon, 1); }, "Posições por XP", "/skills top " + skill.id().path());
+                () -> { if (presentation != null && hasCommand("mctop")) command("mctop " + skill.id().path()); else ranking(skill, icon, 1); }, "Posições por XP", "/skills top " + skill.id().path());
         page.show();
     }
 
@@ -230,7 +267,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             var page = new Page("Pokémon · Beta", this::home);
             if (rows.isEmpty()) page.button(22, Items.GRAY_DYE, GRAY, "Tentar novamente", this::tracks,
                     "Consulta indisponível. A extensão pode estar desligada.");
-            else page.button(4, Items.TRIPWIRE_HOOK, GOLD, "Chaves", () -> command("skills pokemon chaves"), "Consultar no chat");
+            else if (rows.getFirst().keys()) page.button(4, Items.TRIPWIRE_HOOK, GOLD, "Chaves de teste", () -> command("skills pokemon chaves"), "Consultar no chat");
             for (int i = 0; i < rows.size(); i++) {
                 var track = rows.get(i);
                 var icon = switch (track.id()) {
@@ -248,6 +285,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                     detail.info(4, icon, LIGHT_PURPLE, title, lines.toArray(String[]::new));
                     detail.info(20, Items.BOOK, AQUA, "Regras do piloto", track.guide(),
                             track.status().equals("Piloto") ? "Sujeito aos limites do servidor." : "Sem ganho de XP nesta situação.");
+                    detail.info(22, Items.SPYGLASS, AQUA, "Recursos", track.resource());
                     detail.button(24, Items.PAPER, GOLD, "Ficha no chat", () -> command("skills pokemon " + track.id()),
                             "Consulte condições, limites e recursos da trilha.");
                     detail.show();

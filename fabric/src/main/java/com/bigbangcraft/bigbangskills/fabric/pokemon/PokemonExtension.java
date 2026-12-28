@@ -203,7 +203,18 @@ public final class PokemonExtension {
                 String status = !current.skillEnabled(skill) ? "Desativada"
                         : !field || skill == PokemonSkill.BREEDER && !current.hatchCredit() || skill == PokemonSkill.TRAINER && !current.trainerCredit()
                         ? "Somente observação" : "Piloto";
-                return new Track(skill.id, skill.label, status, skill.guide(), level, xp, PokemonSkill.threshold(level),
+                String resource = switch (skill) {
+                    case HUNTER -> !current.pulse() || !field || !current.hunter() ? "Pulso indisponível."
+                            : "Pulso · Nv. 10 · Recarga de 8 min. Duas tentativas, três no nível 30. /skills pokemon hunter pulso";
+                    case TRAINER -> !current.camp() || !field || !current.trainer() ? "Acampamento indisponível."
+                            : "Até 60 s após vencer em campo, escolha um participante vivo e ferido. Recarga de 15 min. /skills pokemon trainer acampar <1-6>";
+                    case RESEARCHER -> !current.fieldRoute() || !field || !current.researcher() ? "Rotas indisponíveis."
+                            : "Após a primeira ficha, consulte habitats. Mais pistas nos níveis 5, 10 e 15. /skills pokemon researcher rota <espécie>";
+                    case BREEDER -> !current.compareIvs() || !current.breeder() || adapter == null ? "Comparação de IVs indisponível."
+                            : "Escolha dois espaços da equipe para comparar IVs. /skills pokemon breeder comparar <1-6> <1-6>";
+                };
+                return new Track(skill.id, skill.label, status, skill.guide(), resource, current.testKeys(),
+                        level, xp, PokemonSkill.threshold(level),
                         level == 50 ? null : PokemonSkill.threshold(level + 1));
             }).toList());
         }));
