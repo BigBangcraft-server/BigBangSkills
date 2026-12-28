@@ -1313,7 +1313,7 @@ public final class FabricBootstrap implements ModInitializer {
                 .executes(context -> {
                     var player = context.getSource().getPlayerOrException();
                     return new SkillsMenu(player, progress, skills, skillConfig, formulas, abilities, preparation,
-                            reply -> pokemonExtension.menu(player, reply)).open();
+                            reply -> pokemonExtension.menu(player, reply), SkillsPresentation.resolve()).open();
                 });
         if (CraftPractice.ENABLED) skillsCommand.then(Commands.literal("pratica")
                 .executes(context -> CraftPractice.show(context.getSource().getPlayerOrException())));

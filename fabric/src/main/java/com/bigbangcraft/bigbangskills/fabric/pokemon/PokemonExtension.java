@@ -203,7 +203,7 @@ public final class PokemonExtension {
                 String status = !current.skillEnabled(skill) ? "Desativada"
                         : !field || skill == PokemonSkill.BREEDER && !current.hatchCredit() || skill == PokemonSkill.TRAINER && !current.trainerCredit()
                         ? "Somente observação" : "Piloto";
-                return new Track(skill.id, skill.label, status, level, xp, PokemonSkill.threshold(level),
+                return new Track(skill.id, skill.label, status, skill.guide(), level, xp, PokemonSkill.threshold(level),
                         level == 50 ? null : PokemonSkill.threshold(level + 1));
             }).toList());
         }));

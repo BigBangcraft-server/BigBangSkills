@@ -11,6 +11,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.BiFunction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.MenuProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -27,8 +30,9 @@ import static net.minecraft.ChatFormatting.*;
 
 public record SkillsMenu(ServerPlayer player, PlayerProgressService service, SkillRegistry registry,
                          SkillConfig config, SkillFormulaConfig formulas, AbilityService abilities, AbilityActivation preparation,
-                         Consumer<Consumer<List<Track>>> pokemon) {
-    public record Track(String id, String label, String status, int level, int xp, int floor, Integer next) {}
+                         Consumer<Consumer<List<Track>>> pokemon, Presentation presentation) {
+    public record Presentation(MenuType<?> type, BiFunction<MenuProvider, CompoundTag, MenuProvider> wrap) {}
+    public record Track(String id, String label, String status, String guide, int level, int xp, int floor, Integer next) {}
 
     private static final String[] ORDER = {
             "mining", "woodcutting", "excavation", "herbalism", "fishing", "taming", "acrobatics",
@@ -51,15 +55,36 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         return 1;
     }
 
+    private void command(String command) {
+        player.closeContainer();
+        player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), command);
+    }
+
+    private boolean hasCommand(String name) {
+        var node = player.getServer().getCommands().getDispatcher().getRoot().getChild(name);
+        return node != null && node.canUse(player.createCommandSourceStack());
+    }
+
+    private void guide() {
+        var page = new Page("Guia de progressão", this::home);
+        page.info(4, Items.BOOK, AQUA, "Como evoluir", "Pratique ações válidas em campo. O XP total é acumulado. A barra mede só o nível atual.",
+                "Habilidades derivadas usam a média das principais. Abra cada ficha para ver os requisitos.");
+        page.button(19, Items.MAP, GOLD, "Resumo", () -> command("skills status"), "Níveis e XP no chat");
+        page.button(21, Items.COMPASS, GOLD, "Minha posição", () -> command("skills rank"), "Posições no chat");
+        page.button(23, Items.CLOCK, AQUA, "Recargas", () -> command("skills recargas"), "Tempos atuais no chat");
+        page.button(25, Items.PAPER, AQUA, "Comandos", () -> command("skills ajuda"), "Atalhos no chat");
+        page.show();
+    }
+
     private void home() {
         var profile = service.progress(player.getUUID()).orElse(null);
         if (profile == null) { player.closeContainer(); return; }
-        var page = new Page("Habilidades clássicas · Beta", null);
+        var page = new Page("Skills · Clássicas", null);
         long power = PowerLevelCalculator.power(profile, registry);
-        page.button(2, Items.NETHER_STAR, GOLD, "Poder geral · " + power, () -> ranking(null, Items.NETHER_STAR, 1),
+        page.button(2, Items.NETHER_STAR, GOLD, "Poder geral · " + power, () -> { if (hasCommand("mctop")) command("mctop"); else ranking(null, Items.NETHER_STAR, 1); },
                 "Classificação geral", "Soma dos níveis das principais habilitadas.", "/skills top");
-        page.info(4, Items.BOOK, GOLD, "Guia", "Clique para ver detalhes.", "/skills status", "/skills rank", "/skills ajuda");
-        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Cobblemon · Beta", this::tracks, "Ver as quatro trilhas");
+        page.button(4, Items.BOOK, GOLD, "Guia e recargas", this::guide, "Clique para ver detalhes.", "/skills status", "/skills rank", "/skills ajuda");
+        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Pokémon · Beta", this::tracks, "Ver as quatro trilhas");
         for (int i = 0; i < ORDER.length; i++) {
             var id = SkillId.parse("bigbangskills:" + ORDER[i]);
             var skill = registry.get(id).orElseThrow();
@@ -102,12 +127,13 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             double reduction = a.id().equals("mining.demolitions_expertise") && rank > 0
                     ? new BlastMiningEngine(formulas).damageReductionPercent(rank) : -1;
             long remaining = active ? abilities.secondsLeft(player.getUUID(), a.id()) : 0;
-            boolean paused = !config.available(a, formulas) || active && !abilities.available()
+            boolean paused = !skill.enabled() || !config.available(a, formulas) || active && !abilities.available()
                     || reduction == 0 || roll.orElse(1) <= 0;
             var lore = new ArrayList<String>();
             lore.add(paused ? "Desativada" : rank == 0 ? "Bloqueada" : running ? "Em uso"
                     : active && preparation.prepared(player, a) ? "Em preparo"
                     : remaining > 0 ? "Em recarga · " + remaining + " s" : active ? "Ativável" : "Passiva liberada");
+            lore.add(active ? "Ativa" : "Passiva");
             lore.add("Nv. " + a.unlockLevel() + " · Grau " + rank + "/" + a.rankUnlockLevels().size());
             if (rank > 0 && rank < a.rankUnlockLevels().size()) lore.add("Próximo grau · Nv. " + a.rankUnlockLevels().get(rank));
             if (reduction >= 0) lore.add("Redução na própria TNT " + number(BigDecimal.valueOf(reduction)) + "%");
@@ -148,7 +174,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                     locked ? GRAY : remaining > 0 && !running ? YELLOW : active ? AQUA : GREEN, name("bigbangskills.ability." + a.id()), lore.toArray(String[]::new));
         }
         if (PowerLevelCalculator.counts(skill)) page.button(44, Items.GOLD_INGOT, GOLD, "Classificação",
-                () -> ranking(skill, icon, 1), "Posições por XP", "/skills top " + skill.id().path());
+                () -> { if (hasCommand("mctop")) command("mctop " + skill.id().path()); else ranking(skill, icon, 1); }, "Posições por XP", "/skills top " + skill.id().path());
         page.show();
     }
 
@@ -201,8 +227,10 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         var loading = loading(this::home);
         pokemon.accept(rows -> {
             if (!loading.current()) return;
-            var page = new Page("Cobblemon · Beta", this::home);
-            if (rows.isEmpty()) page.info(22, Items.GRAY_DYE, GRAY, "Indisponível", "Sem dados do Cobblemon.");
+            var page = new Page("Pokémon · Beta", this::home);
+            if (rows.isEmpty()) page.button(22, Items.GRAY_DYE, GRAY, "Tentar novamente", this::tracks,
+                    "Consulta indisponível. A extensão pode estar desligada.");
+            else page.button(4, Items.TRIPWIRE_HOOK, GOLD, "Chaves", () -> command("skills pokemon chaves"), "Consultar no chat");
             for (int i = 0; i < rows.size(); i++) {
                 var track = rows.get(i);
                 var icon = switch (track.id()) {
@@ -211,13 +239,19 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                     case "trainer" -> Items.TARGET;
                     default -> Items.SPYGLASS;
                 };
-                page.button(19 + 2 * i, icon, LIGHT_PURPLE, track.label(), () -> {
+                var lines = new ArrayList<>(progress(BigDecimal.valueOf(track.xp()), BigDecimal.valueOf(track.floor()),
+                        track.next() == null ? null : BigDecimal.valueOf(track.next())));
+                lines.add(0, track.status());
+                String title = track.label() + " · Nv. " + track.level();
+                page.button(19 + 2 * i, icon, LIGHT_PURPLE, title, () -> {
                     var detail = new Page(track.label(), this::tracks);
-                    detail.info(22, icon, LIGHT_PURPLE, track.status(), progress(BigDecimal.valueOf(track.xp()),
-                            BigDecimal.valueOf(track.floor()), track.next() == null ? null : BigDecimal.valueOf(track.next())).toArray(String[]::new));
-                    detail.info(13, Items.BOOK, AQUA, "Nível " + track.level() + "/50", "Consulta no chat", "/skills pokemon " + track.id());
+                    detail.info(4, icon, LIGHT_PURPLE, title, lines.toArray(String[]::new));
+                    detail.info(20, Items.BOOK, AQUA, "Regras do piloto", track.guide(),
+                            track.status().equals("Piloto") ? "Sujeito aos limites do servidor." : "Sem ganho de XP nesta situação.");
+                    detail.button(24, Items.PAPER, GOLD, "Ficha no chat", () -> command("skills pokemon " + track.id()),
+                            "Consulte condições, limites e recursos da trilha.");
                     detail.show();
-                }, track.status(), "Nível " + track.level() + " · " + track.xp() + " XP");
+                }, lines.toArray(String[]::new));
             }
             page.show();
         });
@@ -225,6 +259,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
 
     private final class Page {
         final String title;
+        final CompoundTag data = new CompoundTag();
         final SimpleContainer grid = new SimpleContainer(45);
         final Map<Integer, Runnable> actions = new HashMap<>();
         ChestMenu menu;
@@ -232,7 +267,11 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         Page(String title, Runnable back) {
             this.title = title;
             for (int i = 36; i < 45; i++) info(i, Items.BLACK_STAINED_GLASS_PANE, GRAY, " ");
-            if (back != null) button(36, Items.ARROW, YELLOW, "Voltar", back);
+            if (back != null) {
+                button(36, Items.ARROW, YELLOW, "Voltar", back);
+                button(37, Items.COMPASS, AQUA, "Início", SkillsMenu.this::home);
+            }
+            if (hasCommand("bmphone")) button(39, Items.CLOCK, AQUA, "Celular", () -> command("bmphone"));
             button(40, Items.BARRIER, RED, "Fechar", player::closeContainer);
         }
 
@@ -242,6 +281,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         }
 
         void info(int slot, Item icon, ChatFormatting color, String title, String... lines) {
+            if (!title.isBlank()) data.putString("card" + slot, String.join("\n", lines));
             var item = new ItemStack(icon);
             item.remove(DataComponents.ATTRIBUTE_MODIFIERS);
             item.set(DataComponents.CUSTOM_NAME, label(title, color));
@@ -276,8 +316,9 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         }
 
         void show() {
-            player.openMenu(new SimpleMenuProvider((id, inventory, owner) ->
-                    menu = new ChestMenu(MenuType.GENERIC_9x5, id, inventory, grid, 5) {
+            var type = presentation == null ? MenuType.GENERIC_9x5 : presentation.type();
+            var provider = new SimpleMenuProvider((id, inventory, owner) ->
+                    menu = new ChestMenu(type, id, inventory, grid, 5) {
                         @Override public void clicked(int slot, int button, ClickType type, Player who) {
                             if (who == player && current() && type == ClickType.PICKUP && button == 0 && getCarried().isEmpty()) {
                                 var action = actions.get(slot);
@@ -288,7 +329,18 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                         @Override public ItemStack quickMoveStack(Player who, int slot) { return ItemStack.EMPTY; }
                         @Override public boolean canDragTo(Slot slot) { return false; }
                         @Override public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) { return false; }
-                    }, Component.literal(title)));
+                    }, Component.literal(title));
+            if (presentation == null) {
+                player.openMenu(provider);
+                return;
+            }
+            data.putString("page", "bigbangskills:panel");
+            data.putInt("rows", 5);
+            data.putLong("primary", actions.keySet().stream().mapToLong(i -> 1L << i).reduce(0L, (a,b) -> a | b));
+            data.putInt("back", actions.containsKey(36) ? 36 : -1);
+            data.putInt("close", 40);
+            data.putInt("skills_schema", 1);
+            player.openMenu(presentation.wrap().apply(provider, data));
         }
     }
 }
