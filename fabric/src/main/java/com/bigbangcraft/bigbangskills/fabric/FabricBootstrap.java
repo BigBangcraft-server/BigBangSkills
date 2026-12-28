@@ -1153,10 +1153,14 @@ public final class FabricBootstrap implements ModInitializer {
             var tracker = provenance;
             var placed = tracker != null && tracker.wasPlaced(key);
             var blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            var wood = state.is(BlockTags.LOGS) || state.is(WOODCUTTING)
-                    || (serverPlayer.getMainHandItem().getItem() instanceof AxeItem && gameplay.hasBlockXp(SkillId.parse("bigbangskills:woodcutting"), blockId));
-            var mining = !wood && (state.is(MINING) || (serverPlayer.getMainHandItem().getItem() instanceof PickaxeItem
-                    && (state.is(BlockTags.MINEABLE_WITH_PICKAXE) || gameplay.hasBlockXp(SkillId.parse("bigbangskills:mining"), blockId))));
+            var held = serverPlayer.getMainHandItem();
+            var wood = (held.getItem() instanceof AxeItem || held.is(ItemTags.AXES))
+                    && (state.is(BlockTags.LOGS) || state.is(WOODCUTTING)
+                    || gameplay.hasBlockXp(SkillId.parse("bigbangskills:woodcutting"), blockId));
+            var mining = !wood && (held.getItem() instanceof PickaxeItem || held.is(ItemTags.PICKAXES)
+                    || held.getItem() instanceof net.minecraft.world.item.HoeItem || held.is(ItemTags.HOES))
+                    && (state.is(MINING) || state.is(BlockTags.MINEABLE_WITH_PICKAXE)
+                    || gameplay.hasBlockXp(SkillId.parse("bigbangskills:mining"), blockId));
             var excavation = !wood && !mining
                     && (serverPlayer.getMainHandItem().getItem() instanceof net.minecraft.world.item.ShovelItem
                     || serverPlayer.getMainHandItem().is(ItemTags.SHOVELS))
