@@ -23,11 +23,21 @@ final class FieldPack {
             boolean rankings = vitrine || mods.containsKey("bigbangleaderboards")
                     || RANKINGS.entrySet().stream().anyMatch(e -> e.getValue().equals(mods.get(e.getKey())));
             var diff = new TreeSet<>(mods.keySet());
+            // EasyVIP supplies no Skills API. Addons inventory and Essentials claims are checked live.
+            diff.remove("easyvip");
             for (var line : new String(input.readAllBytes(), StandardCharsets.UTF_8).lines().toList()) {
                 var pair = line.split("\t", 2);
                 String id = pair[0];
                 if (rankings && RANKINGS.containsKey(id)) continue;
-                if (vitrine && VitrinePack.PINS.containsKey(id)) continue;
+                if (id.equals("easyvip") || vitrine && VitrinePack.PINS.containsKey(id)) continue;
+                if (vitrine && (id.equals("bigminecraftaddons") || id.equals("bigbangessentials"))) {
+                    boolean supported = id.equals("bigminecraftaddons")
+                            ? ResearchCoverage.currentAddons(mods.get(id))
+                            : ResearchCoverage.supported(id, mods.get(id));
+                    if (supported) diff.remove(id);
+                    else diff.add(id);
+                    continue;
+                }
                 // Provider changes require independently reviewed builds AND a live initialized gate.
                 if (pair[1].equals(mods.get(id)) || (!vitrine && ResearchCoverage.supported(id, mods.get(id)))) diff.remove(id);
                 else diff.add(pair[0]);

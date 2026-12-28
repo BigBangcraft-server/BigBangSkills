@@ -56,20 +56,29 @@ class FieldPackTest {
         assertEquals(Set.of("bigbanggyms"), FieldPack.difference(vitrine));
         vitrine.put("bigbanggyms", "0.5.7");
         assertTrue(FieldPack.difference(vitrine).isEmpty());
-        var wrongAddon = new TreeMap<>(vitrine);
-        wrongAddon.put("bigminecraftaddons", "0.8.22+porto.galeria.votes.4");
-        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(wrongAddon, true));
-        wrongAddon.put("bigminecraftaddons", "0.8.22+galeria.2.votes.4");
-        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(wrongAddon, true));
+        var caixa = new TreeMap<>(vitrine);
+        caixa.put("bigminecraftaddons", "0.8.22+porto.galeria.votes.7.avisos.1.caixa.1");
+        for (var essentials : List.of("1.0.2.6+build.1678", "1.0.2.6+build.1690")) {
+            caixa.put("bigbangessentials", essentials);
+            caixa.remove("easyvip");
+            assertTrue(FieldPack.difference(caixa).isEmpty());
+            for (var vip : List.of("1.6.1", "1.6.2", "1.7.0+new")) {
+                caixa.put("easyvip", vip);
+                assertTrue(FieldPack.difference(caixa).isEmpty());
+            }
+        }
+        for (var id : List.of("bigminecraftaddons", "bigbangessentials", "easyvip"))
+            assertFalse(VitrinePack.PINS.containsKey(id));
+        caixa.remove("bigminecraftaddons");
+        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(caixa));
+        caixa.put("bigminecraftaddons", "0.4.3");
+        assertEquals(Set.of("bigminecraftaddons"), FieldPack.difference(caixa));
         var mixed = new TreeMap<>(ranked);
         mixed.put("bigbanggyms", "0.5.7");
         assertFalse(FieldPack.difference(mixed).isEmpty());
         vitrine.put("bigbangessentials", "1.0.2.6+build.1675");
         assertEquals(Set.of("bigbangessentials"), FieldPack.difference(vitrine));
         vitrine.put("bigbangessentials", "1.0.2.6+build.1690");
-        var wrongVip = new TreeMap<>(vitrine);
-        wrongVip.put("easyvip", "1.6.1");
-        assertEquals(Set.of("easyvip"), FieldPack.difference(wrongVip, true));
         assertFalse(FieldPack.difference(ranked, true).isEmpty());
         assertThrows(java.io.IOException.class, () -> VitrinePack.verify(vitrine, id -> List.of()));
         var wrong = Files.writeString(temp.resolve("other.jar"), "different build");

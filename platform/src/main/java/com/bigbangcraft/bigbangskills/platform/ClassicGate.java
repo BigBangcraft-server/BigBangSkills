@@ -35,7 +35,7 @@ public final class ClassicGate {
     private final Map<String,String> researchProviders;
     private final Map<String, Method> methods = new HashMap<>();
     private final boolean tournament, raid, safari, gym, dungeon, battle, temporaryInventory;
-    private final Method portRestricted;
+    private final Method portRestricted, permanentInventory;
     private final InstanceActivity instances;
     private final EssentialsSpawn essentialsSpawn;
     private final ProductionActivity productionActivity;
@@ -105,6 +105,8 @@ public final class ClassicGate {
         gym = present.contains("bigbanggyms");
         dungeon = present.contains("bigbangdungeon");
         temporaryInventory = present.contains("bigminecraftaddons");
+        permanentInventory = temporaryInventory ? inventoryCheck() : null;
+        if (temporaryInventory && permanentInventory == null) present.remove("bigminecraftaddons");
         battle = present.contains("rctapi") || present.contains("rctmod");
         if (battle && !"1.8.4+1.21.1".equals(version.apply("cobblemon")))
             throw new IllegalStateException("Unsupported RCT battle provider");
@@ -117,6 +119,19 @@ public final class ClassicGate {
         }
         researchProviders = Map.copyOf(coverage);
         LOG.log(System.Logger.Level.INFO, "Classic protection providers " + present + ", scope " + scope);
+    }
+
+    private Method inventoryCheck() {
+        try {
+            var check = method("com.pedrodalben.bigminecraftaddons.mission.Missions",
+                    "permanentInventoryAvailable", ServerPlayer.class);
+            if (check.getReturnType() != boolean.class || !java.lang.reflect.Modifier.isStatic(check.getModifiers()))
+                throw new NoSuchMethodException(check.toString());
+            return check;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            LOG.log(System.Logger.Level.ERROR, "bigminecraftaddons permanentInventoryAvailable unavailable, denying player XP", failure);
+            return null;
+        }
     }
 
     public static boolean allows(Entity actor) {
@@ -224,8 +239,8 @@ public final class ClassicGate {
             if (test(hooks, "locked", new Class<?>[]{ServerPlayer.class}, player)
                     || test(hooks, "blockedTravel", new Class<?>[]{ServerPlayer.class}, player)) return true;
         }
-        if (temporaryInventory && !test("com.pedrodalben.bigminecraftaddons.mission.Missions",
-                "permanentInventoryAvailable", new Class<?>[]{ServerPlayer.class}, player)) return true;
+        if (temporaryInventory && (permanentInventory == null || !Boolean.TRUE.equals(permanentInventory.invoke(null, player))))
+            return true;
         // Read-only RCT veto. No subscriptions, capture effects or Pokémon storage are opened here.
         if (battle) {
             var lookup = method("com.cobblemon.mod.common.battles.BattleRegistry", "getBattleByParticipatingPlayer", ServerPlayer.class);

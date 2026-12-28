@@ -35,7 +35,7 @@ sources = {
         public static Vec3 atCenterOf(net.minecraft.core.BlockPos p){return new Vec3();}
     }""",
     "net.minecraft.core.BlockPos": "record BlockPos(int getX, int getY, int getZ) {}",
-    "net.minecraft.world.level.Level": "class Level {}",
+    "net.minecraft.world.level.Level": "class Level { public static final Object OVERWORLD = new Object(); public Object dimension(){return OVERWORLD;} }",
     "net.minecraft.server.level.ServerLevel": """class ServerLevel extends Level {
         public record Key(String location) {}
         public MinecraftServer server; public String world = "minecraft:overworld";
@@ -58,6 +58,7 @@ sources = {
     }""",
     "net.minecraft.world.entity.player.Player": "class Player extends Entity {}",
     "net.minecraft.server.level.ServerPlayer": """class ServerPlayer extends Player {
+        public MinecraftServer getServer(){return level.server;}
         public boolean watching;
         public boolean isSpectator(){return watching;} public boolean isCreative(){return false;}
     }""",
@@ -105,6 +106,10 @@ sources = {
             return active ? new com.cobblemon.mod.common.api.battles.model.PokemonBattle() : null;
         }
     }""",
+    "com.pedrodalben.bigminecraftaddons.mission.Missions": """class Missions {
+        public static boolean available = true;
+        public static boolean permanentInventoryAvailable(ServerPlayer player){return available;}
+    }""",
     "GateProbe": r"""class GateProbe {
         static void check(boolean value, String label){
             if (!value) throw new AssertionError(label);
@@ -119,9 +124,35 @@ sources = {
             var cow = new Entity(); cow.level = level;
             var hit = new DamageSource(p, p);
             var versions = new HashMap<String,String>();
+            if (args.length > 0) {
+                String version = "0.8.22+caixa.1";
+                versions.put("bigminecraftaddons", version);
+                ClassicGate.start(server, cfg, versions::get);
+                check(!ClassicGate.researchProvider("bigminecraftaddons", version)
+                        && !ClassicGate.damage(cow, hit), "incompatible Addons cannot grant player XP");
+                check(ClassicGate.allows(cow), "unrelated entity checks still active");
+                return;
+            }
             versions.put("ftbchunks","test");
             ClassicGate.start(server, cfg, versions::get);
             check(ClassicGate.damage(cow,hit),"ordinary world with FTB");
+            var caixa = "0.8.22+porto.galeria.votes.7.avisos.1.caixa.1";
+            versions.put("bigminecraftaddons", caixa);
+            for (var vip : List.of("", "1.6.1", "1.6.2", "1.7.0+new")) {
+                if (!vip.isEmpty()) versions.put("easyvip", vip);
+                ClassicGate.start(server, cfg, versions::get);
+                check(ClassicGate.researchProvider("bigminecraftaddons", caixa)
+                      && ClassicGate.damage(cow, hit), "Caixa and permanent inventory, EasyVIP=" + vip);
+                com.pedrodalben.bigminecraftaddons.mission.Missions.available = false;
+                check(!ClassicGate.damage(cow, hit), "temporary inventory veto");
+                com.pedrodalben.bigminecraftaddons.mission.Missions.available = true;
+            }
+            versions.remove("easyvip");
+            versions.remove("bigminecraftaddons");
+            Files.writeString(cfg, "required=bigminecraftaddons\n");
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.allows(p), "required inventory provider missing");
+            Files.delete(cfg);
             versions.put("bigbangskills","0.1.0-hml.12-pilot");
             ClassicGate.start(server, cfg, versions::get);
             check(!ClassicGate.damage(cow,hit) && !ClassicGate.access().admits(p.getUUID()), "pilot missing roster");
@@ -265,3 +296,12 @@ with TemporaryDirectory(prefix="bbs-gate-") as tmp:
                     "-d", tmp, *files], check=True, cwd=tmp)
     subprocess.run(["java", "-Xmx96m", "-XX:ActiveProcessorCount=1", "-cp", tmp + ":" + str(jar),
                     "GateProbe"], check=True, cwd=tmp)
+
+    # Same version, incompatible return type. The gate must report the provider and deny player XP.
+    mission = Path(tmp) / "Missions.java"
+    mission.write_text(mission.read_text().replace("boolean permanentInventoryAvailable", "Object permanentInventoryAvailable"))
+    subprocess.run(["javac", "-proc:none", "-cp", tmp + ":" + str(jar), "-d", tmp, mission], check=True, cwd=tmp)
+    result = subprocess.run(["java", "-Xmx96m", "-cp", tmp + ":" + str(jar), "GateProbe", "incompatible"],
+                            check=True, cwd=tmp, text=True, stderr=subprocess.PIPE)
+    if "bigminecraftaddons permanentInventoryAvailable unavailable" not in result.stderr:
+        raise AssertionError(result.stderr)
