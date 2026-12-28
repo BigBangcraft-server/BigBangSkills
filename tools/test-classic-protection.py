@@ -173,7 +173,7 @@ sources = {
             check(!ClassicGate.allows(p), "required Essentials missing");
             Files.delete(cfg);
             for (var v : Map.of("bigbangsafari","0.1.3", "bigbanggyms","0.5.5",
-                    "bigbangdungeon","1.7.5","bigminecraftaddons","0.8.18").entrySet()) {
+                    "bigbangdungeon","1.7.5","bigminecraftaddons","0.8.16").entrySet()) {
                 versions.put(v.getKey(),v.getValue());
                 ClassicGate.start(server, cfg, versions::get);
                 check(!ClassicGate.damage(cow,hit), "unverified classic coverage " + v.getKey());
@@ -235,7 +235,10 @@ sources = {
             Files.delete(cfg);
             versions.put("cobblemonraiddens","0.14.8+1.21.1");
             ClassicGate.start(server, cfg, versions::get);
-            check(!ClassicGate.allows(p),"unverified Raid Dens");
+            check(ClassicGate.allows(p),"compatible Raid Dens update");
+            versions.put("cobblemonraiddens","0.14.5+1.21.1");
+            ClassicGate.start(server, cfg, versions::get);
+            check(!ClassicGate.allows(p),"obsolete Raid Dens");
             versions.put("cobblemonraiddens","0.14.7+1.21.1");
             ClassicGate.start(server, cfg, versions::get);
             com.cobblemon.mod.common.battles.BattleRegistry.active = true;
@@ -303,5 +306,5 @@ with TemporaryDirectory(prefix="bbs-gate-") as tmp:
     subprocess.run(["javac", "-proc:none", "-cp", tmp + ":" + str(jar), "-d", tmp, mission], check=True, cwd=tmp)
     result = subprocess.run(["java", "-Xmx96m", "-cp", tmp + ":" + str(jar), "GateProbe", "incompatible"],
                             check=True, cwd=tmp, text=True, stderr=subprocess.PIPE)
-    if "bigminecraftaddons permanentInventoryAvailable unavailable" not in result.stderr:
+    if "bigminecraftaddons.mission.Missions.permanentInventoryAvailable unavailable" not in result.stderr:
         raise AssertionError(result.stderr)

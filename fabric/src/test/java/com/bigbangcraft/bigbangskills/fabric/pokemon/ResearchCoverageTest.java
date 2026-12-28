@@ -9,9 +9,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ResearchCoverageTest {
  @TempDir Path dir;
- @Test void conquestGymVersionIsExplicitlyCovered() {
+ @Test void newerGymVersionsRetainPortAndConquestRequirements() {
   assertTrue(ResearchCoverage.supported("bigbanggyms","0.5.7"));
-  assertFalse(ResearchCoverage.supported("bigbanggyms","0.5.8"));
+  assertTrue(ResearchCoverage.supported("bigbanggyms","0.5.8"));
+  assertFalse(ResearchCoverage.supported("bigbanggyms","0.5.3"));
+  assertFalse(ResearchCoverage.supported("bigbanggyms","unknown"));
+  assertTrue(ResearchCoverage.supported("bigbangessentials","1.0.2.6+build.1700"));
+  assertTrue(ResearchCoverage.supported("bigminecraftaddons","0.8.23+caixa.1"));
+  assertFalse(ResearchCoverage.supported("bigminecraftaddons","0.8.9"));
  }
  @Test void exactInitializedProvidersOnly() {
   var started=Map.of("bigbangsafari","0.1.2","bigbanggyms","0.5.4","bigbangdungeon","1.7.4+pesca.1",

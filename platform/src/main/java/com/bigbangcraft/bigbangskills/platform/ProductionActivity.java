@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Exact Fabric production builds only. Missing state or changed signatures suspend gameplay. */
+/** Resolve activity contracts at startup. Missing state or changed signatures suspend gameplay. */
 final class ProductionActivity {
     private final MinecraftServer server;
     private final Field safariActive, safariServer, safariConfig;

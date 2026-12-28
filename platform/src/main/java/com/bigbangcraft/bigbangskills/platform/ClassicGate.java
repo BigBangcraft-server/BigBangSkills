@@ -36,6 +36,7 @@ public final class ClassicGate {
     private final Map<String, Method> methods = new HashMap<>();
     private final boolean tournament, raid, safari, gym, dungeon, battle, temporaryInventory;
     private final Method portRestricted, permanentInventory;
+    private final boolean needsPort;
     private final InstanceActivity instances;
     private final EssentialsSpawn essentialsSpawn;
     private final ProductionActivity productionActivity;
@@ -92,20 +93,21 @@ public final class ClassicGate {
             present.add(id);
         });
         var gymVersion = version.apply("bigbanggyms");
-        portRestricted = ("0.5.6".equals(gymVersion) || "0.5.7".equals(gymVersion))
-                ? method("com.bigbangcraft.gyms.Port", "restricted", ServerPlayer.class) : null;
+        needsPort = ResearchCoverage.atLeast(gymVersion, "0.5.6");
+        portRestricted = needsPort ? playerCheck("com.bigbangcraft.gyms.Port", "restricted", "block skills") : null;
         productionActivity = new ProductionActivity(server, getClass().getClassLoader(),
                 ResearchCoverage.supported("bigbangsafari", version.apply("bigbangsafari")),
                 ResearchCoverage.supported("bigbanggyms", version.apply("bigbanggyms")),
                 ResearchCoverage.supported("bigbangdungeon", version.apply("bigbangdungeon")),
-                "0.5.5".equals(gymVersion) || "0.5.6".equals(gymVersion) || "0.5.7".equals(gymVersion));
+                ResearchCoverage.atLeast(gymVersion, "0.5.5"));
         tournament = present.contains("bigbang_tournaments");
         raid = present.contains("cobblemonraiddens");
         safari = present.contains("bigbangsafari");
         gym = present.contains("bigbanggyms");
         dungeon = present.contains("bigbangdungeon");
         temporaryInventory = present.contains("bigminecraftaddons");
-        permanentInventory = temporaryInventory ? inventoryCheck() : null;
+        permanentInventory = temporaryInventory ? playerCheck("com.pedrodalben.bigminecraftaddons.mission.Missions",
+                "permanentInventoryAvailable", "player XP") : null;
         if (temporaryInventory && permanentInventory == null) present.remove("bigminecraftaddons");
         battle = present.contains("rctapi") || present.contains("rctmod");
         if (battle && !"1.8.4+1.21.1".equals(version.apply("cobblemon")))
@@ -121,15 +123,14 @@ public final class ClassicGate {
         LOG.log(System.Logger.Level.INFO, "Classic protection providers " + present + ", scope " + scope);
     }
 
-    private Method inventoryCheck() {
+    private Method playerCheck(String owner, String name, String affected) {
         try {
-            var check = method("com.pedrodalben.bigminecraftaddons.mission.Missions",
-                    "permanentInventoryAvailable", ServerPlayer.class);
+            var check = method(owner, name, ServerPlayer.class);
             if (check.getReturnType() != boolean.class || !java.lang.reflect.Modifier.isStatic(check.getModifiers()))
                 throw new NoSuchMethodException(check.toString());
             return check;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            LOG.log(System.Logger.Level.ERROR, "bigminecraftaddons permanentInventoryAvailable unavailable, denying player XP", failure);
+            LOG.log(System.Logger.Level.ERROR, owner + "." + name + " unavailable, denying " + affected, failure);
             return null;
         }
     }
@@ -153,7 +154,8 @@ public final class ClassicGate {
     public static boolean hasBuildingAccess(ServerPlayer player) {
         var gate = active;
         if (gate == null || !gate.server.isSameThread() || player.getServer() != gate.server) return false;
-        if (gate.portRestricted == null || player.level().dimension() != Level.OVERWORLD) return true;
+        if (!gate.needsPort || player.level().dimension() != Level.OVERWORLD) return true;
+        if (gate.portRestricted == null) return false;
         try {
             return Boolean.FALSE.equals(gate.portRestricted.invoke(null, player));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {

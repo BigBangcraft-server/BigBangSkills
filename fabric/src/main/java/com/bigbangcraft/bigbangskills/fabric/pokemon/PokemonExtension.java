@@ -72,15 +72,11 @@ public final class PokemonExtension {
             boolean publicBeta = PokemonExtension.class.getResource("/bigbangskills-public-test.marker") != null;
             boolean matched = false;
             if (publicBeta) {
-                var mods = new java.util.TreeMap<String,String>();
-                for (var mod : FabricLoader.getInstance().getAllMods()) {
-                    var meta = mod.getMetadata();
-                    if (!meta.getId().equals("bigbangskills")) mods.put(meta.getId(), meta.getVersion().getFriendlyString());
-                }
-                var drift = FieldPack.difference(mods);
-                matched = drift.isEmpty() && com.bigbangcraft.bigbangskills.common.config.ResearchCoverage.ids()
-                        .stream().allMatch(id -> ClassicGate.researchProvider(id, mods.get(id)));
-                if (!matched) LOG.warn("BigMon field unavailable: check initialized providers and mod changes {}", drift);
+                var missing = FieldPack.unavailable(id -> FabricLoader.getInstance().getModContainer(id)
+                        .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse(null),
+                        ClassicGate::researchProvider);
+                matched = missing.isEmpty();
+                if (!matched) LOG.warn("BigMon field disabled, missing or incompatible protection: {}", missing);
             }
             var loaded = PokemonConfig.load(Path.of("config", "bigbangskills", "pokemon.properties"), minimal,
                     researchContext, ClassicGate.access().restricted(), publicBeta, matched);

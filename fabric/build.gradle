@@ -43,7 +43,7 @@ processResources {
 }
 
 tasks.named('jar', Jar) {
-    // This candidate checks the complete HML26 inventory at startup, including the field manifest.
+    // Public builds require the Pokémon adapter and the public marker.
     if (project.version.toString().startsWith('0.1.0-hml.26-retro.') && (!cobblemonJar.isPresent()
             || !providers.gradleProperty('publicTestBuild').getOrElse('false').toBoolean()
             || providers.gradleProperty('pilotBuild').getOrElse('false').toBoolean())) {
@@ -59,11 +59,6 @@ tasks.named('jar', Jar) {
     from project(':common').sourceSets.main.output
     from project(':persistence-sql').sourceSets.main.output
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-}
-
-// Exercise the public inventory without changing the production artifact or activating the public marker.
-tasks.named('processTestResources') {
-    from('src/public-test') { include 'bigmon-field.tsv' }
 }
 
 // Dedicated test mod. The shipping jar and its mixins contain no GameTest entrypoints.

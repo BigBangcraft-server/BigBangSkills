@@ -34,6 +34,7 @@ final class ActivityContexts {
     private final ClassLoader loader = ActivityContexts.class.getClassLoader();
     private final Class<?> battleClass;
     private final boolean pack;
+    private final Set<String> warned = new java.util.HashSet<>();
     private InstanceActivity instances;
 
     private interface Probe {
@@ -70,8 +71,7 @@ final class ActivityContexts {
         if (player.isSpectator()) results.add(new ActivityProbe.Result("minecraft",
                 ActivityProbe.State.PROTECTED, "modo espectador"));
         if (pack) {
-            // Exact inventory is a drift check only. The classic gate covers its ten providers
-            // in one pass, while these additional vetoes are evaluated live for every action.
+            // A field permit always requires current player, area and session checks.
             boolean allowed = wild == null ? ClassicGate.allows(player) : ClassicGate.allowsWildParticipant(player, wild);
             results.add(new ActivityProbe.Result("BigMon", allowed ? ActivityProbe.State.CLEAR : UNKNOWN, "gate clássico"));
             results.add(ActivityProbe.verdict("bigbangeventos", "sessões, inclusive CobbleEvents", true,
@@ -83,6 +83,11 @@ final class ActivityContexts {
             results.add(ActivityProbe.verdict("battle", "somente PvW natural sem RCT", true,
                     () -> battle != null && battle != wild,
                     () -> wild != null && rctBattle(wild)));
+            for (var result : results) {
+                if (result.state() == UNKNOWN && !result.provider().equals("BigMon") && warned.add(result.provider()))
+                    org.slf4j.LoggerFactory.getLogger(ActivityContexts.class)
+                            .warn("BigMon field veto unavailable: {} ({})", result.provider(), result.coverage());
+            }
             return List.copyOf(results);
         }
         installed.forEach((id, version) -> {
