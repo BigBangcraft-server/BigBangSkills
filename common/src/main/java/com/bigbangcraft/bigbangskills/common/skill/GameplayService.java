@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.antiexploit.XpEligibilityService;
 import com.bigbangcraft.bigbangskills.common.config.SkillXpTables;
@@ -83,7 +84,7 @@ public final class GameplayService {
         if (configRejection != null) return rejected(configRejection);
         var rule = config.rule(action.skillId());
         var before = player.get(action.skillId());
-        if (before == null) before = new com.bigbangcraft.bigbangskills.common.progression.SkillProgress(action.skillId(), BigDecimal.ZERO, 1, 0);
+        if (before == null) before = new com.bigbangcraft.bigbangskills.common.progression.SkillProgress(action.skillId(), BigDecimal.ZERO, ProgressionScale.CURRENT.initialLevel, 0);
         var request = new XpRequest(UUID.randomUUID(), action.playerId(), action.skillId(), diminish(action.playerId(), action.skillId(), action.amount(), rule.xpMultiplier(), percent), action.source(), action.reason(), action.scope(), Instant.now());
         var result = xp.apply(player, request, registry, xpModifiers(rule, action.pvp()), percent);
         return new Outcome(result.accepted(), action.skillId(), result.amount(), result.reason(), result.accepted() ? request.requestId() : null,
@@ -134,6 +135,10 @@ public final class GameplayService {
         if (skill == HERBALISM && action.insideVehicle() && formulas.value("herbalism.prevent_afk_leveling") > 0) return rejected("afk_leveling_disabled");
         if (!config.rule(skill).enabled()) return rejected("skill_disabled");
         if (!config.rule(skill).pve()) return rejected("pve_disabled");
+        var excavation = player.get(EXCAVATION);
+        if (skill == EXCAVATION && action.abilityActive() && excavation != null
+                && unlocked(skill, "giga_drill_breaker", excavation.level()))
+            amount = amount.multiply(BigDecimal.valueOf(formulas.value("excavation.giga_drill_xp_multiplier")));
         var request = new XpRequest(UUID.randomUUID(), action.playerId(), skill, diminish(action.playerId(), skill, amount, config.rule(skill).xpMultiplier(), percent), com.bigbangcraft.bigbangskills.api.XpSource.BLOCK_BREAK, action.blockId(), scope, Instant.now());
         var result = xp.apply(player, request, registry, xpModifiers(config.rule(skill), false), percent);
         var beforeLevel = result.before() == null ? 0 : result.before().level();
@@ -152,10 +157,18 @@ public final class GameplayService {
         return modifiers;
     }
 
+    private boolean succeeds(int level, String path) {
+        return SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value(path + "_max_level"),
+                formulas.value(path + "_max_percent")), randomUnit);
+    }
+
     private BlockBreakEffect blockEffect(SkillId skill, BlockBreakAction action, int level) {
         var abilityDurabilityCost = formulas.value("abilities.durability_loss") > 0;
         if (skill.equals(EXCAVATION) && action.abilityActive() && unlocked(skill, "giga_drill_breaker", level)) {
-            return new BlockBreakEffect(0, abilityDurabilityCost, 8, true);
+            return new BlockBreakEffect(0, abilityDurabilityCost, SkillConfig.chainsEnabled() ? 8 : 0, true, false, 3);
+        }
+        if (skill.equals(EXCAVATION)) {
+            return new BlockBreakEffect(0, false, 0, false, false, 1);
         }
         if (skill.equals(WOODCUTTING) && action.abilityActive() && unlocked(skill, "tree_feller", level)) {
             return new BlockBreakEffect(0, abilityDurabilityCost, (int) formulas.value("woodcutting.tree_feller_max_blocks"), true, unlocked(skill, "leaf_blower", level));
@@ -167,16 +180,15 @@ public final class GameplayService {
             var silkTouchAllowed = formulas.value("mining.double_drops_silk_touch") > 0;
             var doubleDropsEnabled = xpTables.miningBonusDropsEnabled(action.blockId())
                     && unlocked(skill, "double_drops", level) && (!action.silkTouch() || silkTouchAllowed);
-            if (action.abilityActive() && unlocked(skill, "super_breaker", level)) {
-                // Activation cannot override the server's block and Silk Touch policies.
-                return new BlockBreakEffect(doubleDropsEnabled ? 1 : 0, abilityDurabilityCost);
+            boolean active = action.abilityActive() && unlocked(skill, "super_breaker", level);
+            int copies = 0;
+            if (doubleDropsEnabled) {
+                if (unlocked(skill, "mother_lode", level)
+                        && succeeds(level, "mining.mother_lode")) copies = 2;
+                else if (succeeds(level, "mining.double_drops"))
+                    copies = active && formulas.value("mining.super_breaker_allow_triple_drops") > 0 ? 2 : 1;
             }
-            var motherLode = doubleDropsEnabled && unlocked(skill, "mother_lode", level)
-                    && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("mining.mother_lode_max_level"), formulas.value("mining.mother_lode_max_percent")), randomUnit);
-            var doubleDrops = doubleDropsEnabled
-                    && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("mining.double_drops_max_level"), formulas.value("mining.double_drops_max_percent")), randomUnit);
-            if (motherLode) return new BlockBreakEffect(2, action.abilityActive());
-            if (doubleDrops) return new BlockBreakEffect(1, action.abilityActive());
+            return new BlockBreakEffect(copies, active && abilityDurabilityCost);
         } else if (skill.equals(WOODCUTTING) && xpTables.woodcuttingBonusDropsEnabled(action.blockId())) {
             if (unlocked(skill, "clean_cuts", level)
                     && SkillChance.succeeds(SkillChance.linearPercent(level, (int) formulas.value("woodcutting.clean_cuts_max_level"), formulas.value("woodcutting.clean_cuts_max_percent")), randomUnit)) {

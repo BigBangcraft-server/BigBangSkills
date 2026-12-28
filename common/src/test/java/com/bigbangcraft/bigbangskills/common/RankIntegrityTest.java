@@ -16,17 +16,17 @@ class RankIntegrityTest {
         var actor = UUID.randomUUID();
         var axes = SkillId.parse("bigbangskills:axes");
         var p = new PlayerProgress(actor);
-        p.put(new SkillProgress(axes, BigDecimal.ZERO, 100, 0));
+        p.put(new SkillProgress(axes, BigDecimal.ZERO, 1000, 0));
         var hit = new CombatAction(actor, axes, "minecraft:iron_axe", BigDecimal.ONE, 4, 1,
                 false, true, false, ProgressionScope.server("audit"));
         assertEquals(130, new CombatSkillEngine(() -> 0).resolve(p, hit).effect().armorDurabilityDamage());
     }
 
-    @Test void superRepairStartsAtForty() {
+    @Test void superRepairStartsAtFourHundred() {
         var base = new RepairEngine(SkillFormulaConfig.defaults(), () -> .9999);
         var lucky = new RepairEngine(SkillFormulaConfig.defaults(), () -> 0);
-        for (int level : new int[]{1, 39, 40, 41}) {
-            int expected = base.repairedDurability(1000, 100, level) * (level < 40 ? 1 : 2);
+        for (int level : new int[]{1, 399, 400, 401}) {
+            int expected = base.repairedDurability(1000, 100, level) * (level < 400 ? 1 : 2);
             assertEquals(expected, lucky.repairedDurability(1000, 100, level), "level " + level);
         }
     }

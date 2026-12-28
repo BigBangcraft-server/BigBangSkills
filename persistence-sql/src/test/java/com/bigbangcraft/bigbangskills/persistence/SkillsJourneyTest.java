@@ -29,7 +29,7 @@ class SkillsJourneyTest {
     static PlayerProgress newProfile() {
         var player = new PlayerProgress(UUID.randomUUID());
         for (var id : skills()) if (!SkillRelationships.isChild(id))
-            player.put(new SkillProgress(id, BigDecimal.ZERO, 1, 0));
+            player.put(new SkillProgress(id, BigDecimal.ZERO, 0, 0));
         player.refreshDerived();
         return player;
     }
@@ -68,11 +68,11 @@ class SkillsJourneyTest {
         if (SkillRelationships.isChild(id)) {
             var parents = SkillRelationships.parents(id);
             assertEquals(2,parents.size());
-            player.put(new SkillProgress(parents.getFirst(),BigDecimal.valueOf(57200),5,1));
+            player.put(new SkillProgress(parents.getFirst(),BigDecimal.valueOf(57200),40,1));
             player.refreshDerived();
-            assertEquals(3,player.get(id).level());
+            assertEquals(20,player.get(id).level());
             assertEquals(0,player.get(id).totalXp().signum());
-            assertEquals(21,new PowerLevelCalculator().calculate(player));
+            assertEquals(40,new PowerLevelCalculator().calculate(player));
             return;
         }
         var scope = SCOPE;
@@ -111,6 +111,7 @@ class SkillsJourneyTest {
         assertTrue(result.accepted(),result.reason());
         assertEquals(id,result.skillId());
         assertTrue(result.amount().signum()>0);
+        assertEquals(0,result.previousLevel());
         assertEquals(0,result.amount().compareTo(player.get(id).totalXp()));
         var ds = new org.sqlite.SQLiteDataSource();
         ds.setUrl("jdbc:sqlite:"+tmp.resolve("profile.db"));
@@ -176,16 +177,16 @@ class SkillsJourneyTest {
         time.set(start.plus(a.cooldown()));
         assertTrue(service.activate(uuid,a,100,time.get()));
     }
-    @ParameterizedTest @ValueSource(ints={5,9,10,50,100})
+    @ParameterizedTest @ValueSource(ints={50,99,100,500,1000})
     void superBreakerStillWorksAfterBlastUnlock(int level) {
         var p = newProfile();
         var id = SkillId.parse("bigbangskills:mining");
         p.put(new SkillProgress(id, REG.get(id).orElseThrow().curve().totalXpForLevel(level),level,1));
         var action = new BlockBreakAction(p.playerId(),"minecraft:diamond_ore","overworld",
                 true,false,true,false,false,true,false,true);
-        var hit = new GameplayService(REG).blockBreak(p,action,SCOPE);
+        var hit = new GameplayService(REG, SkillXpTables.defaults(), SkillConfig.defaults(), () -> 0).blockBreak(p,action,SCOPE);
         assertTrue(hit.accepted());
         assertTrue(hit.blockEffect().abilityDurabilityCost());
-        assertEquals(1,hit.blockEffect().extraDrops());
+        assertEquals(2,hit.blockEffect().extraDrops());
     }
 }

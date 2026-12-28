@@ -61,7 +61,8 @@ public final class SkillMessageFormatter {
         var unlocked = available.stream().filter(ability -> ability.unlockLevel() <= state.level()).map(ability -> abilityName(ability, locale)).toList();
         var locked = available.stream().filter(ability -> ability.unlockLevel() > state.level()).map(ability -> abilityName(ability, locale) + " (" + ability.unlockLevel() + ")").toList();
         var cooldowns = available.stream().filter(ability -> ability.type() == com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE)
-                .map(ability -> abilityName(ability, locale) + "=" + config.abilityCooldown(ability).getSeconds() + "s").toList();
+                .map(ability -> abilityName(ability, locale) + " · " + SkillMessages.text("skill.timing", locale,
+                        config.abilityDuration(ability, state.level(), formulas).getSeconds(), config.abilityCooldown(ability).getSeconds())).toList();
         var modes = abilities.stream().map(ability -> abilityName(ability, locale) + " · " + SkillMessages.text("skill.mode." + ability.type().name().toLowerCase(Locale.ROOT), locale)
                 + " " + ability.rankUnlockLevels()).toList();
         var rule = config.rule(id);
@@ -96,8 +97,18 @@ public final class SkillMessageFormatter {
         if (!cooldowns.isEmpty()) lines.add(SkillMessages.text("skill.cooldowns", locale, String.join(", ", cooldowns)));
         lines.add(SkillMessages.text("skill.modes", locale, String.join(", ", modes)));
         lines.add(SkillMessages.text("skill.activation", locale, activation));
+        for (var ability : available) {
+            if (ability.type() != com.bigbangcraft.bigbangskills.common.ability.AbilityType.ACTIVE) continue;
+            String help = ability.id().equals("mining.blast_mining") ? "skill.blast" : "skill.preparation";
+            lines.add(abilityName(ability, locale) + " · " + SkillMessages.text(help, locale));
+        }
+        if (id.path().equals("swords") && state.level() < 50 && definition.curve().initialLevel() == 0
+                && definition.maxLevel() >= 50 && config.rule(id).abilitiesEnabled() && definition.enabled()) {
+            var missing = definition.curve().totalXpForLevel(50).subtract(state.totalXp()).max(BigDecimal.ZERO);
+            lines.add(SkillMessages.text("skill.serrated", locale, SkillMessages.number(missing, locale)));
+        }
         lines.add(SkillMessages.text("skill.restrictions", locale, restrictions));
-        if (!derived) lines.add(SkillMessages.text("skill.formula", locale, curve));
+        if (!derived) lines.add(SkillMessages.text("skill.formula", locale, com.bigbangcraft.bigbangskills.common.progression.ProgressionScale.CURRENT + " · " + curve));
         return List.copyOf(lines);
     }
 

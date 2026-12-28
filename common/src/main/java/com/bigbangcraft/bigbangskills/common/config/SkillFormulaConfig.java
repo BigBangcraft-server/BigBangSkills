@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.config;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -17,12 +18,14 @@ public final class SkillFormulaConfig {
 
     private SkillFormulaConfig(Map<String, Double> values, String repairAnvilBlock, String salvageAnvilBlock, String miningDetonatorItem) { this.values = Map.copyOf(values); this.repairAnvilBlock = repairAnvilBlock; this.salvageAnvilBlock = salvageAnvilBlock; this.miningDetonatorItem = miningDetonatorItem; }
 
-    public static SkillFormulaConfig defaults() {
+    public static SkillFormulaConfig defaults() { return defaults(ProgressionScale.RETRO_MODE); }
+
+    private static SkillFormulaConfig defaults(boolean retro) {
         var values = new HashMap<String, Double>();
         values.put("mining.mother_lode_max_percent", 50.0);
         values.put("abilities.durability_loss", 1.0);
-        values.put("abilities.duration_cap_level", 50.0);
-        values.put("abilities.duration_increase_level", 5.0);
+        values.put("abilities.duration_cap_level", retro ? 1000.0 : 50.0);
+        values.put("abilities.duration_increase_level", retro ? 50.0 : 5.0);
         values.put("salvage.confirmation_required", 1.0);
         values.put("salvage.messages_enabled", 1.0);
         values.put("salvage.use_sounds_enabled", 1.0);
@@ -34,9 +37,11 @@ public final class SkillFormulaConfig {
         values.put("repair.use_enchanted_materials", 0.0);
         values.put("mining.mother_lode_max_level", 1000.0);
         values.put("mining.double_drops_max_percent", 100.0);
-        values.put("mining.double_drops_max_level", 100.0);
+        values.put("mining.double_drops_max_level", retro ? 1000.0 : 100.0);
         values.put("mining.double_drops_silk_touch", 1.0);
         values.put("mining.super_breaker_allow_triple_drops", 1.0);
+        values.put("excavation.giga_drill_xp_multiplier", 3.0);
+        values.put("abilities.break_speed_multiplier", 3.0);
         values.put("mining.blast_bonus_drops_enabled", 1.0);
         values.put("mining.blast_bonus_drop_chance", 50.0);
         values.put("mining.blast_base_radius", 4.0);
@@ -52,21 +57,21 @@ public final class SkillFormulaConfig {
         values.put("woodcutting.clean_cuts_max_percent", 50.0);
         values.put("woodcutting.clean_cuts_max_level", 1000.0);
         values.put("woodcutting.harvest_lumber_max_percent", 100.0);
-        values.put("woodcutting.harvest_lumber_max_level", 100.0);
+        values.put("woodcutting.harvest_lumber_max_level", retro ? 1000.0 : 100.0);
         values.put("woodcutting.tree_feller_max_blocks", 1000.0);
         values.put("woodcutting.tree_feller_reduced_xp", 1.0);
         values.put("woodcutting.tree_feller_sounds", 1.0);
         values.put("woodcutting.knock_on_wood_xp_orb_enabled", 1.0);
         values.put("herbalism.double_drops_max_percent", 100.0);
-        values.put("herbalism.double_drops_max_level", 100.0);
+        values.put("herbalism.double_drops_max_level", retro ? 1000.0 : 100.0);
         values.put("herbalism.green_thumb_max_percent", 100.0);
-        values.put("herbalism.green_thumb_max_level", 100.0);
+        values.put("herbalism.green_thumb_max_level", retro ? 1000.0 : 100.0);
         values.put("herbalism.verdant_bounty_max_percent", 50.0);
         values.put("herbalism.verdant_bounty_max_level", 1000.0);
         values.put("herbalism.hylian_luck_max_percent", 10.0);
-        values.put("herbalism.hylian_luck_max_level", 100.0);
+        values.put("herbalism.hylian_luck_max_level", retro ? 1000.0 : 100.0);
         values.put("herbalism.shroom_thumb_max_percent", 50.0);
-        values.put("herbalism.shroom_thumb_max_level", 100.0);
+        values.put("herbalism.shroom_thumb_max_level", retro ? 1000.0 : 100.0);
         values.put("herbalism.prevent_afk_leveling", 1.0);
         values.put("herbalism.replant_wheat", 1.0);
         values.put("herbalism.replant_carrots", 1.0);
@@ -87,14 +92,14 @@ public final class SkillFormulaConfig {
         values.put("combat.xp_damage_ceiling", 100.0);
         values.put("combat.archery.skill_shot_max_bonus", 9.0);
         values.put("combat.archery.daze_max_percent", 50.0);
-        values.put("combat.archery.daze_max_level", 100.0);
+        values.put("combat.archery.daze_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.archery.daze_bonus_damage", 4.0);
         values.put("combat.archery.arrow_retrieval_max_percent", 100.0);
-        values.put("combat.archery.arrow_retrieval_max_level", 100.0);
+        values.put("combat.archery.arrow_retrieval_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.archery.distance_xp_multiplier", 0.025);
         values.put("combat.archery.force_multiplier", 2.0);
         values.put("combat.axes.critical_max_percent", 37.5);
-        values.put("combat.axes.critical_max_level", 100.0);
+        values.put("combat.axes.critical_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.axes.critical_pvp_multiplier", 1.5);
         values.put("combat.axes.critical_pve_multiplier", 2.0);
         values.put("combat.axes.axe_mastery_damage_per_rank", 1.0);
@@ -125,20 +130,20 @@ public final class SkillFormulaConfig {
         values.put("combat.tridents.impale_base_damage", 1.0);
         values.put("combat.tridents.impale_damage_per_rank", 0.5);
         values.put("combat.unarmed.disarm_max_percent", 33.0);
-        values.put("combat.unarmed.disarm_max_level", 100.0);
+        values.put("combat.unarmed.disarm_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.unarmed.disarm_anti_theft", 0.0);
         values.put("combat.unarmed.arrow_deflect_max_percent", 50.0);
-        values.put("combat.unarmed.arrow_deflect_max_level", 100.0);
+        values.put("combat.unarmed.arrow_deflect_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.unarmed.berserk_multiplier", 1.5);
         values.put("combat.unarmed.steel_arm_damage_override", 0.0);
         var steelArmOverride = new double[]{1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 10.5, 12, 13.5};
         for (var i = 1; i <= steelArmOverride.length; i++) values.put("combat.unarmed.steel_arm_override_rank_" + i, steelArmOverride[i - 1]);
         values.put("combat.unarmed.iron_grip_max_percent", 100.0);
-        values.put("combat.unarmed.iron_grip_max_level", 100.0);
+        values.put("combat.unarmed.iron_grip_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.unarmed.block_cracker_enabled", 1.0);
         values.put("combat.unarmed.items_as_unarmed", 0.0);
         values.put("combat.swords.counter_attack_max_percent", 30.0);
-        values.put("combat.swords.counter_attack_max_level", 100.0);
+        values.put("combat.swords.counter_attack_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.swords.counter_attack_damage_divisor", 2.0);
         values.put("combat.swords.rupture_chance_rank_1", 15.0);
         values.put("combat.swords.rupture_chance_rank_2", 33.0);
@@ -155,7 +160,7 @@ public final class SkillFormulaConfig {
         values.put("combat.swords.rupture_duration_ticks_pvp", 100.0);
         values.put("combat.swords.rupture_duration_ticks_pve", 100.0);
         values.put("combat.taming.gore_max_percent", 100.0);
-        values.put("combat.taming.gore_max_level", 100.0);
+        values.put("combat.taming.gore_max_level", retro ? 1000.0 : 100.0);
         values.put("combat.taming.gore_multiplier", 2.0);
         values.put("taming.fast_food_chance", 50.0);
         values.put("taming.pummel_chance", 10.0);
@@ -174,7 +179,7 @@ public final class SkillFormulaConfig {
         values.put("fishing.master_angler_lure_wait", 100.0);
         values.put("fishing.master_angler_min_wait_cap", 40.0);
         values.put("fishing.master_angler_max_wait_cap", 100.0);
-        values.put("fishing.fishermans_diet_rank_change", 20.0);
+        values.put("fishing.fishermans_diet_rank_change", retro ? 200.0 : 20.0);
         values.put("fishing.shake_chance_rank_1", 15.0);
         values.put("fishing.shake_chance_rank_2", 20.0);
         values.put("fishing.shake_chance_rank_3", 25.0);
@@ -192,16 +197,16 @@ public final class SkillFormulaConfig {
         values.put("fishing.vanilla_xp_multiplier_rank_7", 5.0);
         values.put("fishing.vanilla_xp_multiplier_rank_8", 5.0);
         values.put("acrobatics.roll_chance_max", 100.0);
-        values.put("acrobatics.roll_max_level", 100.0);
+        values.put("acrobatics.roll_max_level", retro ? 1000.0 : 100.0);
         values.put("acrobatics.roll_damage_threshold", 7.0);
         values.put("acrobatics.graceful_roll_damage_threshold", 14.0);
         values.put("acrobatics.dodge_chance_max", 20.0);
-        values.put("acrobatics.dodge_max_level", 100.0);
+        values.put("acrobatics.dodge_max_level", retro ? 1000.0 : 100.0);
         values.put("acrobatics.dodge_damage_divisor", 2.0);
         values.put("acrobatics.prevent_dodge_lightning", 0.0);
         values.put("acrobatics.xp_after_teleport_cooldown_seconds", 5.0);
         values.put("smelting.second_smelt_max_percent", 50.0);
-        values.put("smelting.second_smelt_max_level", 100.0);
+        values.put("smelting.second_smelt_max_level", retro ? 1000.0 : 100.0);
         values.put("smelting.vanilla_xp_multiplier_rank_1", 1.0);
         values.put("smelting.vanilla_xp_multiplier_rank_2", 2.0);
         values.put("smelting.vanilla_xp_multiplier_rank_3", 3.0);
@@ -212,11 +217,11 @@ public final class SkillFormulaConfig {
         values.put("smelting.vanilla_xp_multiplier_rank_8", 5.0);
         values.put("alchemy.catalysis_min_speed", 1.0);
         values.put("alchemy.catalysis_max_speed", 4.0);
-        values.put("alchemy.catalysis_max_level", 100.0);
+        values.put("alchemy.catalysis_max_level", retro ? 1000.0 : 100.0);
         values.put("repair.mastery_max_percent", 200.0);
-        values.put("repair.mastery_max_level", 100.0);
+        values.put("repair.mastery_max_level", retro ? 1000.0 : 100.0);
         values.put("repair.super_repair_max_percent", 100.0);
-        values.put("repair.super_repair_max_level", 100.0);
+        values.put("repair.super_repair_max_level", retro ? 1000.0 : 100.0);
         values.put("repair.arcane_forging_keep_rank_1", 10.0);
         values.put("repair.arcane_forging_keep_rank_2", 20.0);
         values.put("repair.arcane_forging_keep_rank_3", 30.0);
@@ -268,7 +273,11 @@ public final class SkillFormulaConfig {
             var salvageAnvilBlock = defaults.salvageAnvilBlock;
             var miningDetonatorItem = defaults.miningDetonatorItem;
             var present = new java.util.HashSet<String>();
-            for (var line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            // Unmarked installations predate Retro. Translate only exact legacy defaults in memory.
+            boolean legacy = ProgressionScale.RETRO_MODE && !lines.contains("# scale=RETRO");
+            var previous = legacy ? defaults(false) : defaults;
+            for (var line : lines) {
                 var valueLine = line.trim();
                 if (valueLine.isEmpty() || valueLine.startsWith("#")) continue;
                 var separator = valueLine.indexOf('=');
@@ -303,11 +312,11 @@ public final class SkillFormulaConfig {
                         || (key.contains("_duration_ticks") && value > Integer.MAX_VALUE)
                         || ((key.startsWith("fishing.exploit_") || key.endsWith("_max_blocks") || key.endsWith("_max_level") || key.contains("_duration_ticks") || key.equals("mining.blast_remote_detonation_distance")
                         || key.equals("abilities.duration_cap_level") || key.equals("abilities.duration_increase_level")) && value != Math.rint(value))) throw new IllegalArgumentException("Unknown or invalid formula: " + key);
-                values.put(key, value);
+                if (!legacy || value != previous.value(key)) values.put(key, value);
                 present.add(key);
             }
             var loaded = new SkillFormulaConfig(values, repairAnvilBlock, salvageAnvilBlock, miningDetonatorItem);
-            if (present.size() < defaults.values.size() + 3) Files.writeString(file, loaded.serialize(), StandardCharsets.UTF_8);
+            if (!legacy && present.size() < defaults.values.size() + 3) Files.writeString(file, loaded.serialize(), StandardCharsets.UTF_8);
             return loaded;
         } catch (IOException failure) {
             throw new IllegalStateException("Could not load formula config: " + file, failure);
@@ -322,6 +331,7 @@ public final class SkillFormulaConfig {
 
     private String serialize() {
         var output = new StringBuilder("# Probabilidades de 0 a 100. Limites de nivel e divisores positivos. repair.mastery_max_percent e um bonus.\n");
+        output.append("# scale=").append(ProgressionScale.CURRENT).append('\n');
         output.append("repair.anvil_block=").append(repairAnvilBlock).append('\n');
         output.append("salvage.anvil_block=").append(salvageAnvilBlock).append('\n');
         output.append("mining.detonator_item=").append(miningDetonatorItem).append('\n');

@@ -33,7 +33,7 @@ class Hml5RegressionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true,true,true,1","true,true,false,0","true,false,false,1","false,false,true,0","false,true,true,0"})
+    @CsvSource({"true,true,true,2","true,true,false,0","true,false,false,2","false,false,true,0","false,true,true,0"})
     void activeRespectsDropPolicy(boolean enabled, boolean silk, boolean allowSilk, int copies,
                                   @TempDir Path dir) throws Exception {
         var formula = dir.resolve("formulas.properties");

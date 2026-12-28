@@ -22,7 +22,8 @@ public final class PlayerProgress {
             var parents = SkillRelationships.parents(child);
             var states = parents.stream().map(skills::get).filter(java.util.Objects::nonNull).toList();
             if (states.isEmpty()) continue;
-            var level = states.stream().mapToInt(SkillProgress::level).sum() / states.size();
+            var level = (int) ((states.stream().mapToLong(SkillProgress::level).sum()
+                    + (parents.size() - states.size()) * ProgressionScale.CURRENT.initialLevel) / parents.size());
             var revision = states.stream().mapToLong(SkillProgress::revision).max().orElse(0);
             skills.put(child, new SkillProgress(child, BigDecimal.ZERO, level, revision));
         }

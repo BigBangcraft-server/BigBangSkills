@@ -22,13 +22,13 @@ class FishingAndTamingEngineTest {
         assertEquals(35, fishing.shakeChance(4));
         assertEquals(5, fishing.vanillaXpMultiplier(8));
         assertEquals(10, fishing.boostedVanillaXp(2, 8));
-        assertEquals(7, fishing.fishermanDiet(40, 5));
-        assertEquals(90, fishing.masterAnglerMinWaitReduction(100, true));
-        assertEquals(270, fishing.masterAnglerMaxWaitReduction(100, true, 0));
+        assertEquals(7, fishing.fishermanDiet(400, 5));
+        assertEquals(90, fishing.masterAnglerMinWaitReduction(1000, true));
+        assertEquals(270, fishing.masterAnglerMaxWaitReduction(1000, true, 0));
         assertEquals(40, fishing.masterAnglerMinWaitCap());
         assertEquals(100, fishing.masterAnglerMaxWaitCap());
-        assertTrue(fishing.canIceFish(5, true, false, true));
-        assertTrue(fishing.magicHunter(20));
+        assertTrue(fishing.canIceFish(50, true, false, true));
+        assertTrue(fishing.magicHunter(200));
         var file = java.nio.file.Files.createTempFile("bigbangskills-fishing", ".properties");
         java.nio.file.Files.writeString(file, "fishing.fishermans_diet_rank_change=10\n");
         var configured = new FishingEngine(3, 3, com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.loadOrCreate(file));
@@ -45,7 +45,7 @@ class FishingAndTamingEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:taming");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var attack = new TamingEngine(com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.defaults(), () -> 0.0)
                 .resolveAttack(progress, 5);
         assertEquals(2, attack.damageMultiplier());

@@ -52,8 +52,9 @@ public final class CooldownService {
         var deadline = now.plus(cooldown);
         availableAt.computeIfAbsent(playerId, ignored -> new ConcurrentHashMap<>()).put(abilityId, deadline);
         if (file != null) {
-            try { file.persist(availableAt, now); }
+            try { file.append(playerId, abilityId, deadline, availableAt, now); }
             catch (java.io.IOException | RuntimeException failure) {
+                availableAt.get(playerId).remove(abilityId);
                 disable(failure);
                 return false;
             }
@@ -68,6 +69,15 @@ public final class CooldownService {
             states.values().removeIf(deadline -> !deadline.isAfter(now));
             return states.isEmpty() ? null : states;
         }));
+        if (!failed && file != null) {
+            try { file.maintain(availableAt, now); }
+            catch (java.io.IOException | RuntimeException failure) { disable(failure); }
+        }
+    }
+
+    /** Offline rollback only. Export unexpired deadlines without changing the source. */
+    public static void exportLegacy(java.nio.file.Path source, java.nio.file.Path target, Instant now) throws java.io.IOException {
+        new CooldownFile(source).exportLegacy(target, now);
     }
     public synchronized void clear(UUID playerId) { if (file == null) availableAt.remove(playerId); }
 }

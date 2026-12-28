@@ -1,5 +1,21 @@
 # BigBangSkills — loader parity
 
+## Candidato de 27/12/2026
+
+O [relatório das fases 2 a 8](audits/2026-12-27/fases-2-8/README.md) registra as execuções por plataforma, as limitações da HML26 e os critérios para liberar. A [matriz Retro](audits/2026-12-27/fases-2-8/habilidades-retro.csv) separa a conferência dos graus dos testes de cada família.
+
+- `common` contém progressão, origem normalizada, fórmulas, regras de bloqueio e recibos. `platform` aplica a preparação, a velocidade de quebra, a origem dos projéteis e os efeitos. Cada loader confirma o evento no ponto próprio.
+- Fabric liquida também a morte. NeoForge usa o dano posterior. Os dois conferem contexto de cada participante e posição e recusam aplicação secundária indevida. NeoForge retém marca incerta de explosão. Cadeias ficam desativadas.
+- No [Retro 3](audits/2026-12-27/fases-2-8/RETRO-3.md), o preparo por clique ou comando e o ataque direto consultam a mesma classificação. O mapeamento explícito vem primeiro, seguido pelo nome de lança e pela classe do item. O cenário `spears` usa duas armas registradas pelo mod de teste. Ainda falta uma lança da montagem. A extensão Pokémon, o pin da montagem e a verificação do cliente do pacote pertencem ao Fabric. A execução clássica NeoForge é independente de Cobblemon.
+
+- A montagem HML26 verifica a licença do Porto para ações de bloco no mundo principal. O diagnóstico de atividade Pokémon não determina permissão de quebra. As verificações de conquista de Gyms são exigidas em 0.5.5 e 0.5.6.
+- O Fabric captura a lista que o bloco gera na quebra do jogador. O NeoForge usa os itens do evento. A multiplicação conserva o resultado de Fortuna. O replantio e a transformação de blocos usam a mesma regra de inventário em ambos. Na invocação do NeoForge, o custo só é cobrado se o mundo aceitar o animal.
+- A [segunda rodada](audits/2026-12-27/fases-2-8/RETRO-2.md) amplia os 19 GameTests iniciais com cenários de inventário, interação, quedas, projéteis e recuperação. Consulte os [resultados por execução](audits/2026-12-27/fases-2-8/gametests-retro2.csv) e as [pilhas de itens](audits/2026-12-27/fases-2-8/pilhas-retro2.csv). No Fabric de HML26, dois clientes, reconexão, controles da licença em cópia e reversão para o leitor anterior foram verificados. O alvo de ritmo dos iniciantes continua em medição. O perfil de entrada apresentou pausas nas duas versões.
+
+- A [terceira rodada](audits/2026-12-27/fases-2-8/RETRO-3.md) inclui duas lanças derivadas de espada, a ajuda de Mineração e um guia da Jornada no laboratório Fabric. Consulte os [GameTests](audits/2026-12-27/fases-2-8/gametests-retro3.csv) e as [pilhas](audits/2026-12-27/fases-2-8/pilhas-retro3.csv).
+
+## Histórico de 11/08/2026
+
 Atualizado em 2026-08-11. `PASS` abaixo significa validação executada; build/boot não substituem gameplay.
 
 | Feature | Fabric | NeoForge |

@@ -23,6 +23,21 @@ class ConfigGuardTest {
         assertEquals(200,SkillFormulaConfig.loadOrCreate(file).value("repair.mastery_max_percent"));
     }
 
+    @Test void retroTranslatesKnownDefaultsInMemoryWithoutTouchingCustomValues(@TempDir Path tmp) throws Exception {
+        var file = tmp.resolve("formulas.properties");
+        var legacy = "abilities.duration_cap_level=50\nabilities.duration_increase_level=9\n"
+                + "mining.double_drops_max_level=100\nmining.mother_lode_max_level=1000\n";
+        Files.writeString(file, legacy);
+        var config = SkillFormulaConfig.loadOrCreate(file);
+        assertEquals(1000, config.value("abilities.duration_cap_level"));
+        assertEquals(9, config.value("abilities.duration_increase_level"));
+        assertEquals(1000, config.value("mining.double_drops_max_level"));
+        assertEquals(1000, config.value("mining.mother_lode_max_level"));
+        assertEquals(legacy, Files.readString(file));
+        Files.writeString(file, "# scale=RETRO\n" + legacy);
+        assertEquals(50, SkillFormulaConfig.loadOrCreate(file).value("abilities.duration_cap_level"));
+    }
+
     @Test void overrideKeepsStoredCurveAndSetsBlastCooldown(@TempDir Path tmp) throws Exception {
         var file = tmp.resolve("skills.properties");
         var mining = SkillId.parse("bigbangskills:mining");

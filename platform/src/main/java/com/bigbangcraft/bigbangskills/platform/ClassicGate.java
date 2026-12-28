@@ -35,6 +35,7 @@ public final class ClassicGate {
     private final Map<String,String> researchProviders;
     private final Map<String, Method> methods = new HashMap<>();
     private final boolean tournament, raid, safari, gym, dungeon, battle, temporaryInventory;
+    private final Method portRestricted;
     private final InstanceActivity instances;
     private final EssentialsSpawn essentialsSpawn;
     private final ProductionActivity productionActivity;
@@ -90,11 +91,14 @@ public final class ClassicGate {
                 throw new IllegalStateException("Check provider, version and scope: " + id + " " + actual);
             present.add(id);
         });
+        var gymVersion = version.apply("bigbanggyms");
+        portRestricted = "0.5.6".equals(gymVersion)
+                ? method("com.bigbangcraft.gyms.Port", "restricted", ServerPlayer.class) : null;
         productionActivity = new ProductionActivity(server, getClass().getClassLoader(),
                 ResearchCoverage.supported("bigbangsafari", version.apply("bigbangsafari")),
                 ResearchCoverage.supported("bigbanggyms", version.apply("bigbanggyms")),
                 ResearchCoverage.supported("bigbangdungeon", version.apply("bigbangdungeon")),
-                "0.5.5".equals(version.apply("bigbanggyms")));
+                "0.5.5".equals(gymVersion) || "0.5.6".equals(gymVersion));
         tournament = present.contains("bigbang_tournaments");
         raid = present.contains("cobblemonraiddens");
         safari = present.contains("bigbangsafari");
@@ -127,6 +131,21 @@ public final class ClassicGate {
 
     public static boolean allows(ServerPlayer actor, Level world, BlockPos pos) {
         return allows(actor) && actor.level() == world && area(world, pos);
+    }
+
+    // Extra check after allows(). Gyms can deny an overworld break even in an otherwise
+    // clear area. Check the live licence before charging for speed, not only after a break.
+    public static boolean hasBuildingAccess(ServerPlayer player) {
+        var gate = active;
+        if (gate == null || !gate.server.isSameThread() || player.getServer() != gate.server) return false;
+        if (gate.portRestricted == null || player.level().dimension() != Level.OVERWORLD) return true;
+        try {
+            return Boolean.FALSE.equals(gate.portRestricted.invoke(null, player));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            if (!gate.warned) LOG.log(System.Logger.Level.ERROR, "Cannot verify Port licence, denying block skills.", e);
+            gate.warned = true;
+            return false;
+        }
     }
 
     public static boolean area(Level world, BlockPos pos) {

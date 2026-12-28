@@ -20,7 +20,7 @@ class CombatSkillEngineTest {
         var skill = SkillId.parse("bigbangskills:swords");
         var progress = new PlayerProgress(player);
         var curve = DefaultSkills.registry().get(skill).orElseThrow().curve();
-        progress.put(new SkillProgress(skill, curve.totalXpForLevel(100), 100, 0));
+        progress.put(new SkillProgress(skill, curve.totalXpForLevel(1000), 1000, 0));
         var engine = new CombatSkillEngine(() -> 0.0);
         var result = engine.resolve(progress, new CombatAction(player, skill, "minecraft:diamond_sword", BigDecimal.ONE,
                 10, 1, false, false, true, ProgressionScope.server("test")));
@@ -37,7 +37,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:swords");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var weak = new CombatSkillEngine(() -> 0.5).resolve(progress, new CombatAction(player, skill,
                 "minecraft:diamond_sword", BigDecimal.ONE, 10, .25, false, false, false, ProgressionScope.server("test")));
         assertFalse(weak.effect().rupture());
@@ -53,7 +53,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:swords");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var engine = new CombatSkillEngine(formulas, () -> 0.0);
         assertEquals(40, engine.resolve(progress, new CombatAction(player, skill, "minecraft:iron_sword", BigDecimal.ONE,
                 10, 1, true, false, false, ProgressionScope.server("test"))).effect().ruptureDurationTicks());
@@ -69,7 +69,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:swords");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var result = new CombatSkillEngine(formulas, () -> 0.0).resolve(progress, new CombatAction(player, skill,
                 "minecraft:iron_sword", BigDecimal.ONE, 10, 1, false, false, true, ProgressionScope.server("test")));
         assertEquals(5.0, result.effect().aoeDamage(), 0.0001);
@@ -83,7 +83,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:swords");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var result = new CombatSkillEngine(formulas, () -> 0.5).resolve(progress, new CombatAction(player, skill,
                 "minecraft:iron_sword", BigDecimal.ONE, 10, 1, false, false, false, ProgressionScope.server("test")));
         assertFalse(result.effect().rupture());
@@ -97,7 +97,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:axes");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var result = new CombatSkillEngine(formulas, () -> 0.0).resolve(progress, new CombatAction(player, skill,
                 "minecraft:iron_axe", BigDecimal.ONE, 10, 1, false, false, true, ProgressionScope.server("test")));
         assertEquals(2.0, result.effect().aoeDamage(), 0.0001);
@@ -121,7 +121,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:spears");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var result = new CombatSkillEngine(formulas, () -> 0.45).resolve(progress, new CombatAction(player, skill,
                 "mod:spear", BigDecimal.ONE, 10, 1, false, false, false, ProgressionScope.server("test")));
         assertFalse(result.effect().momentum());
@@ -135,7 +135,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:swords");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var engine = new CombatSkillEngine(formulas, () -> .999);
         var capped = engine.resolve(progress, new CombatAction(player, skill, "minecraft:iron_sword", BigDecimal.valueOf(20),
                 10, 1, true, false, false, ProgressionScope.server("test")));
@@ -150,7 +150,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:axes");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 50, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 500, 0));
         var result = new CombatSkillEngine(() -> 0.0).resolve(progress, new CombatAction(player, skill,
                 "minecraft:iron_axe", BigDecimal.valueOf(20), 8, 1, true, true, false, ProgressionScope.server("test")));
         assertTrue(result.award().pvp());
@@ -160,8 +160,8 @@ class CombatSkillEngineTest {
     @Test void defensiveCombatAbilitiesUseReferenceChanceCaps() {
         var player = UUID.randomUUID();
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(SkillId.parse("bigbangskills:unarmed"), BigDecimal.ZERO, 100, 0));
-        progress.put(new SkillProgress(SkillId.parse("bigbangskills:swords"), BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(SkillId.parse("bigbangskills:unarmed"), BigDecimal.ZERO, 1000, 0));
+        progress.put(new SkillProgress(SkillId.parse("bigbangskills:swords"), BigDecimal.ZERO, 1000, 0));
         var engine = new CombatSkillEngine(() -> 0.0);
         assertTrue(engine.arrowDeflect(progress));
         assertTrue(engine.ironGrip(progress));
@@ -172,7 +172,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:axes");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var engine = new CombatSkillEngine(() -> 0.0);
         var pvp = engine.resolve(progress, new CombatAction(player, skill, "minecraft:iron_axe", BigDecimal.ONE,
                 8, 1, true, false, false, ProgressionScope.server("test")));
@@ -188,7 +188,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:axes");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 10, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
         var result = new CombatSkillEngine(formulas, com.bigbangcraft.bigbangskills.common.config.SkillConfig.defaults(), () -> .999).resolve(progress,
                 new CombatAction(player, skill, "minecraft:iron_axe", BigDecimal.ONE, 8, 1, false, false, false,
                         ProgressionScope.server("test")));
@@ -200,7 +200,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:axes");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 10, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
         var result = new CombatSkillEngine(() -> .999).resolve(progress, new CombatAction(player, skill,
                 "minecraft:iron_axe", BigDecimal.ONE, 8, .5, true, true, false,
                 ProgressionScope.server("test")));
@@ -210,9 +210,9 @@ class CombatSkillEngineTest {
     @Test void arrowRetrievalUsesReferenceLevelCap() {
         var progress = new PlayerProgress(UUID.randomUUID());
         var skill = SkillId.parse("bigbangskills:archery");
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         assertTrue(new CombatSkillEngine(() -> .99).arrowRetrieval(progress));
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 50, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 500, 0));
         assertFalse(new CombatSkillEngine(() -> .51).arrowRetrieval(progress));
     }
 
@@ -229,7 +229,7 @@ class CombatSkillEngineTest {
         var tridents = SkillId.parse("bigbangskills:tridents");
         var unarmed = SkillId.parse("bigbangskills:unarmed");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(axes, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(axes, BigDecimal.ZERO, 1000, 0));
         progress.put(new SkillProgress(tridents, BigDecimal.ZERO, 1000, 0));
         progress.put(new SkillProgress(unarmed, BigDecimal.ZERO, 1000, 0));
         var engine = new CombatSkillEngine(() -> 0.0);
@@ -263,7 +263,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:maces");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var action = new CombatAction(player, skill, "minecraft:mace", BigDecimal.ONE, 8, 1,
                 true, false, false, ProgressionScope.server("test"));
         assertFalse(new CombatSkillEngine(() -> .34).resolve(progress, action).effect().cripple());
@@ -307,7 +307,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:axes");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var result = new CombatSkillEngine(com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.defaults(), config, () -> 0.0)
                 .resolve(progress, new CombatAction(player, skill, "minecraft:iron_axe", BigDecimal.ONE, 8, 1, true, false, false,
                         ProgressionScope.server("test")));
@@ -330,7 +330,7 @@ class CombatSkillEngineTest {
         var player = UUID.randomUUID();
         var skill = SkillId.parse("bigbangskills:axes");
         var progress = new PlayerProgress(player);
-        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 100, 0));
+        progress.put(new SkillProgress(skill, BigDecimal.ZERO, 1000, 0));
         var result = new CombatSkillEngine(com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.defaults(), config, () -> 0.0)
                 .resolve(progress, new CombatAction(player, skill, "minecraft:iron_axe", BigDecimal.ONE, 8, 1,
                         false, false, false, ProgressionScope.server("test")));

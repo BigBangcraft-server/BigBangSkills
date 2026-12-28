@@ -26,7 +26,7 @@ import static com.bigbangcraft.bigbangskills.common.skill.SkillCard.*;
 import static net.minecraft.ChatFormatting.*;
 
 public record SkillsMenu(ServerPlayer player, PlayerProgressService service, SkillRegistry registry,
-                         SkillConfig config, SkillFormulaConfig formulas, AbilityService abilities,
+                         SkillConfig config, SkillFormulaConfig formulas, AbilityService abilities, AbilityActivation preparation,
                          Consumer<Consumer<List<Track>>> pokemon) {
     public record Track(String id, String label, String status, int level, int xp, int floor, Integer next) {}
 
@@ -106,13 +106,16 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                     || reduction == 0 || roll.orElse(1) <= 0;
             var lore = new ArrayList<String>();
             lore.add(paused ? "Desativada" : rank == 0 ? "Bloqueada" : running ? "Em uso"
+                    : active && preparation.prepared(player, a) ? "Em preparo"
                     : remaining > 0 ? "Em recarga · " + remaining + " s" : active ? "Ativável" : "Passiva liberada");
             lore.add("Nv. " + a.unlockLevel() + " · Grau " + rank + "/" + a.rankUnlockLevels().size());
             if (rank > 0 && rank < a.rankUnlockLevels().size()) lore.add("Próximo grau · Nv. " + a.rankUnlockLevels().get(rank));
             if (reduction >= 0) lore.add("Redução na própria TNT " + number(BigDecimal.valueOf(reduction)) + "%");
-            else if (a.id().equals("excavation.giga_drill_breaker") && !SkillConfig.chainsEnabled())
-                lore.add("Três tentativas de tesouro por bloco. Sem quebra em área.");
             else lore.add(effect(a));
+            if (a.id().equals("excavation.giga_drill_breaker")) {
+                lore.add("XP básico ×" + number(BigDecimal.valueOf(formulas.value("excavation.giga_drill_xp_multiplier"))));
+                if (!SkillConfig.chainsEnabled()) lore.add("Sem quebra em área.");
+            }
             if (a.id().equals("mining.blast_mining") && rank > 0) {
                 var blast = new BlastMiningEngine(formulas);
                 lore.add("Bônus de minério " + number(BigDecimal.valueOf(blast.oreBonusPercent(rank))) + "%");
@@ -125,11 +128,18 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                 lore.add("Integral " + number(BigDecimal.valueOf(full)) + "%");
             }
             if (active && !paused) {
-                long duration = rule.abilityDurationSeconds() == 0
-                        ? AbilityService.levelDuration(Math.max(level, a.unlockLevel()), (int) formulas.value("abilities.duration_cap_level"),
-                        (int) formulas.value("abilities.duration_increase_level")).getSeconds() : rule.abilityDurationSeconds();
+                long duration = config.abilityDuration(a, level, formulas).getSeconds();
+                if (!a.id().equals("mining.blast_mining")) {
+                    lore.add("Clique direito para preparar.");
+                    lore.add("Use a ferramenta em até 4 s.");
+                } else {
+                    lore.add("Comando ativa na hora.");
+                    lore.add("Agache e clique na TNT");
+                    lore.add("com picareta ou detonador.");
+                }
                 lore.add("Dura " + duration + "s · Recarga " + config.abilityCooldown(a).getSeconds() + "s");
-                if (config.abilityOnlyWhenSneaking()) lore.add("Agache para ativar.");
+                if (config.abilityOnlyWhenSneaking()) lore.add(a.id().equals("mining.blast_mining")
+                        ? "Agache para usar o comando." : "Agache para preparar.");
                 lore.add("/skills ability " + skill.id().path() + " " + a.id().split("\\.")[1]);
             }
             boolean locked = paused || rank == 0;

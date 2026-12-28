@@ -58,7 +58,8 @@ public final class VitrinePack {
                 var meta = mod.getMetadata();
                 if (!meta.getId().equals("bigbangskills")) mods.put(meta.getId(), meta.getVersion().getFriendlyString());
             }
-            if ("0.1.0-hml.26-porto-menu.3".equals(version.apply("bigbangskills")) || requested(mods)) {
+            if ("0.1.0-hml.26-porto-menu.3".equals(version.apply("bigbangskills"))
+                    || Objects.toString(version.apply("bigbangskills"), "").startsWith("0.1.0-hml.26-retro.") || requested(mods)) {
                 verify(mods, id -> loader.getModContainer(id).orElseThrow().getOrigin().getPaths());
             }
             return version;

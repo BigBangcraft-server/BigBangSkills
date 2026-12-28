@@ -36,9 +36,11 @@ public final class SkillCommands {
     private final SkillConfig config;
     private final SkillFormulaConfig formulas;
     private final SkillNames names;
+    private final AbilityActivation preparation;
 
     public SkillCommands(Supplier<PlayerProgressService> progress, Supplier<AbilityService> abilities,
-                         SkillRegistry skills, SkillConfig config, SkillFormulaConfig formulas) {
+                         SkillRegistry skills, SkillConfig config, SkillFormulaConfig formulas, AbilityActivation preparation) {
+        this.preparation = preparation;
         this.progress = progress;
         this.abilities = abilities;
         this.skills = skills;
@@ -222,6 +224,7 @@ public final class SkillCommands {
             long seconds = service.secondsLeft(id, a.id());
             if (profile.get(a.skillId()).level() < a.unlockLevel()) message(source, GRAY, "ranking.unlock", name, a.unlockLevel());
             else if (service.isActive(id, a.id(), now)) message(source, AQUA, "ability.active", name);
+            else if (preparation.prepared(player, a)) message(source, AQUA, "ability.prepared", name);
             else if (seconds > 0) message(source, YELLOW, "ability.cooldown", name, seconds);
             else message(source, GREEN, "ranking.ready", name);
         }

@@ -46,7 +46,7 @@ class ConfigTest {
 
     @Test void formulaConfigMigrationWritesNewDefaultsAndKeepsOverrides(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
         var file = directory.resolve("formulas.properties");
-        Files.writeString(file, "mining.blast_bonus_drop_chance=73\n");
+        Files.writeString(file, "# scale=RETRO\nmining.blast_bonus_drop_chance=73\n");
         var loaded = com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.loadOrCreate(file);
         assertEquals(73.0, loaded.value("mining.blast_bonus_drop_chance"));
         assertTrue(Files.readString(file).contains("fishing.master_angler_min_wait_per_rank=10.0"));
@@ -89,10 +89,10 @@ class ConfigTest {
         var mining = loaded.rule(com.bigbangcraft.bigbangskills.api.SkillId.parse("bigbangskills:mining"));
         assertEquals(BigDecimal.valueOf(2), mining.xpMultiplier());
         assertEquals(80, mining.levelCap());
-        assertEquals(BigDecimal.valueOf(1275), com.bigbangcraft.bigbangskills.common.skill.DefaultSkills.registry(loaded)
+        assertEquals(BigDecimal.valueOf(205), com.bigbangcraft.bigbangskills.common.skill.DefaultSkills.registry(loaded)
                 .get(com.bigbangcraft.bigbangskills.api.SkillId.parse("bigbangskills:mining")).orElseThrow().curve().totalXpForLevel(2));
         assertFalse(loaded.abilityOnlyWhenSneaking());
-        assertTrue(Files.readString(file).contains("schema_version=6"));
+        assertTrue(Files.readString(file).contains("schema_version=7"));
         Files.writeString(file, "abilities.only_activate_when_sneaking=true\n");
         assertTrue(SkillConfig.loadOrCreate(file).abilityOnlyWhenSneaking());
         Files.writeString(file, "skill.mining.enabled=maybe\n");
@@ -108,7 +108,7 @@ class ConfigTest {
         assertTrue(config.fishingExtraFish());
         assertEquals(new BigDecimal("7.5"), config.fishingLureModifier());
         assertTrue(config.fishingAllowConflictingEnchants());
-        assertTrue(Files.readString(file).contains("schema_version=6"));
+        assertTrue(Files.readString(file).contains("schema_version=7"));
     }
 
     @Test void alchemyHopperPoliciesClassifyPotionBottlesSeparately(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
@@ -131,8 +131,9 @@ class ConfigTest {
         var file = directory.resolve("skills.properties");
         Files.writeString(file, "experience.curve=EXPONENTIAL\n");
         var config = SkillConfig.loadOrCreate(file);
-        var curve = com.bigbangcraft.bigbangskills.common.skill.DefaultSkills.registry(config)
-                .get(SkillId.parse("bigbangskills:mining")).orElseThrow().curve();
+        assertThrows(IllegalArgumentException.class, () -> com.bigbangcraft.bigbangskills.common.skill.DefaultSkills.registry(config));
+        var curve = new com.bigbangcraft.bigbangskills.common.progression.McMmoStandardExponentialXpCurve(
+                config.exponentialBase(), config.exponentialMultiplier(), config.exponentialExponent());
         assertEquals(BigDecimal.valueOf(20022), curve.totalXpForLevel(2));
         assertEquals(2, curve.levelAt(BigDecimal.valueOf(20022), 100));
     }
@@ -145,7 +146,7 @@ class ConfigTest {
         var progress = new com.bigbangcraft.bigbangskills.common.progression.PlayerProgress(player);
         var skill = SkillId.parse("bigbangskills:axes");
         var curve = com.bigbangcraft.bigbangskills.common.skill.DefaultSkills.registry(config).get(skill).orElseThrow().curve();
-        progress.put(new com.bigbangcraft.bigbangskills.common.progression.SkillProgress(skill, curve.totalXpForLevel(100), 100, 0));
+        progress.put(new com.bigbangcraft.bigbangskills.common.progression.SkillProgress(skill, curve.totalXpForLevel(1000), 1000, 0));
         assertTrue(com.bigbangcraft.bigbangskills.common.skill.SkillMessageFormatter.skill(progress,
                 com.bigbangcraft.bigbangskills.common.skill.DefaultSkills.registry(config), "axes", java.util.Locale.US, config)
                 .stream().anyMatch(line -> line.contains("17s")));

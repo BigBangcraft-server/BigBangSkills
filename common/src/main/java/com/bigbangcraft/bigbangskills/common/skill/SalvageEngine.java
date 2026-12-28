@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.config.SkillItemTables;
 import com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig;
@@ -22,8 +23,8 @@ public final class SalvageEngine {
     public SalvageResolution resolve(PlayerProgress progress, String itemId, int damage, int maxDamage, SkillItemTables.SalvageRule rule, boolean enchanted) {
         if (rule == null) return new SalvageResolution(false, 0, "item_not_salvageable");
         var state = progress.get(SALVAGE);
-        var level = state == null ? 1 : state.level();
-        if (level < rule.minimumLevel()) return new SalvageResolution(false, 0, "level_requirement");
+        var level = state == null ? ProgressionScale.CURRENT.initialLevel : state.level();
+        if (level < Math.max(rule.minimumLevel(), 1)) return new SalvageResolution(false, 0, "level_requirement");
         var arcane = DefaultAbilityCatalog.all().getOrDefault(SALVAGE, java.util.List.of()).stream()
                 .anyMatch(value -> value.id().equals("salvage.arcane_salvage") && level >= value.unlockLevel());
         if (enchanted && !arcane) return new SalvageResolution(false, 0, "arcane_salvage_required");

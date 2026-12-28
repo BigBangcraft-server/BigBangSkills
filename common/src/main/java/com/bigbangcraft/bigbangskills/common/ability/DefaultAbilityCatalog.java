@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.ability;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 
 import java.io.BufferedReader;
@@ -18,10 +19,14 @@ public final class DefaultAbilityCatalog {
 
     public static Map<SkillId, List<AbilityDefinition>> all() { return Holder.ALL; }
 
-    private static Map<SkillId, List<AbilityDefinition>> load() {
+    public static int rank(String skill, String ability, int level) {
+        return Holder.BY_ID.get(skill + "." + ability).rankForLevel(level);
+    }
+
+    public static Map<SkillId, List<AbilityDefinition>> forScale(ProgressionScale scale) {
         try (var input = DefaultAbilityCatalog.class.getClassLoader().getResourceAsStream("bigbangskills/abilities.properties")) {
             if (input == null) throw new IllegalStateException("Missing ability catalog");
-            var ranks = loadRanks();
+            var ranks = loadRanks(scale);
             var result = new HashMap<SkillId, List<AbilityDefinition>>();
             try (var reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
                 reader.lines().map(String::trim).filter(line -> !line.isEmpty() && !line.startsWith("#")).forEach(line -> {
@@ -42,8 +47,8 @@ public final class DefaultAbilityCatalog {
         }
     }
 
-    private static Map<String, List<Integer>> loadRanks() {
-        try (var input = DefaultAbilityCatalog.class.getClassLoader().getResourceAsStream("bigbangskills/ability-ranks.properties")) {
+    private static Map<String, List<Integer>> loadRanks(ProgressionScale scale) {
+        try (var input = DefaultAbilityCatalog.class.getClassLoader().getResourceAsStream(scale == ProgressionScale.RETRO ? "bigbangskills/ability-ranks-retro.properties" : "bigbangskills/ability-ranks.properties")) {
             if (input == null) throw new IllegalStateException("Missing ability rank catalog");
             var result = new HashMap<String, List<Integer>>();
             try (var reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
@@ -61,6 +66,8 @@ public final class DefaultAbilityCatalog {
     }
 
     private static final class Holder {
-        private static final Map<SkillId, List<AbilityDefinition>> ALL = load();
+        private static final Map<SkillId, List<AbilityDefinition>> ALL = forScale(ProgressionScale.CURRENT);
+        private static final Map<String, AbilityDefinition> BY_ID = ALL.values().stream().flatMap(List::stream)
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(AbilityDefinition::id, value -> value));
     }
 }

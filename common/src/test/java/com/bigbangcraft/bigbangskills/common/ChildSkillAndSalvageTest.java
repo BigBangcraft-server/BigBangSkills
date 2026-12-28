@@ -31,7 +31,7 @@ class ChildSkillAndSalvageTest {
 
     @Test void salvageYieldFollowsRemainingDurabilityAndRejectsBrokenItems() {
         var progress = new PlayerProgress(UUID.randomUUID());
-        progress.put(new SkillProgress(SkillId.parse("bigbangskills:salvage"), BigDecimal.ZERO, 20, 0));
+        progress.put(new SkillProgress(SkillId.parse("bigbangskills:salvage"), BigDecimal.ZERO, 200, 0));
         var rule = new SkillItemTables.SalvageRule("minecraft:iron_ingot", 4, 100, 1);
         var engine = new SalvageEngine();
         assertEquals(2, engine.resolve(progress, "minecraft:iron_sword", 50, 100, rule).yield());
@@ -74,7 +74,7 @@ class ChildSkillAndSalvageTest {
         var woodcutting = new WoodcuttingEngine();
         assertEquals(70, woodcutting.treeFellerXp(70, 0, true));
         assertEquals(1, woodcutting.treeFellerXp(70, 20, true));
-        assertEquals(12, new FishingEngine().fishermanDiet(40, 10));
+        assertEquals(12, new FishingEngine().fishermanDiet(400, 10));
         var alchemy = new AlchemyEngine();
         assertEquals(1.0, alchemy.brewSpeed(1, 1, false, 1, 4, 100));
         assertEquals(4.0, alchemy.brewSpeed(100, 1, false, 1, 4, 100));
@@ -101,8 +101,8 @@ class ChildSkillAndSalvageTest {
         assertNull(com.bigbangcraft.bigbangskills.common.skill.RepairEngine.materialItem("other"));
         var engine = new com.bigbangcraft.bigbangskills.common.skill.RepairEngine(
                 com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.defaults(), () -> 0.0);
-        assertEquals(30, engine.repairedDurability(30, 10, 100));
-        assertEquals(10, engine.repairedDurability(30, 10, 1)); // Super Repair unlocks at 40.
+        assertEquals(30, engine.repairedDurability(30, 10, 1000));
+        assertEquals(10, engine.repairedDurability(30, 10, 1)); // Super Repair unlocks at 400.
         assertEquals(5, engine.arcaneForgingLevel(1, 7));
         var rolls = new double[] {0.0, 0.5};
         var index = new int[1];
@@ -114,10 +114,10 @@ class ChildSkillAndSalvageTest {
                 com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.defaults(), () -> .99);
         assertEquals(0, lost.arcaneForgingLevel(1, 2));
         var file = java.nio.file.Files.createTempFile("bigbangskills-formulas", ".properties");
-        java.nio.file.Files.writeString(file, "repair.arcane_forging_keep_rank_1=100\nrepair.arcane_forging_downgrade_rank_1=0\nrepair.super_repair_max_level=200\nsalvage.arcane_salvage_full_rank_1=100\n");
+        java.nio.file.Files.writeString(file, "repair.arcane_forging_keep_rank_1=100\nrepair.arcane_forging_downgrade_rank_1=0\nrepair.super_repair_max_level=2000\nsalvage.arcane_salvage_full_rank_1=100\n");
         var configured = com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig.loadOrCreate(file);
         assertEquals(2, new com.bigbangcraft.bigbangskills.common.skill.RepairEngine(configured, () -> .99).arcaneForgingLevel(1, 2));
-        assertEquals(60, new com.bigbangcraft.bigbangskills.common.skill.RepairEngine(configured, () -> .25).repairedDurability(100, 10, 100));
+        assertEquals(60, new com.bigbangcraft.bigbangskills.common.skill.RepairEngine(configured, () -> .25).repairedDurability(100, 10, 1000));
         assertEquals(5, new com.bigbangcraft.bigbangskills.common.skill.SalvageEngine(configured).arcaneSalvageLevel(1, 7, () -> .99));
         java.nio.file.Files.deleteIfExists(file);
     }

@@ -38,6 +38,7 @@ public final class SkillConfig {
     private final BigDecimal exponentialExponent;
     private final BigDecimal globalXpMultiplier;
     private final BigDecimal pvpXpMultiplier;
+    private final BigDecimal directPveXpMultiplier;
     private final boolean pvpRewards;
     private final boolean abilityOnlyWhenSneaking;
     private final boolean alchemyEnabledForHoppers;
@@ -52,7 +53,7 @@ public final class SkillConfig {
 
     private SkillConfig(Map<SkillId, Rule> rules, String experienceCurve, int linearBase, int linearMultiplier,
                         int exponentialBase, BigDecimal exponentialMultiplier, BigDecimal exponentialExponent,
-                        BigDecimal globalXpMultiplier, BigDecimal pvpXpMultiplier, boolean pvpRewards,
+                        BigDecimal globalXpMultiplier, BigDecimal pvpXpMultiplier, BigDecimal directPveXpMultiplier, boolean pvpRewards,
                         boolean abilityOnlyWhenSneaking, boolean alchemyEnabledForHoppers,
                         boolean alchemyPreventHopperIngredients, boolean alchemyPreventHopperBottles,
                         boolean fishingDropsEnabled, boolean fishingOverrideVanillaTreasures, boolean fishingExtraFish,
@@ -60,7 +61,7 @@ public final class SkillConfig {
                         Map<SkillId, Integer> abilityCooldownOverrides) {
         if ((!experienceCurve.equals("LINEAR") && !experienceCurve.equals("EXPONENTIAL")) || linearBase <= 0 || linearMultiplier <= 0
                 || exponentialBase <= 0 || exponentialMultiplier.signum() <= 0 || exponentialExponent.signum() <= 0
-                || globalXpMultiplier.signum() < 0 || pvpXpMultiplier.signum() < 0 || fishingLureModifier.signum() < 0) {
+                || globalXpMultiplier.signum() < 0 || directPveXpMultiplier.signum() < 0 || pvpXpMultiplier.signum() < 0 || fishingLureModifier.signum() < 0) {
             throw new IllegalArgumentException("Invalid XP progression config");
         }
         this.rules = Map.copyOf(rules);
@@ -72,6 +73,7 @@ public final class SkillConfig {
         this.exponentialExponent = exponentialExponent;
         this.globalXpMultiplier = globalXpMultiplier;
         this.pvpXpMultiplier = pvpXpMultiplier;
+        this.directPveXpMultiplier = directPveXpMultiplier;
         this.pvpRewards = pvpRewards;
         this.abilityOnlyWhenSneaking = abilityOnlyWhenSneaking;
         this.alchemyEnabledForHoppers = alchemyEnabledForHoppers;
@@ -93,7 +95,7 @@ public final class SkillConfig {
                 "taming", "tridents", "unarmed", "woodcutting"}) {
             rules.put(SkillId.parse("bigbangskills:" + name), new Rule(true, 0, BigDecimal.ONE, true, true, true, 240, 0));
         }
-        return new SkillConfig(rules, "LINEAR", 1020, 20, 2000, new BigDecimal("0.1"), new BigDecimal("1.80"), BigDecimal.ONE, BigDecimal.ONE, true, false, true, false, false, true, true, false, new BigDecimal("4.0"), false, Map.of());
+        return new SkillConfig(rules, "LINEAR", 1020, 20, 2000, new BigDecimal("0.1"), new BigDecimal("1.80"), BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, true, false, true, false, false, true, true, false, new BigDecimal("4.0"), false, Map.of());
     }
 
     public static SkillConfig loadOrCreate(Path file) {
@@ -122,6 +124,8 @@ public final class SkillConfig {
             var hasExponentialExponent = false;
             var globalXpMultiplier = defaults.globalXpMultiplier;
             var pvpXpMultiplier = defaults.pvpXpMultiplier;
+            var directPveXpMultiplier = defaults.directPveXpMultiplier;
+            boolean hasDirectPve = false;
             var pvpRewards = defaults.pvpRewards;
             var abilityOnlyWhenSneaking = defaults.abilityOnlyWhenSneaking;
             var alchemyEnabledForHoppers = defaults.alchemyEnabledForHoppers;
@@ -170,6 +174,7 @@ public final class SkillConfig {
                     case "experience.exponential_multiplier" -> { exponentialMultiplier = positiveDecimal(value, "experience.exponential_multiplier"); hasExponentialMultiplier = true; }
                     case "experience.exponential_exponent" -> { exponentialExponent = positiveDecimal(value, "experience.exponential_exponent"); hasExponentialExponent = true; }
                     case "experience.global_xp_multiplier" -> globalXpMultiplier = multiplier(value);
+                    case "experience.direct_pve_xp_multiplier" -> { directPveXpMultiplier = multiplier(value); hasDirectPve = true; }
                     case "experience.pvp_xp_multiplier" -> pvpXpMultiplier = multiplier(value);
                     case "experience.pvp_rewards" -> pvpRewards = bool(value);
                     case "abilities.only_activate_when_sneaking" -> { abilityOnlyWhenSneaking = bool(value); hasAbilityOnlyWhenSneaking = true; }
@@ -186,12 +191,12 @@ public final class SkillConfig {
             }
             if (!versioned && legacyCaps == mutable.size() && legacyDefaultCaps) {
                 mutable.replaceAll((skill, rule) -> new Rule(rule.enabled(), 0, rule.xpMultiplier(), rule.pvp(), rule.pve(), rule.abilitiesEnabled(), rule.abilityCooldownSeconds(), rule.abilityDurationSeconds()));
-                var migrated = new SkillConfig(mutable, experienceCurve, linearBase, linearMultiplier, exponentialBase, exponentialMultiplier, exponentialExponent, globalXpMultiplier, pvpXpMultiplier, pvpRewards, abilityOnlyWhenSneaking, alchemyEnabledForHoppers, alchemyPreventHopperIngredients, alchemyPreventHopperBottles, fishingDropsEnabled, fishingOverrideVanillaTreasures, fishingExtraFish, fishingLureModifier, fishingAllowConflictingEnchants, abilityCooldownOverrides);
+                var migrated = new SkillConfig(mutable, experienceCurve, linearBase, linearMultiplier, exponentialBase, exponentialMultiplier, exponentialExponent, globalXpMultiplier, pvpXpMultiplier, directPveXpMultiplier, pvpRewards, abilityOnlyWhenSneaking, alchemyEnabledForHoppers, alchemyPreventHopperIngredients, alchemyPreventHopperBottles, fishingDropsEnabled, fishingOverrideVanillaTreasures, fishingExtraFish, fishingLureModifier, fishingAllowConflictingEnchants, abilityCooldownOverrides);
                 Files.writeString(file, migrated.serialize(), StandardCharsets.UTF_8);
                 return migrated;
             }
-            var loaded = new SkillConfig(mutable, experienceCurve, linearBase, linearMultiplier, exponentialBase, exponentialMultiplier, exponentialExponent, globalXpMultiplier, pvpXpMultiplier, pvpRewards, abilityOnlyWhenSneaking, alchemyEnabledForHoppers, alchemyPreventHopperIngredients, alchemyPreventHopperBottles, fishingDropsEnabled, fishingOverrideVanillaTreasures, fishingExtraFish, fishingLureModifier, fishingAllowConflictingEnchants, abilityCooldownOverrides);
-            if (!hasCurve || !hasLinearBase || !hasLinearMultiplier || !hasExponentialBase || !hasExponentialMultiplier || !hasExponentialExponent || !hasAbilityOnlyWhenSneaking || !hasAlchemyEnabledForHoppers || !hasAlchemyPreventHopperIngredients || !hasAlchemyPreventHopperBottles || !hasFishingDropsEnabled || !hasFishingOverrideVanillaTreasures || !hasFishingExtraFish || !hasFishingLureModifier || !hasFishingAllowConflictingEnchants) {
+            var loaded = new SkillConfig(mutable, experienceCurve, linearBase, linearMultiplier, exponentialBase, exponentialMultiplier, exponentialExponent, globalXpMultiplier, pvpXpMultiplier, directPveXpMultiplier, pvpRewards, abilityOnlyWhenSneaking, alchemyEnabledForHoppers, alchemyPreventHopperIngredients, alchemyPreventHopperBottles, fishingDropsEnabled, fishingOverrideVanillaTreasures, fishingExtraFish, fishingLureModifier, fishingAllowConflictingEnchants, abilityCooldownOverrides);
+            if (!hasDirectPve || !hasCurve || !hasLinearBase || !hasLinearMultiplier || !hasExponentialBase || !hasExponentialMultiplier || !hasExponentialExponent || !hasAbilityOnlyWhenSneaking || !hasAlchemyEnabledForHoppers || !hasAlchemyPreventHopperIngredients || !hasAlchemyPreventHopperBottles || !hasFishingDropsEnabled || !hasFishingOverrideVanillaTreasures || !hasFishingExtraFish || !hasFishingLureModifier || !hasFishingAllowConflictingEnchants) {
                 Files.writeString(file, loaded.serialize(), StandardCharsets.UTF_8);
             }
             return loaded;
@@ -231,6 +236,7 @@ public final class SkillConfig {
     public BigDecimal exponentialMultiplier() { return exponentialMultiplier; }
     public BigDecimal exponentialExponent() { return exponentialExponent; }
     public BigDecimal globalXpMultiplier() { return globalXpMultiplier; }
+    public BigDecimal directPveXpMultiplier() { return directPveXpMultiplier; }
     public BigDecimal pvpXpMultiplier() { return pvpXpMultiplier; }
     public boolean pvpRewards() { return pvpRewards; }
     public boolean abilityOnlyWhenSneaking() { return abilityOnlyWhenSneaking; }
@@ -247,6 +253,14 @@ public final class SkillConfig {
         return bottle ? alchemyPreventHopperBottles : alchemyPreventHopperIngredients;
     }
     public Map<SkillId, Integer> abilityCooldownOverrides() { return abilityCooldownOverrides; }
+
+    public Duration abilityDuration(AbilityDefinition ability, int level, SkillFormulaConfig formulas) {
+        int override = rule(ability.skillId()).abilityDurationSeconds();
+        return override > 0 ? Duration.ofSeconds(override)
+                : com.bigbangcraft.bigbangskills.common.ability.AbilityService.levelDuration(
+                        Math.max(level, ability.unlockLevel()), (int) formulas.value("abilities.duration_cap_level"),
+                        (int) formulas.value("abilities.duration_increase_level"));
+    }
 
     public Duration abilityCooldown(AbilityDefinition ability) {
         var override = abilityCooldownOverrides.get(ability.skillId());
@@ -289,7 +303,7 @@ public final class SkillConfig {
     }
 
     private String serialize() {
-        var output = new StringBuilder("# Edite com o servidor parado. Reinicie e confira /skills. Guarde uma copia antes de mudar a curva.\n# LINEAR ou EXPONENTIAL. Mudar a curva recalcula niveis a partir do XP salvo.\n# XP = base x global x skill x PvP (apenas PvP). Use ponto decimal.\n# level_cap=0 sem teto. abilities_enabled controla ativas. Duracao 0 usa a formula.\n# Cooldown 240 preserva o catalogo. Para impor 240 use skill.<id>.ability_cooldown_override_seconds=240.\nschema_version=6\n");
+        var output = new StringBuilder("# Edite com o servidor parado. Reinicie e confira /skills. Guarde uma copia antes de mudar a curva.\n# Retro requer LINEAR. Para EXPONENTIAL use -Dbigbangskills.scale=STANDARD. Mudar a curva recalcula niveis a partir do XP salvo.\n# XP = base x global x skill x PvP (apenas PvP). Use ponto decimal.\n# level_cap=0 sem teto. abilities_enabled controla ativas. Duracao 0 usa a formula.\n# Cooldown 240 preserva o catalogo. Para impor 240 use skill.<id>.ability_cooldown_override_seconds=240.\nschema_version=7\n");
         output.append("experience.curve=").append(experienceCurve).append('\n');
         output.append("experience.linear_base=").append(linearBase).append('\n');
         output.append("experience.linear_multiplier=").append(linearMultiplier).append('\n');
@@ -297,6 +311,7 @@ public final class SkillConfig {
         output.append("experience.exponential_multiplier=").append(exponentialMultiplier).append('\n');
         output.append("experience.exponential_exponent=").append(exponentialExponent).append('\n');
         output.append("experience.global_xp_multiplier=").append(globalXpMultiplier).append('\n');
+        output.append("experience.direct_pve_xp_multiplier=").append(directPveXpMultiplier).append('\n');
         output.append("experience.pvp_xp_multiplier=").append(pvpXpMultiplier).append('\n');
         output.append("experience.pvp_rewards=").append(pvpRewards).append('\n');
         output.append("abilities.only_activate_when_sneaking=").append(abilityOnlyWhenSneaking).append('\n');

@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.api.XpSource;
 import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
@@ -40,7 +41,7 @@ public final class CombatSkillEngine {
                     CombatEffect.none());
         }
         var state = progress.get(action.skillId());
-        var level = state == null ? 1 : state.level();
+        var level = state == null ? ProgressionScale.CURRENT.initialLevel : state.level();
         var rule = skillConfig.rule(action.skillId());
         var allowed = rule.allowsCombat(action.pvp());
         var effect = !allowed ? CombatEffect.none() : switch (action.skillId().path()) {
@@ -61,6 +62,27 @@ public final class CombatSkillEngine {
         var award = new SkillAwardAction(action.playerId(), action.skillId(), allowed ? combatXp : BigDecimal.ZERO, XpSource.INTEGRATION,
                 "combat_hit", action.scope(), true, false, action.pvp(), !action.pvp());
         return new CombatResolution(award, effect);
+    }
+
+    public enum Origin { NATURAL, SPAWNER, EGG, PORTAL, BRED, SUMMONED }
+
+    public record Target(String type, boolean pvp, boolean tamed, Origin origin) {}
+    public record Shot(double distance, double force) {}
+
+    public BigDecimal baseXp(GameplayService gameplay, SkillId skill, Target target, Shot shot) {
+        if (target.origin() == Origin.SUMMONED) return BigDecimal.ZERO;
+        var base = tamedCombatXp(gameplay.combatXp(target.type(), target.pvp()), target.tamed());
+        var xp = spawnedCombatXp(base, target.origin() == Origin.SPAWNER, target.origin() == Origin.EGG,
+                target.origin() == Origin.PORTAL, target.origin() == Origin.BRED);
+        if (shot == null && !target.pvp() && !target.tamed() && !skill.equals(TAMING)
+                && !skill.equals(ARCHERY) && !skill.equals(CROSSBOWS)) {
+            xp = xp.multiply(skillConfig.directPveXpMultiplier());
+        }
+        if (shot != null && (skill.equals(ARCHERY) || skill.equals(CROSSBOWS))) {
+            xp = xp.multiply(BigDecimal.valueOf(archeryDistanceXpMultiplier(shot.distance())
+                    * (skill.equals(CROSSBOWS) ? 1.0 : archeryForceXpMultiplier(shot.force()))));
+        }
+        return xp;
     }
 
     public BigDecimal xpForDamage(BigDecimal baseXp, double damage) {
@@ -131,7 +153,7 @@ public final class CombatSkillEngine {
 
     private static int level(PlayerProgress progress, SkillId skill) {
         var state = progress.get(skill);
-        return state == null ? 1 : state.level();
+        return state == null ? ProgressionScale.CURRENT.initialLevel : state.level();
     }
 
     private CombatEffect archery(CombatAction action, int level) {

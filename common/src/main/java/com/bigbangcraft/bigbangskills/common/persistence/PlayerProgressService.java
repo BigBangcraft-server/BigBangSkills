@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.persistence;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.ProgressionScope;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.config.PilotAccess;
@@ -204,7 +205,7 @@ public final class PlayerProgressService implements AutoCloseable {
         }
         var unloading = entry.unloading;
         var progress = new PlayerProgress(entry.playerId);
-        registry.snapshot().forEach((id, definition) -> progress.put(new SkillProgress(id, BigDecimal.ZERO, 1, 0)));
+        registry.snapshot().forEach((id, definition) -> progress.put(new SkillProgress(id, BigDecimal.ZERO, definition.curve().initialLevel(), 0)));
         rows.forEach(row -> registry.get(row.skillId()).ifPresent(definition -> progress.put(new SkillProgress(row.skillId(), row.totalXp(), definition.curve().levelAt(row.totalXp(), definition.maxLevel()), row.revision()))));
         progress.refreshDerived();
         entry.progress = progress;
@@ -281,6 +282,15 @@ public final class PlayerProgressService implements AutoCloseable {
     }
 
     private GameplayService.Outcome processAction(Entry entry, PendingAction pending, int percent) {
+        var started = SkillMetrics.start();
+        try {
+            return recordAction(entry, pending, percent);
+        } finally {
+            SkillMetrics.ACCEPT.finish(started);
+        }
+    }
+
+    private GameplayService.Outcome recordAction(Entry entry, PendingAction pending, int percent) {
         if (recovery == null) return audit(evaluate(entry, pending, percent));
         int count = entry.saves.size();
         var previousState = entry.state;
@@ -295,7 +305,10 @@ public final class PlayerProgressService implements AutoCloseable {
         var events = new java.util.ArrayList<PendingSave>(2);
         var iterator = entry.saves.descendingIterator();
         for (int i = count; i < entry.saves.size(); i++) events.addFirst(iterator.next());
-        if (recovery.append(events)) return audit(result);
+        var started = SkillMetrics.start();
+        boolean appended = recovery.append(events);
+        SkillMetrics.JOURNAL.finish(started);
+        if (appended) return audit(result);
         // Every registry skill is initialized at load.
         if (before != null) entry.progress.put(before);
         for (var parent : parents) if (parent != null) entry.progress.put(parent);
@@ -334,7 +347,7 @@ public final class PlayerProgressService implements AutoCloseable {
         if (configurationRejection != null) return rejected(configurationRejection);
         var parents = SkillRelationships.parents(child.skillId());
         if (entry.saves.size() + parents.size() > config.maxPendingSaveEventsPerPlayer()) return queueFull(entry, "persistence_queue_full");
-        var before = entry.progress.get(child.skillId()) == null ? 1 : entry.progress.get(child.skillId()).level();
+        var before = entry.progress.get(child.skillId()) == null ? ProgressionScale.CURRENT.initialLevel : entry.progress.get(child.skillId()).level();
         var split = child.amount().divide(BigDecimal.valueOf(parents.size()), 8, java.math.RoundingMode.DOWN);
         var total = BigDecimal.ZERO;
         UUID requestId = null;
@@ -441,6 +454,7 @@ public final class PlayerProgressService implements AutoCloseable {
         if (cache != null && cache.scope().equals(scope) && cache.access().equals(access)
                 && !cache.result().isCompletedExceptionally()
                 && (!cache.result().isDone() || now.isBefore(cache.started().plusSeconds(30)))) return cache.result();
+        var started = SkillMetrics.start();
         var pending = new java.util.HashMap<UUID, Map<SkillId, BigDecimal>>();
         for (var entry : entries.values()) {
             if (!entry.scope.equals(scope) || entry.progress == null || entry.saves.isEmpty() || entry.state == State.FAILED) continue;
@@ -448,7 +462,10 @@ public final class PlayerProgressService implements AutoCloseable {
             for (var save : entry.saves) balances.put(save.skillId(), entry.progress.get(save.skillId()).totalXp());
             pending.put(entry.playerId, Map.copyOf(balances));
         }
-        var result = Rankings.load(repository, scope, registry, access, now, Map.copyOf(pending)).toCompletableFuture();
+        var snapshot = Map.copyOf(pending);
+        SkillMetrics.RANK_COPY.finish(started);
+        var result = Rankings.load(repository, scope, registry, access, now, snapshot).toCompletableFuture();
+        if (started != 0) result.whenComplete((ignored, failure) -> SkillMetrics.RANK_RESPONSE.finish(started));
         rankingCache = new RankingCache(scope, access, now, result);
         return result;
     }
@@ -470,7 +487,7 @@ public final class PlayerProgressService implements AutoCloseable {
         var definition = registry.get(skillId).orElseThrow();
         var current = entry.progress.get(skillId);
         var oldXp = current == null ? BigDecimal.ZERO : current.totalXp();
-        var oldLevel = current == null ? 1 : current.level();
+        var oldLevel = current == null ? definition.curve().initialLevel() : current.level();
         var newLevel = definition.curve().levelAt(totalXp, definition.maxLevel());
         if (oldXp.compareTo(totalXp) == 0) return new AdminResult(true, entry.playerId, skillId, oldXp, totalXp, oldLevel, newLevel, "unchanged");
         if (entry.saves.size() >= config.maxPendingSaveEventsPerPlayer()) return adminRejected(entry.playerId, skillId, "persistence_queue_full");
@@ -532,7 +549,12 @@ public final class PlayerProgressService implements AutoCloseable {
         entry.saves.removeIf(event -> ids.contains(event.eventId()));
         batch.stream().map(PendingSave::skillId).distinct()
                 .forEach(skill -> leaderboardCache.remove(skill + "|" + entry.scope));
-        if (recovery != null) recovery.acknowledge(batch);
+        if (recovery != null) {
+            var ack = SkillMetrics.start();
+            recovery.acknowledge(batch);
+            SkillMetrics.ACK.finish(ack);
+        }
+        SkillMetrics.FLUSH.finish(started);
         saves.addAndGet(batch.size());
         entry.retryAttempt = 0;
         entry.retryAt = Instant.MIN;

@@ -91,6 +91,26 @@ class FeedbackAuditTest {
         assertTrue(notifications.newAbilityAttempt(id, START));
     }
 
+    @Test void separatesCommandActivationFromToolPreparation(@TempDir Path dir) throws Exception {
+        var player = new com.bigbangcraft.bigbangskills.common.progression.PlayerProgress(UUID.randomUUID());
+        var mining = SkillId.parseUserInput("mining");
+        player.put(new com.bigbangcraft.bigbangskills.common.progression.SkillProgress(mining, BigDecimal.ZERO, 0, 0));
+        var path = dir.resolve("skills.properties");
+        Files.writeString(path, "skill.mining.abilities_enabled=false\n");
+        var disabled = SkillConfig.loadOrCreate(path);
+        for (var locale : List.of(SkillMessages.PT_BR, Locale.ENGLISH)) {
+            var lines = SkillMessageFormatter.skill(player, DefaultSkills.registry(), "mining", locale);
+            String direct = SkillMessages.text("bigbangskills.ability.mining.blast_mining", locale) + " · "
+                    + SkillMessages.text("skill.blast", locale);
+            String prepared = SkillMessages.text("bigbangskills.ability.mining.super_breaker", locale) + " · "
+                    + SkillMessages.text("skill.preparation", locale);
+            assertTrue(lines.contains(direct) && direct.contains("TNT"));
+            assertTrue(lines.contains(prepared) && prepared.contains("4 s"));
+            var paused = SkillMessageFormatter.skill(player, DefaultSkills.registry(), "mining", locale, disabled);
+            assertFalse(paused.contains(direct) || paused.contains(prepared));
+        }
+    }
+
     @Test void detailAndMenuFollowServerSettings(@TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("skills.properties"), "skill.unarmed.pvp=false\n");
         Files.writeString(dir.resolve("formulas.properties"),

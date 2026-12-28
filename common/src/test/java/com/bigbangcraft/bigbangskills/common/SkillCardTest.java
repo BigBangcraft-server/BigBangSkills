@@ -34,7 +34,7 @@ class SkillCardTest {
         for (String id : new String[]{"acrobatics.dodge", "unarmed.arrow_deflect", "mining.double_drops"}) {
             var a = DefaultAbilityCatalog.all().values().stream().flatMap(java.util.List::stream)
                     .filter(v -> v.id().equals(id)).findFirst().orElseThrow();
-            assertEquals(id.startsWith("mining") ? 25 : 0, SkillCard.chance(a, 25, formulas).orElseThrow());
+            assertEquals(id.startsWith("mining") ? 25 : 0, SkillCard.chance(a, 250, formulas).orElseThrow());
         }
     }
 
@@ -42,10 +42,10 @@ class SkillCardTest {
         var id = SkillId.parse("bigbangskills:mining");
         var skill = DefaultSkills.registry().get(id).orElseThrow();
         var first = SkillCard.overview(skill, new SkillProgress(id, BigDecimal.ZERO, 1, 0));
-        var fifth = SkillCard.overview(skill, new SkillProgress(id, skill.curve().totalXpForLevel(5), 5, 0));
+        var fiftieth = SkillCard.overview(skill, new SkillProgress(id, skill.curve().totalXpForLevel(50), 50, 0));
         assertTrue(first.contains("Super Quebra"));
-        assertFalse(fifth.contains("Super Quebra"));
-        assertTrue(fifth.contains("Próximo marco · Nv. 10"));
+        assertFalse(fiftieth.contains("Super Quebra"));
+        assertTrue(fiftieth.contains("Próximo marco · Nv. 100"));
         assertTrue(SkillCard.progress(BigDecimal.valueOf(20), BigDecimal.TEN, BigDecimal.valueOf(30)).getFirst().endsWith(" 50%"));
         assertTrue(SkillCard.progress(BigDecimal.TEN, BigDecimal.TEN, null).contains("Nível máximo"));
     }

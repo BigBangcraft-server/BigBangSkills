@@ -21,7 +21,7 @@ public final class XpService {
         var definition = registry.get(request.skillId()).filter(SkillDefinition::enabled).orElse(null);
         if (definition == null) return new Result(false, BigDecimal.ZERO, null, null, "skill_disabled_or_unknown");
         var before = player.get(request.skillId());
-        if (before == null) before = new SkillProgress(request.skillId(), BigDecimal.ZERO, 1, 0);
+        if (before == null) before = new SkillProgress(request.skillId(), BigDecimal.ZERO, definition.curve().initialLevel(), 0);
         var amount = modifiers.stream().sorted(Comparator.comparingInt(XpModifier::order)).reduce(request.baseAmount(), (value, modifier) -> value.multiply(modifier.multiplier()), BigDecimal::add).setScale(4, RoundingMode.DOWN).stripTrailingZeros();
         if (amount.signum() <= 0) return new Result(false, BigDecimal.ZERO, before, before, "zero_xp");
         // The bonus never compounds a positive multiplier or cancels a penalty.

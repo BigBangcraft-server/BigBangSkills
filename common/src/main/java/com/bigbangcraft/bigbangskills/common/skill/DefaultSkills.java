@@ -1,5 +1,7 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.progression.McMmoRetroXpCurve;
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.progression.McMmoStandardLinearXpCurve;
 import com.bigbangcraft.bigbangskills.common.progression.McMmoStandardExponentialXpCurve;
@@ -13,6 +15,8 @@ public final class DefaultSkills {
     }
 
     public static SkillRegistry registry(SkillConfig config) {
+        if (ProgressionScale.RETRO_MODE && !"LINEAR".equals(config.experienceCurve()))
+            throw new IllegalArgumentException("Retro requires LINEAR. Review the XP curve or restart with -Dbigbangskills.scale=STANDARD");
         var registry = new SkillRegistry();
         for (var skill : new String[]{
                 "acrobatics", "alchemy", "archery", "axes", "crossbows", "excavation", "fishing",
@@ -22,6 +26,7 @@ public final class DefaultSkills {
             var rule = config.rule(id);
             var curve = config.experienceCurve().equals("EXPONENTIAL")
                     ? new McMmoStandardExponentialXpCurve(config.exponentialBase(), config.exponentialMultiplier(), config.exponentialExponent())
+                    : ProgressionScale.RETRO_MODE ? new McMmoRetroXpCurve(config.linearBase(), config.linearMultiplier())
                     : new McMmoStandardLinearXpCurve(config.linearBase(), config.linearMultiplier());
             registry.register(new SkillDefinition(
                     id,

@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
 import com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig;
@@ -17,7 +18,7 @@ public final class TamingEngine {
     public TamingEngine(SkillFormulaConfig formulas, DoubleSupplier random) { this.formulas = formulas; this.random = random; }
 
     public TamingAttack resolveAttack(PlayerProgress progress, double damage) {
-        int level = progress.get(TAMING) == null ? 1 : progress.get(TAMING).level();
+        int level = progress.get(TAMING) == null ? ProgressionScale.CURRENT.initialLevel : progress.get(TAMING).level();
         boolean gore = unlocked("gore", level) && succeeds(SkillChance.linearPercent(level, (int) formulas.value("combat.taming.gore_max_level"), formulas.value("combat.taming.gore_max_percent")));
         boolean claws = unlocked("sharpened_claws", level);
         boolean fastFood = unlocked("fast_food_service", level) && succeeds(formulas.value("taming.fast_food_chance"));
@@ -36,7 +37,7 @@ public final class TamingEngine {
 
     public double incomingDamage(PlayerProgress progress, double damage, boolean explosion, boolean fire, boolean fall,
                                  boolean environmental, double health) {
-        int level = progress.get(TAMING) == null ? 1 : progress.get(TAMING).level();
+        int level = progress.get(TAMING) == null ? ProgressionScale.CURRENT.initialLevel : progress.get(TAMING).level();
         if (fall && unlocked("environmentally_aware", level)) return 0;
         if (environmental && damage <= health && unlocked("environmentally_aware", level)) return 0;
         if (explosion && unlocked("shock_proof", level)) return damage / formulas.value("taming.shock_proof_divisor");
@@ -45,7 +46,7 @@ public final class TamingEngine {
     }
 
     public boolean hasAbility(PlayerProgress progress, String ability) {
-        int level = progress.get(TAMING) == null ? 1 : progress.get(TAMING).level();
+        int level = progress.get(TAMING) == null ? ProgressionScale.CURRENT.initialLevel : progress.get(TAMING).level();
         return unlocked(ability, level);
     }
 

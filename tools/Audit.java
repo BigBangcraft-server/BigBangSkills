@@ -13,7 +13,9 @@ import static com.bigbangcraft.bigbangskills.persistence.KeyPolicy.*;
 public class Audit {
     static final Locale PT = Locale.forLanguageTag("pt-BR");
     static final String[] PROFILES = {"iniciante","intermediario","veterano"};
-    static final int[] LEVEL = {1,5,25};
+    static final boolean RETRO = com.bigbangcraft.bigbangskills.common.progression.ProgressionScale.RETRO_MODE;
+    static final int[] LEVEL = RETRO ? new int[]{0,50,250} : new int[]{1,5,25};
+    static final int GOAL = RETRO ? 50 : 5;
     static final List<String> matrix = new ArrayList<>(), pace = new ArrayList<>(), actions = new ArrayList<>();
     static final List<String> keys = new ArrayList<>(), formulas = new ArrayList<>();
     record Scenario(String action, double xp, int beginner, int intermediate, int veteran) {}
@@ -45,8 +47,8 @@ public class Audit {
         var formula = args.length == 2 ? SkillFormulaConfig.loadOrCreate(Path.of(args[1],"skills/formulas.properties")) : SkillFormulaConfig.defaults();
         var registry = DefaultSkills.registry(config);
         var game = new GameplayService(registry,xp,config,formula);
-        matrix.add("id,nome_pt,nome_en,tipo,ranks,recarga_s,duracao_config_s,disponivel,skill_ligada,pve,pvp,teto,multiplicador,permissao,configuracao");
-        pace.add("skill,perfil,nivel_inicial,acao,base_xp,acoes_h_simuladas,xp_h,nivel_30min,nivel_60min,min_proximo_nivel,min_ate_5_desde_1");
+        matrix.add("id,nome_pt,nome_en,tipo,ranks,recarga_s,duracao_config_s,disponivel,skill_ligada,pve,pvp,teto,multiplicador,permissao,configuracao,efeito,segundos_ao_liberar,segundos_no_marco");
+        pace.add("skill,perfil,nivel_inicial,acao,base_xp,acoes_h_simuladas,xp_h,nivel_30min,nivel_60min,min_proximo_nivel,min_ate_"+GOAL+"_desde_"+LEVEL[0]);
         actions.add("skill,tabela,acao,xp_ou_fator");
         formulas.add("parametro,valor");
         formula.values().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> formulas.add(e.getKey()+","+e.getValue()));
@@ -62,13 +64,20 @@ public class Audit {
                 matrix.add(String.join(",",a.id(),pt,en,a.type().name(),a.rankUnlockLevels().toString().replace(", ","|"),
                         ""+config.abilityCooldown(a).toSeconds(),""+rule.abilityDurationSeconds(),""+config.available(a,formula),
                         ""+rule.enabled(),""+rule.pve(),""+rule.pvp(),""+rule.levelCap(),rule.xpMultiplier().toPlainString(),
-                        "jogador / admin nivel 2","skill."+id.path()));
+                        "jogador / admin nivel 2","skill."+id.path(),
+                        "\"" + SkillCard.effect(a).replace("\"", "\"\"") + "\"",
+                        a.type()==AbilityType.ACTIVE ? ""+config.abilityDuration(a,a.unlockLevel(),formula).toSeconds() : "",
+                        a.type()==AbilityType.ACTIVE ? ""+config.abilityDuration(a,RETRO ? 1000 : 100,formula).toSeconds() : ""));
             }
             tables(xp,id);
             var scenario = scenario(id,game);
+            double direct = switch (id.path()) {
+                case "swords", "axes", "unarmed", "maces", "spears", "tridents" -> config.directPveXpMultiplier().doubleValue();
+                default -> 1;
+            };
             for (int i=0;i<3;i++) {
                 int count = new int[]{scenario.beginner,scenario.intermediate,scenario.veteran}[i];
-                double unit = rule.enabled() && rule.pve() ? scenario.xp*rule.xpMultiplier().doubleValue()*config.globalXpMultiplier().doubleValue() : 0;
+                double unit = rule.enabled() && rule.pve() ? scenario.xp*direct*rule.xpMultiplier().doubleValue()*config.globalXpMultiplier().doubleValue() : 0;
                 double hourly = unit*count;
                 String prefix = String.join(",",id.path(),PROFILES[i],""+LEVEL[i],scenario.action,""+scenario.xp,""+count);
                 if (hourly<=0 || SkillRelationships.isChild(id)) {
@@ -80,7 +89,7 @@ public class Audit {
                 int half = def.curve().levelAt(start.add(BigDecimal.valueOf(unit*(count/2))),def.maxLevel());
                 int end = def.curve().levelAt(start.add(BigDecimal.valueOf(hourly)),def.maxLevel());
                 var nextMin = LEVEL[i]>=def.maxLevel() ? "NA" : "%.2f".formatted(60*Math.ceil(next.doubleValue()/unit)/count);
-                var fiveMin = def.maxLevel()<5 ? "NA" : "%.2f".formatted(60*Math.ceil(def.curve().totalXpForLevel(5).doubleValue()/unit)/count);
+                var fiveMin = def.maxLevel()<GOAL ? "NA" : "%.2f".formatted(60*Math.ceil(def.curve().totalXpForLevel(GOAL).doubleValue()/unit)/count);
                 pace.add(prefix+",%.2f,%d,%d,%s,%s".formatted(hourly,half,end,nextMin,fiveMin));
             }
         }
@@ -88,6 +97,19 @@ public class Audit {
         if (matrix.size()!=82 || ranks!=353 || pace.size()!=58) throw new AssertionError("catalog drift: "+ranks);
         Files.write(dir.resolve("matrix-81.csv"),matrix);
         Files.write(dir.resolve("progress-57.csv"),pace);
+        var rates = new ArrayList<String>();
+        rates.add("escala,nivel_alvo,xp_alvo,arma,vida_elegivel,zumbis_naturais_h,fator,xp_zumbi,xp_h,minutos,atingiu_em_60");
+        var swords = SkillId.parseUserInput("swords");
+        var goal = DefaultSkills.registry(config).get(swords).orElseThrow().curve().totalXpForLevel(GOAL);
+        var rule = config.rule(swords);
+        for (int count : new int[]{20,45,90}) for (int factor : new int[]{1,3,10}) {
+            double unit = !rule.enabled() || !rule.pve() ? 0 : scenario(swords, game).xp * factor
+                    * rule.xpMultiplier().doubleValue() * config.globalXpMultiplier().doubleValue();
+            var minutes = unit == 0 ? "NA" : "%.2f".formatted(Math.ceil(goal.doubleValue()/unit)*60/count);
+            rates.add("%s,%d,%s,ferro,20,%d,%d,%.4f,%.4f,%s,%s".formatted(RETRO?"retro":"standard",
+                    GOAL,goal,count,factor,unit,unit*count,minutes,unit*count >= goal.doubleValue()));
+        }
+        Files.write(dir.resolve("swords-control.csv"),rates);
         Files.write(dir.resolve("actions.csv"),actions);
         Files.write(dir.resolve("formulas.csv"),formulas);
         Files.writeString(dir.resolve("keys.properties"),DEFAULTS);

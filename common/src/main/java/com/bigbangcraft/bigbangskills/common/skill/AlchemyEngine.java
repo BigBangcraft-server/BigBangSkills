@@ -1,5 +1,7 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
+
 /** Pure Alchemy formulas; brewing inventory mutation remains loader-specific. */
 public final class AlchemyEngine {
     private static final double DEFAULT_LUCKY_MODIFIER = 4.0 / 3.0;
@@ -12,10 +14,7 @@ public final class AlchemyEngine {
     }
 
     public int concoctionsRank(int level) {
-        var unlocks = new int[]{0, 10, 20, 35, 50, 75, 90, 100};
-        var rank = 0;
-        for (var unlock : unlocks) if (level >= unlock) rank++;
-        return Math.min(8, rank);
+        return DefaultAbilityCatalog.rank("alchemy", "concoctions", level);
     }
 
     public int concoctionTier(String ingredientId) {

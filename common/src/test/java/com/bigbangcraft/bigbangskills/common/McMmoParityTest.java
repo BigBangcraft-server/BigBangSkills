@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.bigbangcraft.bigbangskills.common.progression.McMmoStandardLinearXpCurve;
 import com.bigbangcraft.bigbangskills.common.skill.DefaultSkills;
 import com.bigbangcraft.bigbangskills.common.config.SkillXpTables;
@@ -15,6 +16,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class McMmoParityTest {
+    @Test void everyRetroRankHasAnExactBoundary() {
+        var catalog = DefaultAbilityCatalog.all();
+        assertEquals(19, catalog.size());
+        var all = catalog.values().stream().flatMap(java.util.List::stream).toList();
+        assertEquals(81, all.size());
+        assertEquals(353, all.stream().mapToInt(a -> a.rankUnlockLevels().size()).sum());
+        for (var ability : all) {
+            int rank = 0;
+            for (int at : ability.rankUnlockLevels()) {
+                assertEquals(rank, ability.rankForLevel(at - 1), ability.id());
+                assertEquals(++rank, ability.rankForLevel(at), ability.id());
+                assertTrue(ability.rankForLevel(at + 1) >= rank);
+            }
+        }
+    }
+
     @Test void standardLinearBoundariesMatchReferenceFormula() {
         var curve = new McMmoStandardLinearXpCurve(1020, 20);
         assertEquals(BigDecimal.ZERO, curve.totalXpForLevel(1));

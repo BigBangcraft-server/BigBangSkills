@@ -14,6 +14,39 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProgressionTest {
     private static final SkillId MINING = SkillId.parse("bigbangskills:mining");
 
+    @Test void exactRetroBoundariesAndPower() {
+        var registry = DefaultSkills.registry();
+        var curve = registry.get(MINING).orElseThrow().curve();
+        var player = new PlayerProgress(UUID.randomUUID());
+        assertEquals(0, PowerLevelCalculator.power(player, registry));
+        var step = new BigDecimal("0.0001");
+        for (int n : new int[]{0,1,49,50,51,150,200,999,1000,1001,1050,Integer.MAX_VALUE}) {
+            var exact = new BigDecimal(n).multiply(new BigDecimal(n).multiply(BigDecimal.TEN).add(BigDecimal.valueOf(1010)));
+            assertEquals(exact, curve.totalXpForLevel(n));
+            assertEquals(n, curve.levelAt(exact, Integer.MAX_VALUE));
+            assertEquals(n, curve.levelAt(exact.add(step), Integer.MAX_VALUE));
+            if (n > 0) assertEquals(n - 1, curve.levelAt(exact.subtract(step), Integer.MAX_VALUE));
+            player.put(new SkillProgress(MINING, exact, n, 0));
+            player.refreshDerived();
+            assertEquals(n, PowerLevelCalculator.power(player, registry));
+            assertEquals(n/2, player.get(SkillId.parseUserInput("smelting")).level());
+        }
+        assertThrows(IllegalArgumentException.class, () -> curve.levelAt(step.negate(), Integer.MAX_VALUE));
+    }
+
+    @Test void previewPreservesXpAndShowsRecovery() {
+        var swords = SkillId.parseUserInput("swords");
+        var preview = RetroPreview.project(com.bigbangcraft.bigbangskills.common.config.SkillConfig.defaults(),
+                java.util.Map.of(swords, new BigDecimal("57200")));
+        assertEquals(21, preview.standardPower());
+        assertEquals(40, preview.retroPower());
+        var row = preview.rows().stream().filter(r -> r.skill().equals(swords)).findFirst().orElseThrow();
+        assertEquals(5, row.standard());
+        assertEquals(40, row.retro());
+        assertEquals(new BigDecimal("800"), row.progress());
+        assertEquals("18300", row.lostRanks().get("swords.serrated_strikes#1"));
+    }
+
     @Test void linearCurveConvertsBothDirections() {
         var curve = new LinearXpCurve(BigDecimal.valueOf(100), BigDecimal.valueOf(25));
         assertEquals(BigDecimal.ZERO, curve.totalXpForLevel(1));

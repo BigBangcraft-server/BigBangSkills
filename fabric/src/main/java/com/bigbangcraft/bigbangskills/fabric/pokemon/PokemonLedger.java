@@ -92,7 +92,7 @@ public final class PokemonLedger implements AutoCloseable {
         return execute(c -> {
             Map<PokemonSkill, Integer> xp = new EnumMap<>(PokemonSkill.class);
             for (var skill : PokemonSkill.values()) {
-                xp.put(skill, count(c, "SELECT coalesce(sum(xp), 0) FROM pokemon_action WHERE player=? AND skill=?",
+                xp.put(skill, count(c, "SELECT coalesce(sum(xp), 0) FROM pokemon_action WHERE player=? AND skill=? AND xp>0",
                         player.toString(), skill.id));
             }
             List<String> habitats = new ArrayList<>();
@@ -167,7 +167,7 @@ public final class PokemonLedger implements AutoCloseable {
                     player) > 0;
             case CAMP -> count(c, "SELECT count(*) FROM pokemon_action WHERE player=? AND skill='trainer' AND root=? AND xp>0",
                     player, root) == 1;
-            case PULSE -> count(c, "SELECT coalesce(sum(xp), 0) FROM pokemon_action WHERE player=? AND skill='hunter'",
+            case PULSE -> count(c, "SELECT coalesce(sum(xp), 0) FROM pokemon_action WHERE player=? AND skill='hunter' AND xp>0",
                     player) >= PokemonSkill.threshold(10);
         };
     }
@@ -207,7 +207,7 @@ public final class PokemonLedger implements AutoCloseable {
                         SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=? AND day=?
                         """, owner, skill, day.toString());
                 int total = count(c, """
-                        SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=?
+                        SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=? AND xp>0
                         """, owner, skill);
                 int room = Math.max(0, Math.min(720 - daily, PokemonSkill.MAX_XP - total));
                 int baseXp = Math.max(0, Math.min(award.amount(), room));
@@ -347,6 +347,8 @@ public final class PokemonLedger implements AutoCloseable {
                     statement.execute("""
                             CREATE INDEX IF NOT EXISTS pokemon_profile ON pokemon_action(player,skill,day,species,biome)
                             """);
+                    // Zero-XP receipts still enforce replay/ownership. Only positive XP counts toward time and totals.
+                    statement.execute("CREATE INDEX IF NOT EXISTS pokemon_recent ON pokemon_action(player,skill,stamp,xp) WHERE xp>0");
                     statement.execute("CREATE INDEX IF NOT EXISTS pokemon_subject ON pokemon_action(subject,skill)");
                     statement.execute("""
                             CREATE TABLE IF NOT EXISTS pokemon_effect(

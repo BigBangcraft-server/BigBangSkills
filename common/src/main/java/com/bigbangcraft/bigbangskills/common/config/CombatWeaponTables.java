@@ -34,5 +34,13 @@ public final class CombatWeaponTables {
         }
     }
 
-    public SkillId skillFor(String itemId) { return mappings.get(itemId); }
+    private static final SkillId SPEARS = SkillId.parse("bigbangskills:spears");
+
+    public SkillId skillFor(String itemId) {
+        var configured = mappings.get(itemId);
+        if (configured != null) return configured;
+        // A substring also matches unrelated names such as cobblemon:aspear_berry.
+        return itemId.endsWith(":spear") || itemId.endsWith("_spear")
+                || itemId.endsWith("-spear") || itemId.endsWith("/spear") ? SPEARS : null;
+    }
 }

@@ -1,6 +1,11 @@
 package com.bigbangcraft.bigbangskills.neoforge;
 
+import com.bigbangcraft.bigbangskills.platform.CombatWeapons;
+import com.bigbangcraft.bigbangskills.platform.HerbalismActions;
+import com.bigbangcraft.bigbangskills.platform.ArrowOrigin;
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.platform.ClassicGate;
+import com.bigbangcraft.bigbangskills.platform.CombatEffects;
 import com.bigbangcraft.bigbangskills.platform.SkillsMenu;
 import com.bigbangcraft.bigbangskills.platform.SkillCommands;
 import com.bigbangcraft.bigbangskills.neoforge.mixin.AnvilAccess;
@@ -71,12 +76,7 @@ import net.minecraft.world.level.block.BrewingStandBlock;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.PickaxeItem;
-import net.minecraft.world.item.AxeItem;
-import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
-import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.item.TridentItem;
-import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -124,7 +124,6 @@ import java.util.concurrent.Executors;
 public final class NeoForgeBootstrap {
     private static final ThreadLocal<net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity> CURRENT_SMELTING_FURNACE = new ThreadLocal<>();
     private static volatile NeoForgeBootstrap INSTANCE;
-    private static final ThreadLocal<Boolean> COMBAT_AREA = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<java.util.Deque<PendingCombat>> PENDING_COMBAT = ThreadLocal.withInitial(java.util.ArrayDeque::new);
     private static final TagKey<Block> MINING = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("bigbangskills", "mining_ores"));
     private static final TagKey<Block> WOODCUTTING = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("bigbangskills", "woodcutting_logs"));
@@ -144,10 +143,12 @@ public final class NeoForgeBootstrap {
     private final TamingEngine taming;
     private final TamingSummonTables tamingSummons;
     private final AlchemyConcoctionTables alchemyConcoctions;
-    private final CombatWeaponTables combatWeapons;
+    private final CombatWeapons combatWeapons;
     private final AcrobaticsEngine acrobatics;
     private final com.bigbangcraft.bigbangskills.common.skill.ExcavationTreasureEngine excavationTreasures;
     private final HerbalismEngine herbalism;
+    private final HerbalismActions plants;
+    private final AbilityActivation preparation;
     private BlockProvenanceService provenance;
     private PlayerProgressService progress;
     private record BreakAttempt(UUID actor, BlockKey key) {}
@@ -158,7 +159,7 @@ public final class NeoForgeBootstrap {
     private final Map<String, Long> hopperAlchemyTransfers = new ConcurrentHashMap<>();
     private final Map<String, UUID> smeltingOwners = new ConcurrentHashMap<>();
     private final Map<String, FurnaceOutput> smeltingOutputs = new ConcurrentHashMap<>();
-    private final Map<UUID, RuptureState> ruptures = new ConcurrentHashMap<>();
+    private final CombatEffects combatEffects;
     private final Map<UUID, SummonedPet> summonedPets = new ConcurrentHashMap<>();
     // ponytail: weak keys bound target-shake history without a cleanup scheduler; replace if async hooks are added.
     private final Map<UUID, Integer> shakenTargets = new java.util.WeakHashMap<>();
@@ -183,13 +184,18 @@ public final class NeoForgeBootstrap {
         itemTables = SkillItemTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "salvage.properties"));
         excavationTreasures = com.bigbangcraft.bigbangskills.common.skill.ExcavationTreasureEngine.loadOrCreate(Path.of("config", "bigbangskills", "skills", "excavation-treasures.properties"));
         herbalism = new HerbalismEngine(HerbalismTreasureTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "herbalism-treasures.properties")).all());
+        plants = new HerbalismActions(skillConfig, formulas, herbalism);
         gameplay = new GameplayService(skills, SkillXpTables.loadOrCreate(Path.of("config", "bigbangskills", "skills")), skillConfig, formulas,
                 DiminishedReturnsConfig.loadOrCreate(Path.of("config", "bigbangskills", "diminished-returns.properties")));
         combat = new CombatSkillEngine(formulas, skillConfig);
+        combatEffects = new CombatEffects(combat, skillConfig, formulas);
         taming = new TamingEngine(formulas, java.util.concurrent.ThreadLocalRandom.current()::nextDouble);
         tamingSummons = TamingSummonTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "taming-summons.properties"));
         alchemyConcoctions = AlchemyConcoctionTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "alchemy-concoctions.properties"));
-        combatWeapons = CombatWeaponTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "combat-weapons.properties"));
+        combatWeapons = new CombatWeapons(
+                CombatWeaponTables.loadOrCreate(Path.of("config", "bigbangskills", "skills", "combat-weapons.properties")),
+                formulas.value("combat.unarmed.items_as_unarmed") > 0);
+        preparation = new AbilityActivation(combatWeapons);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(this::onServerStopped);
@@ -472,19 +478,16 @@ public final class NeoForgeBootstrap {
         var instance = INSTANCE;
         if (instance != null && arrow.getOwner() instanceof ServerPlayer shooter
                 && arrow.level() instanceof net.minecraft.server.level.ServerLevel) {
-            instance.arrowOrigins.computeIfAbsent(arrow.getUUID(), ignored -> new ArrowOrigin(arrow.position(),
-                    arrow.level().getGameTime() + 2400, arrow.getDeltaMovement().length() / 3.0, ClassicGate.allows(shooter, arrow)));
+            instance.arrowOrigins.computeIfAbsent(arrow.getUUID(), ignored -> ArrowOrigin.capture(arrow, shooter));
         }
     }
 
     private record FurnaceOutput(String item, int count) {}
-    private record ArrowOrigin(net.minecraft.world.phys.Vec3 position, long expiresAt, double force, boolean allowed) {}
-
     private static boolean blockedShot(Entity direct) {
         if (!(direct instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow)
                 || !(arrow.getOwner() instanceof ServerPlayer)) return false;
         var origin = INSTANCE == null ? null : INSTANCE.arrowOrigins.get(arrow.getUUID());
-        return origin == null || !origin.allowed();
+        return origin == null || !origin.valid(arrow);
     }
     private record PendingCombat(ServerPlayer attacker, LivingEntity target, net.minecraft.world.damagesource.DamageSource source,
                                  CombatReceipt receipt, DirectAttack hit) {}
@@ -493,10 +496,24 @@ public final class NeoForgeBootstrap {
         return world.dimension().location() + ":" + pos.asLong();
     }
 
+    public static void miningAction(ServerPlayer player, net.minecraft.core.BlockPos pos, boolean start) {
+        var instance = INSTANCE;
+        if (instance == null) return;
+        var preparation = instance.preparation;
+        preparation.stopBreaking(player.getUUID());
+        if (!start || !preparation.interested(player, instance.abilities)) return;
+        var tracker = instance.provenance;
+        if (tracker == null || !tracker.reliable() || tracker.wasPlaced(
+                new BlockKey(worldId(player.level()), pos.getX(), pos.getY(), pos.getZ()))) return;
+        preparation.startBreaking(player, pos, instance.gameplay, instance.progress, instance.skillConfig, instance.formulas, instance.abilities);
+    }
+
     public static void recordTeleport(ServerPlayer player, net.minecraft.server.level.ServerLevel level, double x, double y, double z) {
         var instance = INSTANCE;
         if (instance != null && (player.level().dimension() != level.dimension() || player.position().distanceToSqr(x, y, z) > 0.000001)
-                && instance.formulas.value("acrobatics.xp_after_teleport_cooldown_seconds") > 0) {
+                ) {
+            instance.preparation.clear(player.getUUID());
+            if (instance.formulas.value("acrobatics.xp_after_teleport_cooldown_seconds") <= 0) return;
             instance.acrobaticsTeleportCooldowns.put(player.getUUID(), System.currentTimeMillis() + (long) (instance.formulas.value("acrobatics.xp_after_teleport_cooldown_seconds") * 1000));
         }
     }
@@ -554,6 +571,8 @@ public final class NeoForgeBootstrap {
             pendingRepairs.remove(id);
             pendingSalvages.remove(id);
             abilities.clear(id);
+            preparation.clear(id);
+            acrobatics.clear(id);
             acrobaticsTeleportCooldowns.remove(id);
             if (progress != null) progress.unload(id);
         });
@@ -562,7 +581,7 @@ public final class NeoForgeBootstrap {
     private void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
         if (event.isCanceled() || !(event.getEntity() instanceof ServerPlayer player)) return;
         var state = event.getPlacedBlock();
-        if (trackedSkillBlock(state) && !(state.is(BlockTags.CROPS) && !herbalismMature(state))) {
+        if (trackedSkillBlock(state) && !(state.is(BlockTags.CROPS) && !HerbalismActions.mature(state))) {
             var pos = event.getPos();
             if (provenance != null) provenance.markPlaced(new BlockKey(worldId(player), pos.getX(), pos.getY(), pos.getZ()));
         }
@@ -588,13 +607,17 @@ public final class NeoForgeBootstrap {
                 || (player.getMainHandItem().getItem() instanceof net.minecraft.world.item.ShovelItem
                 && gameplay.hasBlockXp(SkillId.parse("bigbangskills:excavation"), blockId)));
         var herbalism = !wood && !mining && !excavation && (state.is(BlockTags.FLOWERS) || state.is(BlockTags.CROPS)
-                || gameplay.hasBlockXp(SkillId.parse("bigbangskills:herbalism"), blockId)) && herbalismMature(state);
+                || gameplay.hasBlockXp(SkillId.parse("bigbangskills:herbalism"), blockId)) && HerbalismActions.mature(state);
         var abilityActive = (mining && abilities.isActive(player.getUUID(), "bigbangskills:mining.super_breaker", Instant.now()))
                 || (wood && abilities.isActive(player.getUUID(), "bigbangskills:woodcutting.tree_feller", Instant.now()))
                 || (excavation && abilities.isActive(player.getUUID(), "bigbangskills:excavation.giga_drill_breaker", Instant.now()))
                 || (herbalism && abilities.isActive(player.getUUID(), "bigbangskills:herbalism.green_terra", Instant.now()));
-        var action = new BlockBreakAction(player.getUUID(), state.getBlock().builtInRegistryHolder().key().location().toString(), player.level().dimension().location().toString(), mining, wood, true, event.isCanceled(), tracker != null && tracker.wasPlaced(key), tracker != null && tracker.reliable(), hasSilkTouch(player.getMainHandItem()), abilityActive, excavation, herbalism, player.getVehicle() != null);
-        breakAttempts.put(new BreakAttempt(player.getUUID(), key), new PendingBreak(action, state, ClassicGate.allows(player, player.level(), pos)));
+        var activity = BlockBreakAction.Activity.classify(wood, mining, excavation, herbalism);
+        var origin = BlockBreakAction.Origin.from(tracker != null && tracker.reliable(), tracker != null && tracker.wasPlaced(key));
+        var action = BlockBreakAction.playerBreak(player.getUUID(), blockId, player.level().dimension().location().toString(),
+                activity, origin, event.isCanceled(), hasSilkTouch(player.getMainHandItem()), abilityActive, player.getVehicle() != null);
+        breakAttempts.put(new BreakAttempt(player.getUUID(), key), new PendingBreak(action, state, ClassicGate.allows(player, player.level(), pos)
+                && ClassicGate.hasBuildingAccess(player)));
     }
 
     private void onBlockDrops(BlockDropsEvent event) {
@@ -610,7 +633,9 @@ public final class NeoForgeBootstrap {
         tracker.clear(key);
         if (player.isCreative() || player.isSpectator()
                 || player instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
-        if (!attempt.authorized() || !ClassicGate.allows(player, player.level(), pos)) return;
+        if (!attempt.authorized() || !ClassicGate.allows(player, player.level(), pos)
+                || !ClassicGate.hasBuildingAccess(player)) return;
+        action = preparation.confirmBreak(player, action, gameplay, progress, skillConfig, formulas, abilities);
         var result = progress == null ? null : progress.blockBreak(action);
         if (result != null && result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(player, feedback));
         else if (result != null && "profile_loading_queued".equals(result.reason())) {
@@ -633,10 +658,10 @@ public final class NeoForgeBootstrap {
             }
         }
         if (effect != null && effect.chainBreaks() > 0) chainBreak(player, pos, event.getState(), effect);
-        var active = effect != null && effect.chainBreaks() == 8 && effect.chainSameType();
-        if (result.skillId().path().equals("excavation")) addExcavationTreasures(player, event.getState(), active, drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
+        int rolls = effect == null ? 0 : effect.treasureRolls();
+        if (result.skillId().path().equals("excavation")) addExcavationTreasures(player, event.getState(), rolls, drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
         if (result.skillId().path().equals("herbalism")) addHerbalismTreasure(player, event.getState(), drop -> event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(event.getLevel(), pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, drop)));
-        if (result.skillId().path().equals("herbalism")) event.getLevel().getServer().execute(() -> replantHerbalism(player, event.getState(), pos, event.getLevel()));
+        if (result.skillId().path().equals("herbalism")) event.getLevel().getServer().execute(() -> plants.replantHerbalism(player, event.getState(), pos, event.getLevel(), progress));
     }
 
     private void onExplosionDetonate(ExplosionEvent.Detonate event) {
@@ -669,7 +694,7 @@ public final class NeoForgeBootstrap {
         if (!(eventLevel instanceof net.minecraft.server.level.ServerLevel level)
                 || !(explosion.getDirectSourceEntity() instanceof net.minecraft.world.entity.item.PrimedTnt tnt)
                 || tnt.level() != level || player.serverLevel() != level) return false;
-        if (!ClassicGate.allows(player, tnt)) return false;
+        if (!ClassicGate.allows(player, tnt) || !ClassicGate.hasBuildingAccess(player)) return false;
         for (var pos : explosion.getToBlow()) if (!ClassicGate.area(level, pos)) return false;
         var xp = BigDecimal.ZERO;
         for (var pos : new java.util.ArrayList<>(explosion.getToBlow())) {
@@ -774,7 +799,7 @@ public final class NeoForgeBootstrap {
             }
         }
         var attacker = attacker(event.getSource());
-        if (attacker == null || !ClassicGate.allows(attacker) || progress == null || event.getEntity() == attacker || COMBAT_AREA.get()
+        if (attacker == null || !ClassicGate.allows(attacker) || progress == null || event.getEntity() == attacker || CombatEffects.secondaryDamage()
                 || attacker.isCreative() || attacker.isSpectator() || attacker instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
         // A sweep or synthetic direct hit has no primary sample. Preserve vanilla damage.
         if (event.getSource().getDirectEntity() == attacker && hit == null) return;
@@ -787,6 +812,8 @@ public final class NeoForgeBootstrap {
         var targetId = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
         var quality = armorQuality(event.getEntity());
         var baseXp = combatXp(event.getSource(), target, targetId, skill, pvp);
+        if (hit != null && event.getAmount() > 0 && baseXp.signum() > 0)
+            preparation.begin(attacker, skill, pvp, progress, skillConfig, formulas, abilities);
         var action = new CombatAction(attacker.getUUID(), skill,
                 BuiltInRegistries.ITEM.getKey(attacker.getMainHandItem().getItem()).toString(),
                 baseXp, event.getAmount(),
@@ -812,9 +839,10 @@ public final class NeoForgeBootstrap {
         if (!ClassicGate.damage(pending.target(), event.getSource()) || !ClassicGate.allows(attacker)) return;
         var resolution = pending.receipt().settle(combat, false, event.getNewDamage(), pending.target().getHealth());
         if (resolution == null) return;
+        if (!ArrowOrigin.claim(arrowOrigins, event.getSource().getDirectEntity(), pending.target())) return;
         var result = progress.award(resolution.award());
         if (!result.accepted()) return;
-        if (pending.target().isAlive()) applyCombatEffect(attacker, pending.target(), resolution.effect(), event.getSource(),
+        combatEffects.applyCombatEffect(progress, ownerOf(event.getSource().getEntity()) == attacker, attacker, pending.target(), resolution.effect(), event.getSource(),
                 event.getNewDamage(), skillConfig.rule(result.skillId()).pvp());
         notifications.recordXp(attacker.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(attacker, feedback));
     }
@@ -854,88 +882,6 @@ public final class NeoForgeBootstrap {
         arrow.setPos(point.x + normal.x() * .05, point.y + normal.y() * .05, point.z + normal.z() * .05);
         arrow.setDeltaMovement(reflected.scale(.75));
         return true;
-    }
-
-    private static void applyCombatEffect(ServerPlayer attacker, LivingEntity target, com.bigbangcraft.bigbangskills.common.skill.CombatEffect effect, net.minecraft.world.damagesource.DamageSource source, float damage, boolean skillPvp) {
-        if (!ClassicGate.allows(attacker, target)) return;
-        if (effect.aoeDamage() > 0 && !COMBAT_AREA.get()) {
-            COMBAT_AREA.set(true);
-            try {
-                target.level().getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(2.5), entity -> entity != target && entity != attacker && entity.isAlive() && ClassicGate.allows(attacker, entity)
-                                && CombatSkillEngine.secondaryTargetAllowed(entity instanceof ServerPlayer,
-                                skillPvp && attacker.level().getServer() != null && attacker.level().getServer().isPvpAllowed(),
-                                entity instanceof ServerPlayer player && player.isSpectator(), ownedBy(attacker, entity)))
-                        .stream().limit(areaTargetLimit(attacker)).forEach(entity -> entity.hurt(target.damageSources().playerAttack(attacker), (float) effect.aoeDamage()));
-            } finally {
-                COMBAT_AREA.set(false);
-            }
-        }
-        if (effect.daze()) {
-            target.addEffect(new MobEffectInstance(MobEffects.CONFUSION, effect.statusDurationTicks(), effect.statusAmplifier()));
-            if (target instanceof ServerPlayer victim) victim.setXRot(java.util.concurrent.ThreadLocalRandom.current().nextFloat() * 180.0F - 90.0F);
-        }
-        if (effect.cripple() && !target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN))
-            target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, effect.statusDurationTicks(), effect.statusAmplifier()));
-        if (effect.momentum()) attacker.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, effect.statusDurationTicks(), effect.statusAmplifier()));
-        var instance = INSTANCE;
-        if (effect.greaterImpact()) {
-            var strength = instance == null ? 1.5 : instance.formulas.value("combat.axes.greater_impact_knockback");
-            target.knockback(strength, target.getX() - attacker.getX(), target.getZ() - attacker.getZ());
-        }
-        if (effect.rupture() && effect.ruptureTickDamage() > 0 && instance != null && !(target instanceof ServerPlayer victim && victim.isBlocking())) {
-            instance.ruptures.compute(target.getUUID(), (id, current) -> {
-                if (current == null) return new RuptureState(attacker, target, effect.ruptureTickDamage(), effect.ruptureDurationTicks());
-                current.ticksRemaining = effect.ruptureDurationTicks();
-                current.damage = effect.ruptureTickDamage();
-                return current;
-            });
-        }
-        if (effect.armorDurabilityDamage() > 0) {
-            for (var slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-                var armor = target.getItemBySlot(slot);
-                if (!armor.isEmpty()) {
-                    var cap = (int) Math.ceil(armor.getMaxDamage() * (instance == null ? 20.0 : instance.formulas.value("combat.axes.armor_impact_max_percent")) / 100.0);
-                    armor.hurtAndBreak(Math.max(1, Math.min(effect.armorDurabilityDamage(), cap)), target, slot);
-                }
-            }
-        }
-        var runtime = INSTANCE;
-        var grip = target instanceof ServerPlayer victim && runtime != null && runtime.progress != null
-                && runtime.skillConfig.rule(SkillId.parse("bigbangskills:unarmed")).enabled()
-                && runtime.progress.progress(victim.getUUID()).map(runtime.combat::ironGrip).orElse(false);
-        if (effect.disarm() && !grip && target instanceof ServerPlayer victim && !victim.getMainHandItem().isEmpty()) {
-            var held = victim.getMainHandItem();
-            var drop = victim.drop(held, false);
-            if (drop != null && runtime != null && runtime.formulas.value("combat.unarmed.disarm_anti_theft") > 0) {
-                drop.addTag("bigbangskills_disarm_owner_" + victim.getUUID());
-            }
-            if (drop != null && victim.getMainHandItem() == held) victim.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-        }
-        if (ownerOf(source.getEntity()) == attacker && source.getEntity() instanceof LivingEntity pet) {
-            if (effect.fastFood() && pet.getHealth() < pet.getMaxHealth())
-                pet.setHealth(Math.min(pet.getMaxHealth(), pet.getHealth() + damage));
-            if (effect.pummel()) target.knockback(1.5, target.getX() - pet.getX(), target.getZ() - pet.getZ());
-        }
-        if (target instanceof ServerPlayer victim && source.getEntity() instanceof LivingEntity damager
-                && source.getDirectEntity() == damager && runtime != null && runtime.progress != null) {
-            var skill = SkillId.parse("bigbangskills:swords");
-            if (runtime.skillConfig.rule(skill).enabled()) {
-                var profile = runtime.progress.progress(victim.getUUID()).orElse(null);
-                var reflected = profile == null ? 0 : runtime.combat.counterAttackDamage(profile, damage);
-                if (reflected > 0) damager.hurt(victim.damageSources().generic(), (float) reflected);
-            }
-        }
-    }
-
-    private static boolean ownedBy(ServerPlayer player, LivingEntity entity) {
-        return entity instanceof net.minecraft.world.entity.TamableAnimal tame && tame.getOwner() == player
-                || entity instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse && horse.isTamed()
-                && player.getUUID().equals(horse.getOwnerUUID());
-    }
-
-    private static long areaTargetLimit(ServerPlayer attacker) {
-        var path = BuiltInRegistries.ITEM.getKey(attacker.getMainHandItem().getItem()).getPath();
-        return path.contains("netherite") ? 4 : path.contains("diamond") ? 3 : path.contains("iron") ? 2 : 1;
     }
 
     private static int armorQuality(LivingEntity entity) {
@@ -1219,7 +1165,9 @@ public final class NeoForgeBootstrap {
         var state = instance.progress.progress(player.getUUID()).flatMap(profile -> java.util.Optional.ofNullable(profile.get(skill))).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("fishing.ice_fishing")).findFirst().orElse(null);
         var pos = net.minecraft.core.BlockPos.containing(hook.getX(), hook.getY(), hook.getZ());
-        if (state == null || ability == null || state.level() < ability.unlockLevel() || !level.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.ICE)) return;
+        if (state == null || ability == null || state.level() < ability.unlockLevel()
+                || !instance.skillConfig.rule(skill).allowsCombat(false) || !level.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.ICE)
+                || !ClassicGate.hasBuildingAccess(player)) return;
         if (!level.getBlockState(pos.below(3)).is(net.minecraft.world.level.block.Blocks.WATER)) return;
         for (var x = -1; x <= 1; x++) for (var z = -1; z <= 1; z++) {
             var neighbor = pos.offset(x, 0, z);
@@ -1338,9 +1286,10 @@ public final class NeoForgeBootstrap {
         var skill = SkillId.parse("bigbangskills:taming");
         var profile = progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("taming.call_of_the_wild")).findFirst().orElse(null);
-        if (!skillConfig.rule(skill).enabled() || profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel() || !skillConfig.rule(skill).enabled()) return false;
+        if (!skillConfig.rule(skill).allowsCombat(false) || profile == null || ability == null || profile.get(skill) == null
+                || profile.get(skill).level() < ability.unlockLevel()) return false;
         var owned = world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, player.getBoundingBox().inflate(64), entity -> entity.getType() == type &&
-                ((entity instanceof net.minecraft.world.entity.TamableAnimal tame && tame.getOwner() == player) ||
+                ((entity instanceof net.minecraft.world.entity.TamableAnimal tame && player.getUUID().equals(tame.getOwnerUUID())) ||
                         (entity instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse && horse.isTamed() && player.getUUID().equals(horse.getOwnerUUID())))).size();
         if (owned >= recipe.ownerLimit()) return true;
         var pet = type.create(world);
@@ -1349,7 +1298,6 @@ public final class NeoForgeBootstrap {
             pet.discard();
             return true;
         }
-        player.getInventory().removeItem(new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(recipe.itemId())), recipe.itemCount()));
         pet.addTag("bigbangskills_cotw");
         if (formulas.value("taming.cotw_breeding_prevented") > 0) pet.addTag("bigbangskills_cotw_no_breed");
         pet.moveTo(player.getX(), player.getY(), player.getZ(), player.getYRot(), 0);
@@ -1361,7 +1309,10 @@ public final class NeoForgeBootstrap {
                     java.util.concurrent.ThreadLocalRandom.current().nextDouble(), formulas.value("taming.call_of_wild_min_horse_jump_strength"),
                     formulas.value("taming.call_of_wild_max_horse_jump_strength")));
         }
-        world.addFreshEntity(pet);
+        if (!world.addFreshEntity(pet)) return true;
+        // Inventory.removeItem(ItemStack) compares references. Debit the validated stack.
+        held.shrink(recipe.itemCount());
+        player.getInventory().setChanged();
         summonedPets.put(pet.getUUID(), new SummonedPet(player, pet, recipe.lifespanTicks()));
         awardActivity(player, skill, "call_of_the_wild", com.bigbangcraft.bigbangskills.api.XpSource.TAMING, false, true);
         return true;
@@ -1372,9 +1323,12 @@ public final class NeoForgeBootstrap {
         var skill = SkillId.parse("bigbangskills:unarmed");
         var profile = progress.progress(player.getUUID()).orElse(null);
         var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("unarmed.block_cracker")).findFirst().orElse(null);
-        if (!skillConfig.rule(skill).enabled() || profile == null || ability == null || profile.get(skill) == null || profile.get(skill).level() < ability.unlockLevel() || !skillConfig.rule(skill).enabled()) return false;
+        if (!skillConfig.rule(skill).allowsCombat(false) || profile == null || ability == null || profile.get(skill) == null
+                || profile.get(skill).level() < ability.unlockLevel() || !ClassicGate.hasBuildingAccess(player)) return false;
         var block = world.getBlockState(pos).getBlock();
-        var replacement = switch (BuiltInRegistries.BLOCK.getKey(block).getPath()) {
+        var key = BuiltInRegistries.BLOCK.getKey(block);
+        if (!"minecraft".equals(key.getNamespace())) return false;
+        var replacement = switch (key.getPath()) {
             case "stone_bricks" -> "cracked_stone_bricks";
             case "infested_stone_bricks" -> "infested_cracked_stone_bricks";
             case "deepslate_bricks" -> "cracked_deepslate_bricks";
@@ -1385,8 +1339,7 @@ public final class NeoForgeBootstrap {
         };
         if (replacement == null) return false;
         var cracked = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("minecraft", replacement));
-        if (cracked == null) return false;
-        world.setBlock(pos, cracked.defaultBlockState(), 3);
+        if (cracked == null || !world.setBlock(pos, cracked.defaultBlockState(), 3)) return false;
         awardActivity(player, skill, "block_cracker", com.bigbangcraft.bigbangskills.api.XpSource.INTEGRATION, false, true);
         return true;
     }
@@ -1425,7 +1378,7 @@ public final class NeoForgeBootstrap {
         if (event.getLevel().getBlockState(event.getPos()).getBlock() instanceof AbstractFurnaceBlock) recordSmeltingOwner(event.getPos(), event.getLevel(), player);
         if (event.getLevel().getBlockState(event.getPos()).getBlock() instanceof BrewingStandBlock) recordBrewingOwner(event.getPos(), event.getLevel(), player);
         if (!ClassicGate.allows(player, event.getLevel(), event.getPos())) return;
-        if (herbalismInteraction(player, event.getItemStack(), event.getPos(), event.getLevel())) { event.setCanceled(true); return; }
+        if (plants.convert(player, event.getItemStack(), event.getPos(), event.getLevel(), progress, abilities)) { event.setCanceled(true); return; }
         var blockId = BuiltInRegistries.BLOCK.getKey(event.getLevel().getBlockState(event.getPos()).getBlock()).toString();
         if (blockId.equals(formulas.repairAnvilBlock()) && repair(player, event.getItemStack(), event.getPos(), event.getHand())) { event.setCanceled(true); return; }
         if (!blockId.equals(formulas.salvageAnvilBlock())) return;
@@ -1439,7 +1392,7 @@ public final class NeoForgeBootstrap {
         if (profile == null) return;
         if (!confirmSalvage(player, event.getPos(), event.getHand())) return;
         var result = salvage.resolve(profile, itemId, stack.getDamageValue(), stack.getMaxDamage(), rule, stack.isEnchanted());
-        if (!result.accepted()) { if (formulas.value("salvage.messages_enabled") > 0) SkillChat.bar(player, ChatFormatting.RED, "salvage." + result.reason(), rule.minimumLevel()); return; }
+        if (!result.accepted()) { if (formulas.value("salvage.messages_enabled") > 0) SkillChat.bar(player, ChatFormatting.RED, "salvage." + result.reason(), Math.max(rule.minimumLevel(), 1)); return; }
         var material = BuiltInRegistries.ITEM.get(ResourceLocation.parse(rule.resultId()));
         if (material == null || material == net.minecraft.world.item.Items.AIR) return;
         var arcaneBooks = arcaneSalvageDrops(stack, profile);
@@ -1540,6 +1493,8 @@ public final class NeoForgeBootstrap {
         if (!(event.getEntity() instanceof ServerPlayer player) || progress == null) return;
         var profile = progress.progress(player.getUUID()).orElse(null);
         if (profile == null) return;
+        var rule = skillConfig.rule(SkillId.parseUserInput("acrobatics"));
+        if (!rule.enabled() || !rule.pve() || player.isCreative() || player.isSpectator()) return;
         var effect = acrobatics.resolve(profile, event.getDistance(), player.isCrouching(), player.getHealth());
         var skill = SkillId.parse("bigbangskills:acrobatics");
         var xpAction = effect.rollTriggered() ? "roll" : "fall";
@@ -1547,13 +1502,15 @@ public final class NeoForgeBootstrap {
                 .multiply(BigDecimal.valueOf(Math.min(20, Math.max(0, event.getDistance() - 3))));
         if (hasFeatherFalling(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET))) amount = amount.multiply(gameplay.xpForAction(skill, "featherfall_multiplier"));
         var cooldown = acrobaticsTeleportCooldowns.computeIfPresent(player.getUUID(), (id, until) -> until > System.currentTimeMillis() ? until : null);
-        var result = cooldown == null ? progress.award(new SkillAwardAction(player.getUUID(), skill, amount,
+        boolean eligible = cooldown == null && acrobatics.eligibleLanding(player.getUUID(),
+                player.level().dimension().location().toString(), player.blockPosition().asLong(), player.level().getGameTime());
+        var result = eligible ? progress.award(new SkillAwardAction(player.getUUID(), skill, amount,
                 com.bigbangcraft.bigbangskills.api.XpSource.FALL, "fall", ProgressionScope.server("default"), true, false, false, true)) : null;
         if (result != null && result.accepted()) {
             notifications.recordXp(player.getUUID(), skill, result.amount(), result.previousLevel(), result.currentLevel(), Instant.now())
                     .forEach(feedback -> SkillChat.feedback(player, feedback));
-            if (effect.rollTriggered()) event.setDamageMultiplier(event.getDamageMultiplier() * (float) effect.damageMultiplier());
         }
+        if (effect.rollTriggered()) event.setDamageMultiplier(event.getDamageMultiplier() * (float) effect.damageMultiplier());
     }
 
     private void awardActivity(ServerPlayer player, SkillId skill, String action, com.bigbangcraft.bigbangskills.api.XpSource source, boolean pvp, boolean pve) {
@@ -1568,7 +1525,7 @@ public final class NeoForgeBootstrap {
         if (result.accepted()) notifications.recordXp(player.getUUID(), result.skillId(), result.amount(), result.previousLevel(), result.currentLevel(), Instant.now()).forEach(feedback -> SkillChat.feedback(player, feedback));
     }
 
-    private void addExcavationTreasures(ServerPlayer player, BlockState state, boolean abilityActive, java.util.function.Consumer<ItemStack> drops) {
+    private void addExcavationTreasures(ServerPlayer player, BlockState state, int rolls, java.util.function.Consumer<ItemStack> drops) {
         if (!state.is(BlockTags.MINEABLE_WITH_SHOVEL) || progress == null) return;
         var skill = SkillId.parse("bigbangskills:excavation");
         var profile = progress.progress(player.getUUID()).orElse(null);
@@ -1577,7 +1534,7 @@ public final class NeoForgeBootstrap {
         var stateProgress = profile == null ? null : profile.get(skill);
         if (stateProgress == null || ability == null || !skillConfig.rule(skill).enabled()) return;
         var blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        for (var reward : excavationTreasures.roll(blockId, stateProgress.level(), stateProgress.level() >= ability.unlockLevel(), abilityActive, java.util.concurrent.ThreadLocalRandom.current()::nextDouble)) {
+        for (var reward : excavationTreasures.roll(blockId, stateProgress.level(), stateProgress.level() >= ability.unlockLevel(), rolls, java.util.concurrent.ThreadLocalRandom.current()::nextDouble)) {
             var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(reward.itemId()));
             if (item == null || item == net.minecraft.world.item.Items.AIR) continue;
             drops.accept(new ItemStack(item, reward.amount()));
@@ -1601,70 +1558,6 @@ public final class NeoForgeBootstrap {
         });
     }
 
-    private void replantHerbalism(ServerPlayer player, BlockState state, net.minecraft.core.BlockPos pos, net.minecraft.server.level.ServerLevel world) {
-        if (!ClassicGate.allows(player, world, pos)) return;
-        if (progress == null || (formulas.value("herbalism.prevent_afk_leveling") > 0 && player.getVehicle() != null) || !herbalismMature(state)) return;
-        var crop = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        var replantKey = switch (crop) {
-            case "wheat", "carrots", "potatoes", "beetroots", "nether_wart", "cocoa", "sweet_berry_bush" -> "herbalism.replant_" + crop;
-            default -> null;
-        };
-        if (replantKey == null || formulas.value(replantKey) <= 0) return;
-        var skill = SkillId.parse("bigbangskills:herbalism");
-        var profile = progress.progress(player.getUUID()).orElse(null);
-        var current = profile == null ? null : profile.get(skill);
-        var ability = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("herbalism.green_thumb")).findFirst().orElse(null);
-        var property = state.getBlock().getStateDefinition().getProperty("age");
-        if (current == null || ability == null || property == null || !(property instanceof net.minecraft.world.level.block.state.properties.IntegerProperty age) || current.level() < ability.unlockLevel() || java.util.concurrent.ThreadLocalRandom.current().nextDouble() >= herbalism.greenThumbChance(current.level(), formulas.value("herbalism.green_thumb_max_percent"), (int) formulas.value("herbalism.green_thumb_max_level")) / 100.0) return;
-        var seed = switch (crop) {
-            case "wheat" -> net.minecraft.world.item.Items.WHEAT_SEEDS;
-            case "carrots" -> net.minecraft.world.item.Items.CARROT;
-            case "potatoes" -> net.minecraft.world.item.Items.POTATO;
-            case "beetroots" -> net.minecraft.world.item.Items.BEETROOT_SEEDS;
-            case "nether_wart" -> net.minecraft.world.item.Items.NETHER_WART;
-            case "cocoa" -> net.minecraft.world.item.Items.COCOA_BEANS;
-            case "sweet_berry_bush" -> net.minecraft.world.item.Items.SWEET_BERRIES;
-            default -> null;
-        };
-        if (seed == null || player.getInventory().countItem(seed) == 0 || !world.getBlockState(pos).isAir()) return;
-        player.getInventory().removeItem(new ItemStack(seed, 1));
-        world.setBlock(pos, state.setValue(age, 0), 3);
-        if (provenance != null) provenance.markPlaced(new BlockKey(worldId(world), pos.getX(), pos.getY(), pos.getZ()));
-    }
-
-    private boolean herbalismInteraction(ServerPlayer player, ItemStack item, net.minecraft.core.BlockPos pos, net.minecraft.world.level.Level world) {
-        if (progress == null) return false;
-        var skill = SkillId.parse("bigbangskills:herbalism");
-        var profile = progress.progress(player.getUUID()).orElse(null);
-        var state = world.getBlockState(pos);
-        var blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        var level = profile == null || profile.get(skill) == null ? 0 : profile.get(skill).level();
-        if (!skillConfig.rule(skill).enabled()) return false;
-        java.util.function.DoubleSupplier random = java.util.concurrent.ThreadLocalRandom.current()::nextDouble;
-        var green = herbalism.greenTerraConversion(blockId);
-        var shroom = herbalism.shroomThumbConversion(blockId);
-        var greenAbility = abilities.isActive(player.getUUID(), "bigbangskills:herbalism.green_terra", Instant.now());
-        var greenThumb = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("herbalism.green_thumb")).findFirst().orElse(null);
-        var shroomAbility = DefaultAbilityCatalog.all().getOrDefault(skill, java.util.List.of()).stream().filter(value -> value.id().equals("herbalism.shroom_thumb")).findFirst().orElse(null);
-        if (greenAbility && green.isPresent() && item.is(net.minecraft.world.item.Items.WHEAT_SEEDS) && random.getAsDouble() < herbalism.greenThumbChance(level, formulas.value("herbalism.green_thumb_max_percent"), (int) formulas.value("herbalism.green_thumb_max_level")) / 100.0) {
-            item.shrink(1);
-            world.setBlock(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse(green.get())).defaultBlockState(), 3);
-            return true;
-        }
-        if (greenThumb != null && level >= greenThumb.unlockLevel() && green.isPresent() && item.is(net.minecraft.world.item.Items.WHEAT_SEEDS) && random.getAsDouble() < herbalism.greenThumbChance(level, formulas.value("herbalism.green_thumb_max_percent"), (int) formulas.value("herbalism.green_thumb_max_level")) / 100.0) {
-            item.shrink(1);
-            world.setBlock(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse(green.get())).defaultBlockState(), 3);
-            return true;
-        }
-        if (shroomAbility != null && level >= shroomAbility.unlockLevel() && shroom.isPresent() && (item.is(net.minecraft.world.item.Items.BROWN_MUSHROOM) || item.is(net.minecraft.world.item.Items.RED_MUSHROOM)) && player.getInventory().countItem(net.minecraft.world.item.Items.BROWN_MUSHROOM) > 0 && player.getInventory().countItem(net.minecraft.world.item.Items.RED_MUSHROOM) > 0 && random.getAsDouble() < herbalism.shroomThumbChance(level, formulas.value("herbalism.shroom_thumb_max_percent"), (int) formulas.value("herbalism.shroom_thumb_max_level")) / 100.0) {
-            player.getInventory().removeItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BROWN_MUSHROOM, 1));
-            player.getInventory().removeItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.RED_MUSHROOM, 1));
-            world.setBlock(pos, BuiltInRegistries.BLOCK.get(ResourceLocation.parse(shroom.get())).defaultBlockState(), 3);
-            return true;
-        }
-        return false;
-    }
-
     private boolean abilityActive(ServerPlayer player, SkillId skill) {
         return switch (skill.path()) {
             case "axes" -> abilities.isActive(player.getUUID(), "bigbangskills:axes.skull_splitter", Instant.now());
@@ -1674,45 +1567,24 @@ public final class NeoForgeBootstrap {
         };
     }
 
-    private SkillId combatSkill(ItemStack stack) {
-        if (stack.isEmpty()) return SkillId.parse("bigbangskills:unarmed");
-        if (stack.getItem() instanceof BowItem) return SkillId.parse("bigbangskills:archery");
-        if (stack.getItem() instanceof CrossbowItem) return SkillId.parse("bigbangskills:crossbows");
-        if (stack.getItem() instanceof TridentItem) return SkillId.parse("bigbangskills:tridents");
-        if (stack.getItem() instanceof MaceItem) return SkillId.parse("bigbangskills:maces");
-        if (stack.getItem() instanceof AxeItem) return SkillId.parse("bigbangskills:axes");
-        if (stack.getItem() instanceof SwordItem) return SkillId.parse("bigbangskills:swords");
-        var id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        var configured = id.contains("spear") ? SkillId.parse("bigbangskills:spears") : combatWeapons.skillFor(id);
-        return configured != null ? configured : formulas.value("combat.unarmed.items_as_unarmed") > 0 ? SkillId.parse("bigbangskills:unarmed") : null;
-    }
-
     private SkillId combatSkill(net.minecraft.world.damagesource.DamageSource source, ServerPlayer owner) {
         if (ownerOf(source.getEntity()) == owner) return SkillId.parse("bigbangskills:taming");
         if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.ThrownTrident) return SkillId.parse("bigbangskills:tridents");
         if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow) {
-            return arrow.getWeaponItem() != null && arrow.getWeaponItem().getItem() instanceof CrossbowItem
+            var origin = arrowOrigins.get(arrow.getUUID());
+            if (origin == null || !origin.valid(arrow)) return null;
+            return origin.crossbow()
                     ? SkillId.parse("bigbangskills:crossbows")
                     : SkillId.parse("bigbangskills:archery");
         }
-        return combatSkill(owner.getMainHandItem());
+        return combatWeapons.held(owner.getMainHandItem());
     }
 
     private BigDecimal combatXp(net.minecraft.world.damagesource.DamageSource source, LivingEntity target, String targetId, SkillId skill, boolean pvp) {
-        if (target.getTags().contains("bigbangskills_cotw")) return BigDecimal.ZERO;
-        var xp = gameplay.combatXp(targetId, pvp);
-        var tamed = target instanceof net.minecraft.world.entity.TamableAnimal tame && tame.isTame()
-                || target instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse && horse.isTamed();
-        xp = combat.tamedCombatXp(xp, tamed);
-        xp = combat.spawnedCombatXp(xp, target.getTags().contains("bigbangskills_spawner_mob"),
-                target.getTags().contains("bigbangskills_egg_mob"), target.getTags().contains("bigbangskills_nether_portal_mob"),
-                target.getTags().contains("bigbangskills_bred_mob"));
-        if (skill.path().equals("archery") && source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow) {
-            var origin = arrowOrigins.get(arrow.getUUID());
-            if (origin != null) xp = xp.multiply(BigDecimal.valueOf(combat.archeryDistanceXpMultiplier(origin.position().distanceTo(target.position()))
-                    * combat.archeryForceXpMultiplier(origin.force())));
-        }
-        return xp;
+        var origin = source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow
+                ? arrowOrigins.get(arrow.getUUID()) : null;
+        var shot = origin == null ? null : new CombatSkillEngine.Shot(origin.position().distanceTo(target.position()), origin.force());
+        return combat.baseXp(gameplay, skill, CombatEffects.target(target, targetId, pvp), shot);
     }
 
     private static ServerPlayer attacker(net.minecraft.world.damagesource.DamageSource source) {
@@ -1738,12 +1610,12 @@ public final class NeoForgeBootstrap {
         var skillsCommand = Commands.literal("skills")
                 .executes(context -> {
                     var player = context.getSource().getPlayerOrException();
-                    return new SkillsMenu(player, progress, skills, skillConfig, formulas, abilities,
+                    return new SkillsMenu(player, progress, skills, skillConfig, formulas, abilities, preparation,
                             null).open();
                 });
         skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"), true)))));
-        new SkillCommands(() -> progress, () -> abilities, skills, skillConfig, formulas).register(dispatcher, skillsCommand);
+        new SkillCommands(() -> progress, () -> abilities, skills, skillConfig, formulas, preparation).register(dispatcher, skillsCommand);
         dispatcher.register(adminCommands());
     }
 
@@ -1752,7 +1624,7 @@ public final class NeoForgeBootstrap {
         root.then(Commands.literal("status").executes(context -> sendStatus(context.getSource())));
         root.then(Commands.literal("reload").executes(context -> reload(context.getSource())));
         root.then(Commands.literal("xp").then(Commands.literal("add").then(adminXp("add"))).then(Commands.literal("remove").then(adminXp("remove"))).then(Commands.literal("set").then(adminXp("set"))));
-        root.then(Commands.literal("level").then(Commands.literal("set").then(Commands.argument("player", StringArgumentType.word()).then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("level", IntegerArgumentType.integer(1)).executes(this::adminLevel))))));
+        root.then(Commands.literal("level").then(Commands.literal("set").then(Commands.argument("player", StringArgumentType.word()).then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("level", IntegerArgumentType.integer(ProgressionScale.CURRENT.initialLevel)).executes(this::adminLevel))))));
         root.then(Commands.literal("reset").then(Commands.argument("player", StringArgumentType.word()).executes(context -> adminReset(context, null)).then(Commands.argument("skill", StringArgumentType.word()).executes(context -> adminReset(context, StringArgumentType.getString(context, "skill"))))));
         return root;
     }
@@ -1859,7 +1731,7 @@ public final class NeoForgeBootstrap {
     }
 
     private int activateAbility(ServerPlayer player, String skill, String ability, boolean explicit) {
-        return AbilityActivation.activateAbility(player, parseSkill(skill), ability, explicit, progress,
+        return preparation.activateAbility(player, parseSkill(skill), ability, explicit, progress,
                 skillConfig, formulas, abilities, notifications);
     }
 
@@ -1885,13 +1757,13 @@ public final class NeoForgeBootstrap {
             skill = "woodcutting"; ability = "tree_feller";
         } else if (item instanceof net.minecraft.world.item.PickaxeItem) {
             skill = "mining"; ability = "super_breaker";
-        } else if (item instanceof net.minecraft.world.item.AxeItem) {
+        } else if (combatWeapons.matches(player.getMainHandItem(), "axes")) {
             skill = "axes"; ability = "skull_splitter";
         } else if (item instanceof net.minecraft.world.item.ShovelItem) {
             skill = "excavation"; ability = "giga_drill_breaker";
         } else if (item instanceof net.minecraft.world.item.HoeItem) {
             skill = "herbalism"; ability = "green_terra";
-        } else if (item instanceof net.minecraft.world.item.SwordItem) {
+        } else if (combatWeapons.matches(player.getMainHandItem(), "swords")) {
             skill = "swords"; ability = "serrated_strikes";
         } else {
             return false;
@@ -1904,10 +1776,10 @@ public final class NeoForgeBootstrap {
         var item = player.getMainHandItem().getItem();
         if (player.getMainHandItem().isEmpty()) return activateAbility(player, "unarmed", "berserk") > 0;
         if (item instanceof PickaxeItem) return activateAbility(player, "mining", "super_breaker") > 0;
-        if (item instanceof AxeItem) return activateAbility(player, "axes", "skull_splitter") > 0;
+        if (combatWeapons.matches(player.getMainHandItem(), "axes")) return activateAbility(player, "axes", "skull_splitter") > 0;
         if (item instanceof net.minecraft.world.item.ShovelItem) return activateAbility(player, "excavation", "giga_drill_breaker") > 0;
         if (item instanceof net.minecraft.world.item.HoeItem) return activateAbility(player, "herbalism", "green_terra") > 0;
-        if (item instanceof SwordItem) return activateAbility(player, "swords", "serrated_strikes") > 0;
+        if (combatWeapons.matches(player.getMainHandItem(), "swords")) return activateAbility(player, "swords", "serrated_strikes") > 0;
         return false;
     }
 
@@ -1954,48 +1826,21 @@ public final class NeoForgeBootstrap {
         return enchantments.keySet().stream().anyMatch(enchantment -> enchantment.unwrapKey().map(key -> key.location().getPath().equals("feather_falling")).orElse(false));
     }
 
-    private static boolean herbalismMature(BlockState state) {
-        var property = state.getBlock().getStateDefinition().getProperty("age");
-        if (!(property instanceof net.minecraft.world.level.block.state.properties.IntegerProperty age)) return true;
-        var current = state.getValue(age);
-        var max = age.getPossibleValues().stream().mapToInt(Integer::intValue).max().orElse(0);
-        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        return id.equals("minecraft:sweet_berry_bush") ? current >= 2 : current == max && current != 0;
-    }
-
     private void onServerTick(ServerTickEvent.Post event) {
         PENDING_COMBAT.remove();
         eligibleFishing.clear();
         breakAttempts.clear();
         var server = event.getServer();
         abilities.expire(Instant.now());
+        preparation.tick(server, abilities);
         abilities.clearWhere(id -> !ClassicGate.allows(server.getPlayerList().getPlayer(id)));
-        tickRuptures();
+        combatEffects.tickRuptures();
         tickSummonedPets();
         var tick = server.overworld().getGameTime();
         fishing.expireIdle(tick);
         arrowOrigins.entrySet().removeIf(entry -> entry.getValue().expiresAt() < tick);
         hopperAlchemyTransfers.entrySet().removeIf(entry -> entry.getValue() <= tick);
         notifications.flush(Instant.now()).forEach(feedback -> { var player = server.getPlayerList().getPlayer(feedback.playerId()); if (player != null) SkillChat.feedback(player, feedback); });
-    }
-
-    private void tickRuptures() {
-        ruptures.entrySet().removeIf(entry -> {
-            var rupture = entry.getValue();
-            if (!rupture.target.isAlive() || !ClassicGate.allows(rupture.attacker, rupture.target) || rupture.ticksRemaining-- <= 0) return true;
-            if (rupture.ticksRemaining % 10 == 0) rupture.target.hurt(rupture.target.damageSources().generic(), (float) rupture.damage);
-            return false;
-        });
-    }
-
-    private static final class RuptureState {
-        private final LivingEntity target;
-        private double damage;
-        private int ticksRemaining;
-        private final ServerPlayer attacker;
-        private RuptureState(ServerPlayer attacker, LivingEntity target, double damage, int ticksRemaining) {
-            this.attacker = attacker; this.target = target; this.damage = damage; this.ticksRemaining = ticksRemaining;
-        }
     }
 
     private void tickSummonedPets() {

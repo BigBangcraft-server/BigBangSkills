@@ -45,8 +45,9 @@ public final class SkillCard {
                     level >= skill.maxLevel() ? null : skill.curve().totalXpForLevel(level + 1)));
         }
         var list = DefaultAbilityCatalog.all().getOrDefault(skill.id(), List.of());
-        lines.add("Desbloqueios por nível: " + list.stream().filter(a -> a.unlockLevel() <= level).count() + "/" + list.size());
-        list.stream().filter(available).flatMap(a -> a.rankUnlockLevels().stream().filter(n -> n > level && n <= skill.maxLevel())
+        var enabled = list.stream().filter(available).toList();
+        lines.add("Liberadas no servidor · " + enabled.stream().filter(a -> a.unlockLevel() <= level).count() + "/" + enabled.size());
+        enabled.stream().flatMap(a -> a.rankUnlockLevels().stream().filter(n -> n > level && n <= skill.maxLevel())
                 .map(n -> Map.entry(n, a))).min(Map.Entry.comparingByKey()).ifPresent(e -> {
                     lines.add("Próximo marco · Nv. " + e.getKey());
                     lines.add(name("bigbangskills.ability." + e.getValue().id()));
@@ -102,14 +103,15 @@ public final class SkillCard {
             case "skull_splitter", "serrated_strikes" -> "Atinge alvos próximos ao golpe.";
             case "trick_shot" -> "Permite ricochetes da flecha.";
             case "archaeology" -> "Encontra tesouros ao escavar.";
-            case "giga_drill_breaker" -> "Escava blocos próximos com a pá.";
+            case "giga_drill_breaker" -> "Acelera a pá e sorteia tesouros três vezes.";
             case "fishermans_diet" -> "Peixes saciam mais a fome.";
             case "ice_fishing" -> "Permite pescar através do gelo em biomas frios.";
             case "magic_hunter" -> "Pode encantar tesouros da pesca.";
             case "master_angler" -> "Reduz a espera pela fisgada.";
             case "treasure_hunter" -> "Aumenta o XP normal da pesca conforme o grau.";
             case "shake" -> "Usa o anzol para obter itens de criaturas.";
-            case "double_drops", "harvest_lumber", "green_terra", "super_breaker" -> "Um item extra em blocos elegíveis.";
+            case "double_drops", "harvest_lumber", "green_terra" -> "Um item extra em blocos elegíveis.";
+            case "super_breaker" -> "Acelera a picareta. O bônus depende do sorteio.";
             case "verdant_bounty", "mother_lode", "clean_cuts" -> "Dois itens extras em blocos elegíveis.";
             case "farmers_diet" -> "Vegetais saciam mais a fome.";
             case "green_thumb" -> "Ajuda a replantar cultivos.";

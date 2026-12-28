@@ -47,11 +47,13 @@ class RankingsTest {
             }
             var ranking = Rankings.load(db, SCOPE, DefaultSkills.registry(), OPEN, Instant.now(), Map.of()).toCompletableFuture().get();
             assertEquals(513, ranking.overall().size());
+            assertEquals(0, ranking.overall().page(1).getFirst().level());
             assertEquals(1, ranking.overall().position(new UUID(0,512)));
             var mining = ranking.skills().get(MINING);
             assertEquals(52, mining.pages());
             assertEquals(3, mining.page(52).size());
             assertEquals(513, mining.position(new UUID(0,513)));
+            assertEquals(101, mining.position(new UUID(0,101)));
             assertEquals(new UUID(0,11), mining.page(2).getFirst().player());
             assertTrue(mining.page(Integer.MAX_VALUE).isEmpty());
             assertTrue(mining.page(0).isEmpty());
@@ -76,8 +78,8 @@ class RankingsTest {
             assertEquals(16, boards.skills().size());
             assertEquals(2, boards.overall().size());
             assertEquals(1, boards.overall().position(b));
-            assertEquals(20, boards.overall().page(1).getFirst().level());
-            assertEquals(18, boards.overall().page(1).getLast().level());
+            assertEquals(40, boards.overall().page(1).getFirst().level());
+            assertEquals(3, boards.overall().page(1).getLast().level());
             assertEquals(0, boards.skills().get(SWORDS).position(a));
             var restricted = Rankings.load(db, SCOPE, registry, new PilotAccess(true, Set.of(a)),
                     Instant.now(), Map.of()).toCompletableFuture().join();
@@ -101,7 +103,7 @@ class RankingsTest {
             service.load(player, SCOPE);
             main.poll(10, TimeUnit.SECONDS).run();
             var first = service.rankings(SCOPE, OPEN);
-            assertSame(first, service.rankings(SCOPE, OPEN));
+            for (int i=0;i<30;i++) assertSame(first, service.rankings(SCOPE, OPEN));
             assertEquals(1, first.toCompletableFuture().join().overall().size());
             assertTrue(service.adminSet(player, SWORDS, BigDecimal.ONE, SCOPE, "replace").toCompletableFuture().join().accepted());
             var next = service.rankings(SCOPE, OPEN).toCompletableFuture().join();

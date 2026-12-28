@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
 import com.bigbangcraft.bigbangskills.common.progression.PlayerProgress;
@@ -10,6 +11,24 @@ import java.util.function.DoubleSupplier;
 /** Fall resolution shared by Fabric and NeoForge. */
 public final class AcrobaticsEngine {
     private static final SkillId ACROBATICS = SkillId.parse("bigbangskills:acrobatics");
+    private record Landing(String dimension, long block, long tick) {}
+    private final java.util.Map<java.util.UUID, java.util.ArrayDeque<Landing>> recent = new java.util.HashMap<>();
+    private long repeated;
+
+    /** Server thread. Observe by default, keep at most eight positions per connected player. */
+    public boolean eligibleLanding(java.util.UUID id, String dimension, long block, long tick) {
+        var history = recent.computeIfAbsent(id, ignored -> new java.util.ArrayDeque<>(8));
+        history.removeIf(old -> tick < old.tick() || tick - old.tick() >= 200);
+        boolean duplicate = history.stream().anyMatch(old -> block == old.block() && dimension.equals(old.dimension()));
+        if (history.size() == 8) history.removeFirst();
+        history.addLast(new Landing(dimension, block, tick));
+        if (duplicate) repeated++;
+        return !duplicate || !Boolean.getBoolean("bigbangskills.testing.filterRepeatedFalls");
+    }
+
+    public long repeatedLandings() { return repeated; }
+    public void clear(java.util.UUID id) { recent.remove(id); }
+
     private final DoubleSupplier randomUnit;
     private final SkillFormulaConfig formulas;
 
@@ -27,7 +46,7 @@ public final class AcrobaticsEngine {
 
     public AcrobaticsEffect resolve(PlayerProgress progress, float distance, boolean sneaking, double health) {
         var state = progress.get(ACROBATICS);
-        var level = state == null ? 1 : state.level();
+        var level = state == null ? ProgressionScale.CURRENT.initialLevel : state.level();
         if (distance <= 3 || !unlocked("roll", level)) return AcrobaticsEffect.none();
         var damage = distance - 3;
         var threshold = sneaking ? formulas.value("acrobatics.graceful_roll_damage_threshold") : formulas.value("acrobatics.roll_damage_threshold");
@@ -46,7 +65,7 @@ public final class AcrobaticsEngine {
 
     public AcrobaticsEffect resolveDodge(PlayerProgress progress, double damage, double health) {
         var state = progress.get(ACROBATICS);
-        var level = state == null ? 1 : state.level();
+        var level = state == null ? ProgressionScale.CURRENT.initialLevel : state.level();
         if (!unlocked("dodge", level)) return AcrobaticsEffect.none();
         var modifiedDamage = Math.max(damage / formulas.value("acrobatics.dodge_damage_divisor"), 1.0);
         if (modifiedDamage >= health) return AcrobaticsEffect.none();

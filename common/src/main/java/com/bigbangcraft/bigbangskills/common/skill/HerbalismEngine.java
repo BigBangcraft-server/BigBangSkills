@@ -1,5 +1,8 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
+import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
+
 import com.bigbangcraft.bigbangskills.common.config.HerbalismTreasureTables;
 
 import java.util.List;
@@ -16,19 +19,19 @@ public final class HerbalismEngine {
     public HerbalismEngine() { this(HerbalismTreasureTables.defaults().all()); }
     public HerbalismEngine(List<Treasure> hylianTreasures) { this.hylianTreasures = List.copyOf(hylianTreasures); }
 
-    public double doubleDropsChance(int level, double maxPercent) { return linear(level, 100, maxPercent); }
+    public double doubleDropsChance(int level, double maxPercent) { return linear(level, ProgressionScale.RETRO_MODE ? 1000 : 100, maxPercent); }
     public double doubleDropsChance(int level, double maxPercent, int maxLevel) { return linear(level, maxLevel, maxPercent); }
     public double verdantBountyChance(int level, double maxPercent, int maxLevel) { return linear(level, maxLevel, maxPercent); }
-    public double greenThumbChance(int level, double maxPercent) { return linear(level, 100, maxPercent); }
+    public double greenThumbChance(int level, double maxPercent) { return linear(level, ProgressionScale.RETRO_MODE ? 1000 : 100, maxPercent); }
     public double greenThumbChance(int level, double maxPercent, int maxLevel) { return linear(level, maxLevel, maxPercent); }
-    public double hylianLuckChance(int level, double maxPercent) { return linear(level, 100, maxPercent); }
+    public double hylianLuckChance(int level, double maxPercent) { return linear(level, ProgressionScale.RETRO_MODE ? 1000 : 100, maxPercent); }
     public double hylianLuckChance(int level, double maxPercent, int maxLevel) { return linear(level, maxLevel, maxPercent); }
-    public double shroomThumbChance(int level, double maxPercent) { return linear(level, 100, maxPercent); }
+    public double shroomThumbChance(int level, double maxPercent) { return linear(level, ProgressionScale.RETRO_MODE ? 1000 : 100, maxPercent); }
     public double shroomThumbChance(int level, double maxPercent, int maxLevel) { return linear(level, maxLevel, maxPercent); }
 
     public int farmersDiet(int level, int food) {
         if (food <= 0) return food;
-        return food + Math.min(5, Math.max(0, level / 20));
+        return food + DefaultAbilityCatalog.rank("herbalism", "farmers_diet", level);
     }
 
     public boolean mature(int age, int maxAge, boolean sweetBerryBush) {
@@ -53,7 +56,7 @@ public final class HerbalismEngine {
     }
 
     public Optional<Reward> hylianLuck(String blockId, int level, double maxPercent, DoubleSupplier random) {
-        return hylianLuck(blockId, level, maxPercent, 100, random);
+        return hylianLuck(blockId, level, maxPercent, ProgressionScale.RETRO_MODE ? 1000 : 100, random);
     }
 
     public Optional<Reward> hylianLuck(String blockId, int level, double maxPercent, int maxLevel, DoubleSupplier random) {

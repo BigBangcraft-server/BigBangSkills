@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.persistence;
 
+import com.bigbangcraft.bigbangskills.common.persistence.SkillMetrics;
 import com.bigbangcraft.bigbangskills.api.*;
 import com.bigbangcraft.bigbangskills.common.persistence.*;
 import java.math.BigDecimal;
@@ -97,7 +98,10 @@ public final class JdbcProgressRepository implements ProgressRepository {
 
     @Override public CompletionStage<List<RankingValue>> rankingBatch(ProgressionScope scope, RankingValue after) {
         // Keyset pagination on the primary key. Yield the SQL executor to saves between batches.
+        var queued = SkillMetrics.start();
         return CompletableFuture.supplyAsync(() -> {
+            SkillMetrics.RANK_QUEUE.finish(queued);
+            var started = SkillMetrics.start();
             String sql = """
                     SELECT player_uuid, skill_id, total_xp, updated_at FROM player_progress
                     WHERE scope_type=? AND scope_id=? AND total_xp>0
@@ -117,6 +121,7 @@ public final class JdbcProgressRepository implements ProgressRepository {
                     return List.copyOf(result);
                 }
             } catch (SQLException failure) { throw new CompletionException(failure); }
+            finally { SkillMetrics.RANK_READ.finish(started); }
         }, executor);
     }
 
@@ -156,7 +161,10 @@ public final class JdbcProgressRepository implements ProgressRepository {
     private CompletionStage<Boolean> writeDelta(UUID eventId, UUID playerId, SkillId skillId, ProgressionScope scope,
             BigDecimal delta, XpSource source, String reason, Long expectedRevision) {
         if (delta == null || delta.signum() == 0) return CompletableFuture.failedFuture(new IllegalArgumentException("delta must be non-zero"));
+        var queued = SkillMetrics.start();
         return CompletableFuture.supplyAsync(() -> {
+            SkillMetrics.SAVE_QUEUE.finish(queued);
+            var started = SkillMetrics.start();
             try (var c = dataSource.getConnection()) {
                 c.setAutoCommit(false);
                 try (var ledger = c.prepareStatement("INSERT INTO xp_ledger(event_id, player_uuid, skill_id, scope_type, scope_id, delta_xp, source, reason, server_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")) {
@@ -197,8 +205,12 @@ public final class JdbcProgressRepository implements ProgressRepository {
                         }
                     }
                 }
-                c.commit(); return true;
+                var committing = SkillMetrics.start();
+                c.commit();
+                SkillMetrics.COMMIT.finish(committing);
+                return true;
             } catch (SQLException e) { throw new CompletionException(e); }
+            finally { SkillMetrics.SQL_WRITE.finish(started); }
         }, executor);
     }
 

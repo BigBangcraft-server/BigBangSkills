@@ -43,6 +43,12 @@ processResources {
 }
 
 tasks.named('jar', Jar) {
+    // This candidate checks the complete HML26 inventory at startup, including the field manifest.
+    if (project.version.toString().startsWith('0.1.0-hml.26-retro.') && (!cobblemonJar.isPresent()
+            || !providers.gradleProperty('publicTestBuild').getOrElse('false').toBoolean()
+            || providers.gradleProperty('pilotBuild').getOrElse('false').toBoolean())) {
+        throw new GradleException("HML26 Retro requires -PpublicTestBuild=true and both Cobblemon compile dependencies, without pilotBuild")
+    }
     if (providers.gradleProperty('pilotBuild').getOrElse('false').toBoolean()) {
         from('src/pilot')
     }

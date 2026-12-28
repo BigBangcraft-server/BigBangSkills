@@ -1,5 +1,7 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
+
 import java.util.List;
 import java.util.Optional;
 import java.nio.charset.StandardCharsets;
@@ -129,7 +131,7 @@ public final class FishingTreasureEngine {
 
     /** Returns the reference-style first enchantment plus optional later rolls. */
     public List<MagicEnchantment> magicHunterAll(int level, int rarity, DoubleSupplier random) {
-        if (level < 20 || rarity < 0 || rarity >= 6) return List.of();
+        if (DefaultAbilityCatalog.rank("fishing", "magic_hunter", level) == 0 || rarity < 0 || rarity >= 6) return List.of();
         var tier = Math.max(1, Math.min(8, new FishingEngine().treasureTier(level))) - 1;
         if (!SkillChance.succeeds(ENCHANTMENT_RATES[tier][rarity], random)) return List.of();
         var choices = MAGIC_ENCHANTMENTS[rarity];

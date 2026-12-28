@@ -1,6 +1,60 @@
 # Sistema de XP
 
-## Regra central
+## Regras em homologação em 27/12/2026
+
+O saldo de cada perfil, escopo e habilidade principal é o XP acumulado. O carregamento reconstrói o nível pela curva selecionada. Um perfil carregado sem XP tem nível e poder zero em Retro. Um perfil em carregamento ainda não oferece um saldo. A troca de escala, sozinha, não cria créditos, revisões ou prêmios.
+
+O [ensaio com o guia da Jornada](audits/2026-12-27/fases-2-8/RETRO-3.md) acompanha o saldo antes e depois da licença do Porto. Para golpes diretos, o servidor verifica o mapeamento de arma e o nome de lança antes da classe do item. Assim, uma lança baseada em espada credita Lanças. A regra de origem do projétil continua separada.
+
+### Curva, poder e transição
+
+Com os valores lineares padrão, o custo do próximo nível é `1.020 + 20 × nível atual`. O total necessário para N é `10 × N² + 1.010 × N`. A inversão usa raiz inteira e preserva a fração no saldo. `level_cap=0` mantém progressão sem teto de jogo, dentro do tipo inteiro da API. Os bônus conservam seus próprios limites. A duração padrão calculada soma 1 s a cada 50 níveis a partir de 2 s, até 22 s. O servidor pode configurar duração fixa.
+
+| XP acumulado | Nível Retro | Resultado |
+|---:|---:|---|
+| 0 | 0 | Poder inicial zero |
+| 1.020 | 1 | Ruptura em Espadas |
+| 57.200 | 40 | 800 no nível, faltam 18.300 para Golpes Serrilhados |
+| 75.500 | 50 | Golpes Serrilhados |
+| 11.010.000 | 1.000 | Os bônus calculados podem saturar |
+| 11.031.020 | 1.001 | Mais um ponto de poder |
+
+O poder soma as 17 principais habilitadas. A média inteira de Mineração e Reparo define Fundição. Reparo e Pesca definem Salvamento. As derivadas não somam poder nem gravam XP próprio. Uma fundição de ferro de 25 XP distribui duas parcelas de 12,5 nas origens com os valores de controle. As trilhas Pokémon seguem uma contabilidade separada.
+
+### Ganho e confirmação
+
+O adaptador valida a origem e a proteção. O recibo de combate limita o crédito à vida efetivamente perdida. `experience.direct_pve_xp_multiplier` em `skills.properties` (esquema 7) tem padrão 1 e atua uma vez na base do corpo a corpo PvE elegível, antes dos retornos decrescentes e dos fatores global e individual. Projéteis, PvP, ataques de pets e alvos domesticados ficam fora desse fator. A passagem pelo nível 50 não altera o fator. O motor trunca em quatro casas e aplica o bônus de cabeça elegível. Com a Broca Giga, o multiplicador padrão de 3 incide no XP básico da terra. Cada tesouro sorteado soma seu próprio valor.
+
+Com recuperação habilitada, `PlayerProgressService` aceita o ganho após anexar as pendências ao diário. Uma falha no anexo desfaz a operação. A confirmação SQL e a baixa do diário ocorrem depois. O aviso em jogo indica aceitação pelo serviço. Use o estado da fila e a reconciliação dos eventos para confirmar persistência. A recarga usa outro arquivo e exige gravação antes do efeito.
+
+### Oferta de XP e itens
+
+Para analisar Espadas, use `python3 tools/ritmo-espadas.py --por-perfil tentativas.csv` com [tentativas anônimas](audits/2026-12-27/fases-2-8/README.md#5a-e-5b--ritmo-de-espadas). O marco de desbloqueio escolhido é 50 Retro. Registre busca e deslocamento, tentativas encerradas sem XP e desistências. Compare a mediana do tempo de quem chegou com os quartis de XP por hora de todas as tentativas e a proporção de participantes que chegaram até uma hora. O fator continua em 1× na ausência da amostra.
+
+Super Quebra pode multiplicar as pilhas de uma quebra elegível. O bônus copia os itens do mesmo sorteio, inclusive com Fortuna. A quantidade de pilhas não multiplica o crédito básico. Replantar consome uma unidade em caso de sucesso. A planta nova deve amadurecer antes de voltar a pagar XP. Na montagem com o Porto, verifique a licença de construção também para transformação com sementes, rachadura de tijolos e pesca no gelo.
+
+### Prévia e retorno offline
+
+Com o servidor parado, guarde JARs, configurações, mundo, banco e diários compatíveis. Reconcilie as pendências em uma cópia antes de exportar os saldos. Use TSV UTF-8 com quatro campos por linha, separados por tabulação, sem cabeçalho, na ordem escopo, pseudônimo local, skill, XP decimal com ponto. Linhas com `#` são comentários. Inclua todas as principais com XP de cada perfil. Saldos ausentes são tratados como zero.
+
+```sh
+./gradlew --no-daemon :common:classes
+cp_java=common/build/classes/java/main:common/build/resources/main:api/build/classes/java/main
+java -cp "$cp_java" tools/Retro.java preview copia/skills.properties saldos.tsv > previa.tsv
+java -cp "$cp_java" tools/Retro.java cooldowns copia/bigbangskills-cooldowns.dat retorno-v1.dat
+```
+
+A prévia informa níveis, poder, limites e XP para recuperar graus. A exportação de recargas cria um arquivo novo para o leitor anterior. Compare contagens e vencimentos antes de substituir qualquer cópia. Mantenha o saldo atual e os eventos recentes ao retornar. Para simular Standard neste JAR, inicie outra JVM com `-Dbigbangskills.scale=STANDARD` e o conjunto de configurações Standard guardado. A opção escolhe curva e catálogo, sem desfazer as demais mudanças de código. O retorno completo exige o conjunto de software anterior.
+
+Revise limites positivos, curvas e tabelas externas antes da troca. Retro exige LINEAR. As tabelas legadas sem marca de escala conservam personalizações e convertem em memória os valores reconhecidos como padrão anterior. Se um valor antigo tiver sido escolhido deliberadamente, declare explicitamente a escala e revise a unidade. Veja [decisão e testes](audits/2026-12-27/fases-2-8/README.md).
+
+---
+
+## Proposta histórica de domínio
+
+O restante deste documento preserva o desenho inicial, incluindo alternativas de persistência, limites e eventos. As regras em homologação estão nas seções acima.
+
+### Regra central
 
 Nenhuma skill escreve diretamente no estado do jogador. Todo ganho vira um `XpRequest` e passa pelo pipeline único:
 

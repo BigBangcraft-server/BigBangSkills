@@ -8,7 +8,7 @@ class HerbalismEngineTest {
     private final HerbalismEngine engine = new HerbalismEngine();
 
     @Test void referenceChanceAndMaturityRules() {
-        assertEquals(50, engine.doubleDropsChance(50, 100), 0.001);
+        assertEquals(50, engine.doubleDropsChance(500, 100), 0.001);
         assertEquals(5, engine.verdantBountyChance(100, 50, 1000), 0.001);
         assertTrue(engine.mature(2, 3, true));
         assertFalse(engine.mature(1, 3, true));

@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.leaderboard;
 
+import com.bigbangcraft.bigbangskills.common.persistence.SkillMetrics;
 import com.bigbangcraft.bigbangskills.api.ProgressionScope;
 import com.bigbangcraft.bigbangskills.api.SkillId;
 import com.bigbangcraft.bigbangskills.common.config.PilotAccess;
@@ -20,7 +21,11 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
 
     public static final class Board {
         private static final Comparator<Score> BY_XP = Comparator.comparing(Score::xp).reversed()
-                .thenComparing(Score::updatedAt, Comparator.reverseOrder()).thenComparing(s -> s.player().toString());
+                .thenComparing(Score::updatedAt, Comparator.reverseOrder()).thenComparing(Score::player, (left, right) -> {
+                    // Unsigned order is identical to canonical UUID text, without allocating it per comparison.
+                    int high = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());
+                    return high != 0 ? high : Long.compareUnsigned(left.getLeastSignificantBits(), right.getLeastSignificantBits());
+                });
         private final List<Score> scores;
         private final Map<UUID, Integer> positions = new HashMap<>();
 
@@ -49,6 +54,7 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
         private final Map<SkillId, SkillDefinition> definitions;
         private final Map<SkillId, List<Score>> bySkill = new HashMap<>();
         private final Map<UUID, Score> totals = new HashMap<>();
+        private final long initialPower;
         private final PilotAccess access;
         private final Instant now;
         private final Map<UUID, Map<SkillId, BigDecimal>> pending;
@@ -57,6 +63,7 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
             definitions = registry.snapshot();
             definitions.values().stream().filter(PowerLevelCalculator::counts)
                     .forEach(def -> bySkill.put(def.id(), new ArrayList<>()));
+            initialPower = bySkill.keySet().stream().mapToLong(id -> definitions.get(id).curve().initialLevel()).sum();
             this.access = access;
             this.now = now;
             this.pending = pending;
@@ -64,16 +71,20 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
 
         CompletionStage<Rankings> read(ProgressRepository repository, ProgressionScope scope, RankingValue cursor) {
             return repository.rankingBatch(scope, cursor).thenComposeAsync(rows -> {
+                var started = SkillMetrics.start();
                 for (var row : rows) {
                     // A flush can already have reached SQL. Replace the entire balance, never add it twice.
                     if (!pending.getOrDefault(row.player(), Map.of()).containsKey(row.skill())) add(row);
                 }
+                SkillMetrics.RANK_COMPUTE.finish(started);
                 if (rows.size() == ProgressRepository.RANKING_BATCH) return read(repository, scope, rows.getLast());
                 pending.forEach((player, values) -> values.forEach((skill, xp) -> add(new RankingValue(player, skill, xp, now))));
+                var sorting = SkillMetrics.start();
                 var boards = new HashMap<SkillId, Board>();
                 bySkill.forEach((id, values) -> boards.put(id, new Board(values, false)));
-                return java.util.concurrent.CompletableFuture.completedFuture(
-                        new Rankings(now, new Board(new ArrayList<>(totals.values()), true), Map.copyOf(boards)));
+                var edition = new Rankings(now, new Board(new ArrayList<>(totals.values()), true), Map.copyOf(boards));
+                SkillMetrics.RANK_SORT.finish(sorting);
+                return java.util.concurrent.CompletableFuture.completedFuture(edition);
             });
         }
 
@@ -82,9 +93,9 @@ public record Rankings(Instant asOf, Board overall, Map<SkillId, Board> skills) 
             var def = definitions.get(row.skill());
             int level = def.curve().levelAt(row.xp(), def.maxLevel());
             bySkill.get(row.skill()).add(new Score(row.player(), level, row.xp(), row.updatedAt()));
-            // Even a never-trained primary skill starts at level one, exactly like a loaded profile.
-            var previous = totals.getOrDefault(row.player(), new Score(row.player(), bySkill.size(), BigDecimal.ZERO, Instant.MIN));
-            totals.put(row.player(), new Score(row.player(), previous.level() + level - 1, previous.xp().add(row.xp()),
+            // Replace the baseline for just this skill, including sparse profiles.
+            var previous = totals.getOrDefault(row.player(), new Score(row.player(), initialPower, BigDecimal.ZERO, Instant.MIN));
+            totals.put(row.player(), new Score(row.player(), previous.level() + level - def.curve().initialLevel(), previous.xp().add(row.xp()),
                     previous.updatedAt().isAfter(row.updatedAt()) ? previous.updatedAt() : row.updatedAt()));
         }
     }

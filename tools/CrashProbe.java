@@ -2,6 +2,7 @@ import com.bigbangcraft.bigbangskills.api.*;
 import com.bigbangcraft.bigbangskills.common.ability.*;
 import com.bigbangcraft.bigbangskills.common.config.RuntimePersistenceConfig;
 import com.bigbangcraft.bigbangskills.common.persistence.PlayerProgressService;
+import com.bigbangcraft.bigbangskills.common.persistence.SkillMetrics;
 import com.bigbangcraft.bigbangskills.common.skill.*;
 import com.bigbangcraft.bigbangskills.persistence.*;
 import java.nio.file.*;
@@ -50,6 +51,68 @@ class CrashProbe {
         }
         service.load(actor, scope);
         main.poll(5, TimeUnit.SECONDS).run();
+        if (args[2].startsWith("split")) {
+            var child = SkillId.parseUserInput("smelting");
+            var second = SkillId.parseUserInput("repair");
+            if (args[2].equals("split")) {
+                try (var c = ds.getConnection(); var s = c.createStatement()) {
+                    s.execute("CREATE TRIGGER bbs_probe_reject BEFORE INSERT ON xp_ledger " + (mysql
+                            ? "FOR EACH ROW BEGIN IF NEW.skill_id='bigbangskills:repair' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='second parent'; END IF; END"
+                            : "WHEN NEW.skill_id='bigbangskills:repair' BEGIN SELECT RAISE(ABORT,'second parent'); END"));
+                }
+                var outcome = service.award(new SkillAwardAction(actor, child, java.math.BigDecimal.valueOf(25),
+                        XpSource.SMELTING, "split", scope, true, false, false, true));
+                if (!outcome.accepted()) throw new AssertionError(outcome);
+                service.flush();
+                tick(main);
+                if (service.status().saveFailures() != 1 || repository.load(actor, second, scope).toCompletableFuture().join().isPresent()
+                        || repository.load(actor, skill, scope).toCompletableFuture().join().isEmpty())
+                    throw new AssertionError("Expected only the first parent committed");
+                System.out.println("split first committed, second rejected");
+                System.out.flush();
+                Runtime.getRuntime().halt(72);
+            }
+            for (var parent : List.of(skill,second)) {
+                var row = repository.load(actor, parent, scope).toCompletableFuture().join().orElseThrow();
+                if (row.totalXp().compareTo(new java.math.BigDecimal("12.5")) != 0 || row.revision() != 1)
+                    throw new AssertionError(row);
+            }
+            if (repository.load(actor, child, scope).toCompletableFuture().join().isPresent())
+                throw new AssertionError("Unexpected child balance");
+            System.out.println("split replay exact 12.5+12.5, revision 1+1");
+            service.shutdown().toCompletableFuture().join();
+            return;
+        }
+        if (args[2].startsWith("retro")) {
+            var sword = SkillId.parseUserInput("swords");
+            var retro = com.bigbangcraft.bigbangskills.common.progression.ProgressionScale.RETRO_MODE;
+            if (args[2].equals("retro-seed")) {
+                if (retro || !abilities.activate(actor, definition, 5, clock.instant())) throw new AssertionError();
+                var accepted = service.award(new SkillAwardAction(actor, sword, java.math.BigDecimal.valueOf(57200),
+                        XpSource.INTEGRATION, "migration", scope, true, false, false, true));
+                if (!accepted.accepted() || accepted.currentLevel() != 5) throw new AssertionError(accepted);
+                Runtime.getRuntime().halt(72);
+            }
+            var balance = service.progress(actor).orElseThrow().get(sword);
+            if (balance.totalXp().intValueExact() != 57200 || balance.revision() != 1 || balance.level() != (retro ? 40 : 5)
+                    || abilities.secondsLeft(actor,definition.id()) != 240 - Long.parseLong(args[1])) throw new AssertionError(balance);
+            var preview = com.bigbangcraft.bigbangskills.common.progression.RetroPreview.project(
+                    com.bigbangcraft.bigbangskills.common.config.SkillConfig.defaults(), Map.of(sword, balance.totalXp()));
+            if (preview.standardPower()!=21 || preview.retroPower()!=40) throw new AssertionError(preview);
+            System.out.println("migration retro=" + retro + " XP=57200 revision=1 level=" + balance.level());
+            if (args[2].equals("retro-gain")) {
+                var gain = service.award(new SkillAwardAction(actor, sword, java.math.BigDecimal.valueOf(40),
+                        XpSource.INTEGRATION, "hit", scope, true, false, false, true));
+                if (!gain.accepted()) throw new AssertionError(gain);
+                service.flush();
+                tick(main);
+                var saved = repository.load(actor,sword,scope).toCompletableFuture().join().orElseThrow();
+                if (saved.totalXp().intValueExact()!=57240 || saved.revision()!=2) throw new AssertionError(saved);
+                System.out.println("legitimate gain XP=57240 revision=2");
+            }
+            service.shutdown().toCompletableFuture().join();
+            return;
+        }
         boolean activated = abilities.activate(actor, definition, 5, clock.instant());
         if (args[2].equals("inspect")) {
             var row = repository.load(actor, skill, scope).toCompletableFuture().get();
@@ -132,6 +195,7 @@ class CrashProbe {
             return;
         }
         int refused = 0;
+        int peakPending = 0;
         for (int round = 0; round < (volume ? 2 : 1); round++) {
             for (var actor : actors) {
                 service.load(actor, scope);
@@ -154,7 +218,10 @@ class CrashProbe {
                             || !expected.add(actor + "/" + result.requestId())) throw new AssertionError(result);
                 }
             }
+            int pending = service.status().pendingOperations();
+            peakPending = Math.max(peakPending, pending);
             if (volume) {
+                var start = System.nanoTime();
                 for (var actor : actors) {
                     int prior = service.status().pendingOperations();
                     var out = service.unload(actor);
@@ -162,8 +229,13 @@ class CrashProbe {
                     if (!out.toCompletableFuture().isDone() || prior - service.status().pendingOperations() != 42
                             || service.status().saving() != 0) throw new AssertionError("disconnect flushed another profile");
                 }
+                int remaining = service.status().pendingOperations();
+                if (remaining != 0) throw new AssertionError("undrained volume");
+                System.out.println("volume round=" + round + " pending=" + pending + " remaining=" + remaining
+                        + " drain_us=" + (System.nanoTime() - start) / 1000);
             }
         }
+        System.out.println(mode + " peak_pending=" + peakPending);
         if (expected.size() != perActor * 4 || refused != (volume ? 0 : 16)) throw new AssertionError("unexpected queue size");
         Files.write(receipts, expected);
         try {
@@ -173,6 +245,10 @@ class CrashProbe {
             if (volume || service.status().pendingOperations() != 32) throw failed;
         }
         if (!main.isEmpty()) throw new AssertionError("unexpected game callback");
+        for (var metric : SkillMetrics.values()) {
+            if (metric.calls() > 0) System.out.println("timing " + mode + " " + metric + " samples=" + metric.calls()
+                    + " total_us=" + metric.nanos()/1000);
+        }
         System.out.println(mode + " accepted=" + expected.size() + " refused=" + refused);
     }
 }

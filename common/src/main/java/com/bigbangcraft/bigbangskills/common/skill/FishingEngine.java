@@ -1,5 +1,7 @@
 package com.bigbangcraft.bigbangskills.common.skill;
 
+import com.bigbangcraft.bigbangskills.common.ability.DefaultAbilityCatalog;
+
 import com.bigbangcraft.bigbangskills.common.config.SkillFormulaConfig;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,8 +44,8 @@ public final class FishingEngine {
 
     public int shakeChance(int rank) { return shake[Math.max(1, Math.min(shake.length, rank)) - 1]; }
     public int vanillaXpMultiplier(int rank) { return vanillaXp[Math.max(1, Math.min(vanillaXp.length, rank)) - 1]; }
-    public int treasureTier(int level) { return rank(level, new int[]{1, 25, 35, 50, 65, 75, 85, 100}); }
-    public int shakeRank(int level) { return rank(level, new int[]{15, 20, 25, 30, 40, 50, 60, 70}); }
+    public int treasureTier(int level) { return DefaultAbilityCatalog.rank("fishing", "treasure_hunter", level); }
+    public int shakeRank(int level) { return DefaultAbilityCatalog.rank("fishing", "shake", level); }
     public int vanillaXpRank(int level) { return treasureTier(level); }
     public int boostedVanillaXp(int vanillaXp, int rank) { return vanillaXp <= 1 ? vanillaXp : vanillaXp * vanillaXpMultiplier(rank); }
     public int fishermanDiet(int level, int food) {
@@ -58,9 +60,9 @@ public final class FishingEngine {
     public int masterAnglerMinWaitCap() { return masterAnglerMinWaitCap; }
     public int masterAnglerMaxWaitCap() { return masterAnglerMaxWaitCap; }
     public boolean canIceFish(int level, boolean ice, boolean icyBiome, boolean waterThreeBlocksBelow) {
-        return level >= 5 && ice && (icyBiome || waterThreeBlocksBelow);
+        return DefaultAbilityCatalog.rank("fishing", "ice_fishing", level) > 0 && ice && (icyBiome || waterThreeBlocksBelow);
     }
-    public boolean magicHunter(int level) { return level >= 20; }
+    public boolean magicHunter(int level) { return DefaultAbilityCatalog.rank("fishing", "magic_hunter", level) > 0; }
 
     /** Returns false after too many catches in one small stationary area. */
     public boolean acceptCatch(UUID player, double x, double y, double z, long tick) {
@@ -83,12 +85,7 @@ public final class FishingEngine {
     private static double distance(double ax, double ay, double az, double bx, double by, double bz) {
         return Math.max(Math.max(Math.abs(ax - bx), Math.abs(ay - by)), Math.abs(az - bz));
     }
-    private static int rank(int level, int[] unlocks) {
-        var rank = 0;
-        for (var unlock : unlocks) if (level >= unlock) rank++;
-        return Math.min(unlocks.length, rank);
-    }
-    private static int masterAnglerRank(int level) { return rank(level, new int[]{1, 20, 30, 40, 60, 70, 80, 90}); }
+    private static int masterAnglerRank(int level) { return DefaultAbilityCatalog.rank("fishing", "master_angler", level); }
     private static int[] ranks(SkillFormulaConfig formulas, String prefix, int[] defaults) {
         var values = defaults.clone();
         for (var i = 0; i < values.length; i++) {

@@ -8,9 +8,11 @@ import com.bigbangcraft.bigbangskills.common.skill.FishingTreasureEngine;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ConfigTablesTest {
     @Test void tamingSummonsAcceptNamespacedModdedRecipes() throws Exception {
@@ -37,6 +39,17 @@ class ConfigTablesTest {
         Files.writeString(file, "mod:halberd=spears\n");
         assertEquals("bigbangskills:spears", CombatWeaponTables.loadOrCreate(file).skillFor("mod:halberd").toString());
         Files.deleteIfExists(file);
+    }
+
+    @Test void spearsRespectWeaponNamesAndExplicitOverrides(@org.junit.jupiter.api.io.TempDir Path directory) throws Exception {
+        var file = Files.writeString(directory.resolve("weapons.properties"), "mod:iron_spear=tridents\n");
+        var weapons = CombatWeaponTables.loadOrCreate(file);
+        assertEquals("tridents", weapons.skillFor("mod:iron_spear").path());
+        assertEquals("spears", weapons.skillFor("mod:stone_spear").path());
+        assertEquals("spears", weapons.skillFor("mod:spear").path());
+        assertNull(weapons.skillFor("cobblemon:aspear_berry"));
+        assertNull(weapons.skillFor("spear_mod:helmet"));
+        assertNull(weapons.skillFor("mod:spearhead"));
     }
 
     @Test void fishingTreasureTableAcceptsNamespacedRewards() throws Exception {

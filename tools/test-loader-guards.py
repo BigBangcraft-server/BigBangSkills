@@ -35,11 +35,18 @@ check("quarantine secondary breaks", ordered(neo, "private void chainBreak(", "S
 check("defer combat effects", "applyCombatEffect(" not in neo.split("void onDamagePost(")[0]
       and ordered(neo, "void onDamagePost(", "!result.accepted()", "applyCombatEffect("))
 fabric = read("FabricBootstrap")
+check("Fabric uses vanilla drops once without rerolling Fortune", ordered(fabric, "dropBonuses.get(",
+      "bonus.world() != world", "!bonus.pos().equals(pos)", "bonus.state() != state", "dropBonuses.remove(",
+      "original.isEmpty()", "new java.util.ArrayList<>(original)", "drops.add(item.copy())")
+      and ordered(read("BlockDropsMixin"), "dropResources(", "getDrops(", "FabricBootstrap.bonusDrops(")
+      and "Block.getDrops(" not in fabric.split("PlayerBlockBreakEvents.AFTER.register")[1].split("PlayerBlockBreakEvents.CANCELED")[0])
+check("Fabric retires unconsumed drop bonuses", "FabricBootstrap.finishDrops(" in next(
+      root.glob("fabric/src/main/java/**/MiningStartMixin.java")).read_text() and "dropBonuses.clear()" in fabric)
 for name, code, tick in [("Fabric", fabric, "END_SERVER_TICK.register"), ("NeoForge", neo, "void onServerTick(")]:
     check(name + " combat lifetime", ordered(code, tick, "PENDING_COMBAT.remove()"))
     check(name + " confirmed blast removal", ordered(code, "boolean processBlastExplosion(", "if (!level.setBlock(", "if (placed", "xp = xp.add("))
     check(name + " TNT damage only", ordered(code, "blastMiningOwner(net.minecraft.world.damagesource.DamageSource source)", "return blastMiningOwner(source.getDirectEntity());") and "if (source instanceof ServerPlayer player) return player;" not in code.split("blastMiningOwner(net.minecraft.world.entity.Entity source) {")[1].split("}")[0])
-    check(name + " disarm hand", ordered(code, "victim.drop(", "drop != null && victim.getMainHandItem() == held", "victim.setItemSlot("))
+    check(name + " disarm hand", "combatEffects.applyCombatEffect(" in code and ordered(read("CombatEffects"), "victim.drop(", "drop != null && victim.getMainHandItem() == held", "victim.setItemSlot("))
     check(name + " salvage switch", ordered(code, 'rule(SkillId.parse("bigbangskills:salvage")).enabled()', 'salvage.resolve('))
     check(name + " reset outcome", ordered(code, "private int adminReset(", "progress.adminReset(", "summary.accepted()"))
 check("NeoForge gate fishing orb", ordered(neo, "void onFished(", "acceptCatch(", "eligibleFishing.add(hook.getUUID())", "modifyFishingXp(", "!instance.eligibleFishing.contains(hook.getUUID())"))
@@ -49,7 +56,12 @@ check("gate fishing item, orb and XP together",
               "prepareFishingCatch(", "bigbangskills$eligible &&", "recordFishing(serverPlayer", "bigbangskills$eligible = false;"))
 check("Fabric lethal receipt", ordered(fabric, "AFTER_DAMAGE.register", "blocked ? 0 : damageTaken, false",
       "AFTER_DEATH.register", "processCombatXp(entity, source, 0, true)", "recordArrowRetrieval(entity, source)",
-      "pending.receipt().settle(", "if (!died && target.isAlive()) applyCombatEffect("))
+      "pending.receipt().settle(", "ArrowOrigin.claim(", "progress.award(", "if (result.accepted())",
+      "combatEffects.applyCombatEffect("))
+check("lethal target only permits authorized area damage", ordered(read("CombatEffects"),
+      "void applyCombatEffect(", "ClassicGate.allows(attacker, target)", "if (effect.aoeDamage() > 0",
+      "ClassicGate.allows(attacker, entity)", "secondaryTargetAllowed(", "entity.hurt(",
+      "if (!target.isAlive()) return;", "if (effect.daze())"))
 for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
     check(name + " disconnect on server", ordered(code, "server.execute(() -> {", "!server.isSameThread()",
           "current != null && current != leaving", "notifications.clear(id)", "progress.unload(id)"))
@@ -67,7 +79,7 @@ for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
           "sample.set(strength)", "return strength;", "WrapOperation", "entity/Entity;hurt(", 'Share("strength")',
           "try (var hit = new DirectAttack(player, target, source, sample.get()))", "original.call(target, source, damage)"))
     check(name + " deny synthetic hits and sweep before offensive effects", ordered(code,
-          "DirectAttack.claim(", "ClassicGate.damage(", "COMBAT_AREA.get()",
+          "DirectAttack.claim(", "ClassicGate.damage(", "CombatEffects.secondaryDamage()",
           "getDirectEntity() == attacker && hit == null", "new CombatAction(",
           "hit == null ? attacker.getAttackStrengthScale(0.5F) : hit.strength()", "combat.resolve("))
     check(name + " receipt cannot outlive direct hit", ordered(code,
@@ -80,19 +92,34 @@ for name, code in [("Fabric", fabric), ("NeoForge", neo)]:
           "ClassicGate.damage(", "pending.receipt().settle(", "progress.award(", "applyCombatEffect("))
     check(name + " placement preserved and drops gated", ordered(code, "!attempt.authorized() || !ClassicGate.allows(",
           "progress.blockBreak(action)", "!result.accepted()) return;", "result.blockEffect()"))
-    check(name + " area and delayed damage", ordered(code, "void applyCombatEffect(", "ClassicGate.allows(attacker, target)",
+    check(name + " area and delayed damage", ordered(read("CombatEffects"), "void applyCombatEffect(", "ClassicGate.allows(attacker, target)",
           "ClassicGate.allows(attacker, entity)", "void tickRuptures(", "ClassicGate.allows(rupture.attacker, rupture.target)",
-          "rupture.target.hurt(", "ClassicGate.allows(pet.owner, pet.entity)"))
+          "rupture.target.hurt(") and "combatEffects.tickRuptures()" in code
+          and "ClassicGate.allows(pet.owner, pet.entity)" in code)
     check(name + " blast preflight", ordered(code, "boolean processBlastExplosion(", "ClassicGate.allows(player, tnt)",
           "ClassicGate.area(level, pos)", "level.setBlock("))
-    check(name + " no protected activation", ordered(code, "int activateAbility(", "AbilityActivation.activateAbility(")
-          and ordered(read("AbilityActivation"), "int activateAbility(", "ClassicGate.allows(player)", "abilities.activate(") and "abilities.clearWhere(" in code)
+    check(name + " no protected activation", ordered(code, "int activateAbility(", "preparation.activateAbility(")
+          and ordered(read("AbilityActivation"), "int activateAbility(", "ClassicGate.allows(player)", "config.available(",
+                      "abilities.secondsLeft(", "ready.put(", "private static int confirm(", "abilities.activate(")
+          and ordered(read("AbilityActivation"), "boolean begin(", "!prep.matches(player)", "ClassicGate.allows(player)",
+                      "config.rule(skill).allowsCombat(pvp)", "config.available(", "state.level()", "return confirm(")
+          and ordered(code, "preparation.tick(", "abilities.clearWhere("))
     check(name + " station and meal checks", code.count("ClassicGate.station(") == 4
           and "menu.bigbangskills$getAccess().evaluate(" in code and ordered(code, "void recordFood(",
           "ClassicGate.allows(player)", "getFoodData("))
     check(name + " fishing modifiers", ordered(code, "int modifyFishingXp(", "ClassicGate.allows(player, hook)",
           "int[] fishingWaitReduction(", "ClassicGate.allows(player, hook)", "void iceFishing(",
           "ClassicGate.area(level, neighbor)", "level.setBlock(neighbor"))
+    check(name + " Port gate for direct transformations", ordered(code, "void iceFishing(",
+          "ClassicGate.hasBuildingAccess(player)", "level.setBlock(neighbor")
+          and ordered(code, "boolean blockCracker(", "ClassicGate.hasBuildingAccess(player)", "world.setBlock(pos, cracked"))
+    check(name + " confirmed summons use the real stack", ordered(code, "boolean callOfWild(",
+          "if (!world.addFreshEntity(pet))", "held.shrink(recipe.itemCount())", "summonedPets.put("))
+plants = read("HerbalismActions")
+check("both conversions and replant verify area and licence before debiting", ordered(plants,
+      "int allowedLevel(", "ClassicGate.allows(player, world, pos)", "ClassicGate.hasBuildingAccess(player)",
+      "void replantHerbalism(", "allowedLevel(player", "world.setBlock(", "stack.shrink(",
+      "boolean convert(", "allowedLevel(player", "world.setBlock(", "held.shrink(", "other.shrink("))
 pokemon = read("Cobblemon184")
 check("optional adapter disabled before linkage or storage", ordered(read("PokemonExtension"),
       "if (loaded.mode() == PokemonConfig.Mode.OFF) return;", "Class.forName(ADAPTER)", "new PokemonLedger("))
@@ -116,4 +143,10 @@ check("pilot filters login and skills commands", ordered(fabric, "ClassicGate.ac
 check("pilot requires genuine protected target checks", ordered(pokemon, "void scan(", "ClassicGate.allows(player, entity)",
       "void battleStart(", "eligible(player, PokemonSkill.TRAINER, battle)", "ClassicGate.allows(opponent.getEntity())", "opponent.getEntity().level() != player.level()", "void battle(",
       "eligible(player, PokemonSkill.TRAINER, battle)", "ClassicGate.allows(proof.target())", "player.level() != proof.target().level()", "if (!eligible(player, skill, wild)) return;", "ledger.submitReceipt("))
+check("live Port licence before charging and during speed", ordered(read("AbilityActivation"),
+      "void startBreaking(", "ClassicGate.hasBuildingAccess(player)", "begin(player, skill", "speed.addTransientModifier(",
+      "void tick(", "ClassicGate.hasBuildingAccess(p)", "int activateAbility(", "ClassicGate.hasBuildingAccess(player)", "ready.put("))
+check("Gyms 0.5.6 conquest and Port are separate checks", ordered(read("ClassicGate"),
+      'method("com.bigbangcraft.gyms.Port", "restricted"', '"0.5.5".equals(gymVersion) || "0.5.6".equals(gymVersion)',
+      "boolean hasBuildingAccess(", "Level.OVERWORLD", "portRestricted.invoke(", "return false;"))
 raise SystemExit(1 if failed else 0)

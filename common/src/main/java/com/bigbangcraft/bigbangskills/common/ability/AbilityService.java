@@ -1,5 +1,6 @@
 package com.bigbangcraft.bigbangskills.common.ability;
 
+import com.bigbangcraft.bigbangskills.common.progression.ProgressionScale;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,13 +17,17 @@ public final class AbilityService {
     public static AbilityService persistent(Clock clock, java.nio.file.Path file) {
         return new AbilityService(new CooldownService(clock, new CooldownFile(file)));
     }
+    public static boolean inWindow(long prepared, long tick) {
+        return tick >= prepared && tick - prepared < 80;
+    }
+
     public static Duration levelDuration(int level, int capLevel, int increaseLevel) {
         if (capLevel < 1 || increaseLevel < 1) throw new IllegalArgumentException("Invalid ability duration formula");
         return Duration.ofSeconds(2L + Math.min(capLevel, Math.max(0, level)) / increaseLevel);
     }
     public boolean activate(UUID playerId, AbilityDefinition ability, int level, Instant now) {
         var duration = ability.duration().isZero() && ability.type() == AbilityType.ACTIVE
-                ? levelDuration(level, 50, 5) : ability.duration();
+                ? levelDuration(level, ProgressionScale.RETRO_MODE ? 1000 : 50, ProgressionScale.RETRO_MODE ? 50 : 5) : ability.duration();
         return activate(playerId, ability, level, now, ability.cooldown(), duration);
     }
     public boolean activate(UUID playerId, AbilityDefinition ability, int level, Instant now, Duration cooldown, Duration duration) {

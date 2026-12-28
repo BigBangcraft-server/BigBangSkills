@@ -35,7 +35,7 @@ class SkillFormulaAndAcrobaticsTest {
         var id = SkillId.parse("bigbangskills:acrobatics");
         var progress = new PlayerProgress(UUID.randomUUID());
         var curve = DefaultSkills.registry().get(id).orElseThrow().curve();
-        progress.put(new SkillProgress(id, curve.totalXpForLevel(100), 100, 0));
+        progress.put(new SkillProgress(id, curve.totalXpForLevel(1000), 1000, 0));
         var effect = new AcrobaticsEngine(() -> 0.0).resolve(progress, 10);
         assertTrue(effect.rollTriggered());
         assertEquals(0, effect.damageMultiplier());
@@ -51,17 +51,32 @@ class SkillFormulaAndAcrobaticsTest {
         assertTrue(new AcrobaticsEngine(() -> 0.0).resolve(progress, 17, true).rollTriggered());
     }
 
+    @Test void landingHistoryObservesWithoutChangingTheDefense() {
+        var engine = new AcrobaticsEngine(() -> 0);
+        var actor = java.util.UUID.randomUUID();
+        assertTrue(engine.eligibleLanding(actor, "a", 10, 0));
+        assertTrue(engine.eligibleLanding(actor, "a", 11, 10));
+        assertTrue(engine.eligibleLanding(actor, "b", 10, 15));
+        assertEquals(0, engine.repeatedLandings());
+        assertTrue(engine.eligibleLanding(actor, "a", 10, 199));
+        assertEquals(1, engine.repeatedLandings());
+        assertTrue(engine.eligibleLanding(actor, "a", 10, 399));
+        engine.clear(actor);
+        assertTrue(engine.eligibleLanding(actor, "a", 10, 400));
+        assertEquals(1, engine.repeatedLandings());
+    }
+
     @Test void gracefulRollDoublesTheNormalChanceAndCapsAtOneHundred() {
         var id = SkillId.parse("bigbangskills:acrobatics");
         var progress = new PlayerProgress(UUID.randomUUID());
-        progress.put(new SkillProgress(id, BigDecimal.ZERO, 50, 0));
+        progress.put(new SkillProgress(id, BigDecimal.ZERO, 500, 0));
         assertFalse(new AcrobaticsEngine(() -> .75).resolve(progress, 10, false).rollTriggered());
         assertTrue(new AcrobaticsEngine(() -> .75).resolve(progress, 10, true).rollTriggered());
     }
 
     @Test void concoctionsUseReferenceIngredientTiers() {
         var engine = new com.bigbangcraft.bigbangskills.common.skill.AlchemyEngine();
-        assertEquals(6, engine.concoctionsRank(75));
+        assertEquals(6, engine.concoctionsRank(750));
         assertEquals(4, engine.concoctionTier("minecraft:apple"));
         assertEquals(1, engine.concoctionTier("minecraft:breeze_rod"));
         assertEquals(8, engine.concoctionTier("minecraft:golden_apple"));
