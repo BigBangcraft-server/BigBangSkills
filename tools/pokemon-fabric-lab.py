@@ -167,10 +167,12 @@ def private_clients(server, server_log, case):
         with log.open("w") as output:
             client = sp.Popen(argv, cwd=game, env=xenv, stdout=output, stderr=sp.STDOUT)
         resources.append(client)
-        before = server_log.read_text(errors="replace").count(name + " joined the game")
+        # Essentials replaces the vanilla join message. The loopback login is logged in both profiles.
+        joined = name + ("[/127.0.0.1:" if case == "field" else " joined the game")
+        before = server_log.read_text(errors="replace").count(joined)
         deadline = time.monotonic() + (180 if case == "instances" else 120)
         while time.monotonic() < deadline:
-            if server_log.read_text(errors="replace").count(name + " joined the game") > before:
+            if server_log.read_text(errors="replace").count(joined) > before:
                 return client
             if client.poll() is not None:
                 raise RuntimeError(f"Client exited: {log}")
@@ -205,9 +207,16 @@ def private_clients(server, server_log, case):
             return
         if args.natural:
             if case == "field":
+                time.sleep(5)
+                command(server, "tp SkillLabA -8.5 3 -8.5")
+                time.sleep(2)
+                command(server, "skillsadmin pokemon contexto SkillLabA")
+                wait_log(server, server_log, "Contexto Pokémon: BLOQUEADO", 8)
                 command(server, "tp SkillLabA 1024.5 3 1024.5")
                 time.sleep(5)
                 command(server, "skillsadmin pokemon contexto SkillLabA")
+                wait_log(server, server_log, "Contexto Pokémon: CAMPO", 8)
+                print("Spawn protected, ordinary field available", flush=True)
             natural_fixture(server, server_log, first, a, verify)
             return
         command(server, "fill -6 90 -6 6 90 6 minecraft:stone")
@@ -397,9 +406,15 @@ def natural_fixture(server, server_log, client, setup, verify):
             break
     else:
         raise AssertionError("The native spawner produced no Pokémon near the client")
-    command(server, f"execute at SkillLabA run tag {nearby} add hml8_target")
+    if args.field_client_jar:
+        # Essentials also registers /tag. Address the native entity directly in this disposable world.
+        command(server, f'execute at SkillLabA run data modify entity {nearby} Tags append value "hml8_target"')
+    else:
+        command(server, f"execute at SkillLabA run tag {nearby} add hml8_target")
     target = "@e[type=cobblemon:pokemon,tag=hml8_target,limit=1]"
     command(server, f"data get entity {target} Pokemon.Species")
+    if args.field_client_jar:
+        wait_log(server, server_log, f'has the following entity data: "{species_id}"', 8)
     db = server_log.parent / "world/bigbangskills-pokemon.sqlite"
     def balances():
         if not db.is_file(): return []
@@ -537,8 +552,12 @@ def wild_battle(server, client, setup, verify, inp, nearby, balances, until_rece
                 break
             time.sleep(.3)
         if not input_path.is_file(): break
-        x, y = map(int, input_path.read_text().split())
-        inp.controlled_input(client, xvfb, lab, game, xenv, verify, button=1, position=(x,y))
+        action = input_path.read_text().strip()
+        if args.ball_battle and action == "throw":
+            inp.controlled_input(client, xvfb, lab, game, xenv, verify, key="2", button=3)
+        else:
+            x, y = map(int, action.split())
+            inp.controlled_input(client, xvfb, lab, game, xenv, verify, button=1, position=(x,y))
         time.sleep(6)
         if any(skill == expected for skill, _, _ in balances()): break
         if "Pokémon observed first trainer signal" in (lab / "minimal/server.log").read_text(errors="replace"):
@@ -665,6 +684,32 @@ def instance_boundary(server, server_log, client):
     print("Native Big Bang Instances API: visitor and member protected, Pulse refused, outside unknown", flush=True)
 
 
+def field_spawn(world):
+    # One synthetic FTB server team and one claim. EssentialsSpawn rejects an empty region index.
+    team = "00000000-0000-4000-8000-000000000001"
+    for folder in ("ftbteams/server", "ftbchunks", "serverconfig/bigbangessentials"):
+        (world / folder).mkdir(parents=True, exist_ok=True)
+    (world / "ftbteams/ftbteams.snbt").write_text(
+        '{id:"00000000-0000-4000-8000-000000000002",extra:{},chat_redirected:[]}')
+    (world / f"ftbteams/server/{team}.snbt").write_text(
+        '{id:"' + team + '",type:"server",ranks:{},properties:{"ftbteams:display_name":"SpawnLab"},'
+        'message_history:[],extra:{}}')
+    (world / f"ftbchunks/{team}.snbt").write_text(
+        '{max_claim_chunks:-1,max_force_load_chunks:-1,last_login_time:0L,'
+        'chunks:{"minecraft:overworld":[{x:-1,z:-1,time:1798164883979L}]}}')
+    (world / "serverconfig/bigbangessentials/regions.yml").write_text(f"""regions:
+  - id: spawn
+    enabled: true
+    team: {team}
+    priority: 100
+    dimension: minecraft:overworld
+    noFall: true
+    noPush: true
+    nativeCollision: true
+    noHunger: true
+""")
+
+
 def run_case(name, mods, use_clients=False):
     root = lab / name
     root.mkdir()
@@ -704,6 +749,7 @@ spawn-protection=0
             for library in libs.glob("*.jar"):
                 if library.is_file() and not library.is_symlink():
                     shutil.copyfile(library, root / "mods/luckperms/libs" / library.name)
+        field_spawn(root / "world")
         shutil.copyfile(args.field_config, root / "config/bigbangskills/pokemon.properties")
     if name == "safari":
         safari_pack(root)
