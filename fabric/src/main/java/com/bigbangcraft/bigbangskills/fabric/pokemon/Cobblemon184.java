@@ -93,6 +93,21 @@ public final class Cobblemon184 implements PokemonUi {
     private final EnumMap<Rejection, Long> rejected = new EnumMap<>(Rejection.class);
     private final WeakHashMap<ServerPlayer, Integer> nextLimitNotice = new WeakHashMap<>();
     private boolean disabled;
+    private final Set<String> failedSignals = new java.util.TreeSet<>();
+
+    private <T> void optional(String id, Observable<T> stream, Consumer<T> action) {
+        listen(stream, value -> guard(id, () -> action.accept(value)));
+    }
+
+    private void guard(String id, Runnable action) {
+        if (failedSignals.contains(id)) return;
+        try { action.run(); }
+        catch (RuntimeException | LinkageError failure) {
+            failedSignals.add(id);
+            LOG.warn("Sinal Pokémon suspenso nesta sessão · {}", id, failure);
+        }
+    }
+
     private final Map<ServerPlayer, EnumMap<PokemonSkill, String>> outcomes = new WeakHashMap<>();
     private final Map<String, List<com.cobblemon.mod.common.api.spawning.detail.PokemonSpawnDetail>> routes = new HashMap<>();
     private boolean indexed;
@@ -124,26 +139,26 @@ public final class Cobblemon184 implements PokemonUi {
         this.activities = new ActivityContexts(PokemonBattle.class, config.pack());
         try {
             listen(CobblemonEvents.POKEMON_ENTITY_SPAWN, this::spawn);
-            listen(CobblemonEvents.POKEMON_SCANNED, this::scan);
+            optional("POKEMON_SCANNED", CobblemonEvents.POKEMON_SCANNED, this::scan);
             if (config.restoreWild()) {
-                listen(CobblemonEvents.POKEMON_ENTITY_SAVE, this::saveWild);
-                listen(CobblemonEvents.POKEMON_ENTITY_LOAD, this::loadWild);
+                optional("POKEMON_ENTITY_SAVE", CobblemonEvents.POKEMON_ENTITY_SAVE, this::saveWild);
+                optional("POKEMON_ENTITY_LOAD", CobblemonEvents.POKEMON_ENTITY_LOAD, this::loadWild);
             }
             if (config.hunter()) {
                 listen(CobblemonEvents.THROWN_POKEBALL_HIT, this::hit);
-                if (config.pulse()) listen(CobblemonEvents.POKEMON_CATCH_RATE, this::applyPulse);
+                if (config.pulse()) optional("POKEMON_CATCH_RATE", CobblemonEvents.POKEMON_CATCH_RATE, this::applyPulse);
                 listen(CobblemonEvents.POKEMON_CAPTURED, this::capture);
             }
             listen(CobblemonEvents.BATTLE_STARTED_POST, this::battleStart);
             listen(CobblemonEvents.BATTLE_ENDED, this::battle);
-            if (config.hatchCredit()) listen(CobblemonEvents.HATCH_EGG_PRE, this::beforeHatch);
-            listen(CobblemonEvents.HATCH_EGG_POST, this::hatch);
-            if (config.skillEnabled(PokemonSkill.EVOLUTIONIST)) listen(CobblemonEvents.EVOLUTION_COMPLETE, this::evolve);
-            if (config.skillEnabled(PokemonSkill.BOND)) listen(CobblemonEvents.FRIENDSHIP_UPDATED, this::friend);
-            if (config.fossils()) listen(CobblemonEvents.FOSSIL_REVIVED, this::revive);
+            if (config.hatchCredit()) optional("HATCH_EGG_PRE", CobblemonEvents.HATCH_EGG_PRE, this::beforeHatch);
+            optional("HATCH_EGG_POST", CobblemonEvents.HATCH_EGG_POST, this::hatch);
+            if (config.skillEnabled(PokemonSkill.EVOLUTIONIST)) optional("EVOLUTION_COMPLETE", CobblemonEvents.EVOLUTION_COMPLETE, this::evolve);
+            if (config.skillEnabled(PokemonSkill.BOND)) optional("FRIENDSHIP_UPDATED", CobblemonEvents.FRIENDSHIP_UPDATED, this::friend);
+            if (config.fossils()) optional("FOSSIL_REVIVED", CobblemonEvents.FOSSIL_REVIVED, this::revive);
             if (config.fishing() || config.skillEnabled(PokemonSkill.POKEANGLER))
-                listen(CobblemonEvents.BOBBER_SPAWN_POKEMON_POST, this::fish);
-            if (config.snacks()) listen(CobblemonEvents.POKE_SNACK_SPAWN_POKEMON_POST, event -> {
+                optional("BOBBER_SPAWN_POKEMON_POST", CobblemonEvents.BOBBER_SPAWN_POKEMON_POST, this::fish);
+            if (config.snacks()) optional("POKE_SNACK_SPAWN_POKEMON_POST", CobblemonEvents.POKE_SNACK_SPAWN_POKEMON_POST, event -> {
                 var block = event.getPokeSnackBlockEntity();
                 var wild = event.getPokemonEntity();
                 if (block.getLevel() == wild.level() && ClassicGate.area(block.getLevel(), block.getBlockPos()))
@@ -563,7 +578,11 @@ public final class Cobblemon184 implements PokemonUi {
             finishCapture(captureJoin.ended(battle, captured, server.getTickCount()));
         }
         if (!event.getWasVictory() || !event.isPvW() || event.getWasCapture()
-                || event.getWasForfeit() || event.getWasFled() || event.getWasStopped()) return;
+                || event.getWasForfeit() || event.getWasFled() || event.getWasStopped()) {
+            if (proof != null) outcome(proof.session(), PokemonSkill.TRAINER, event.getWasCapture()
+                    ? "Captura em batalha não é vitória por nocaute." : "Batalha encerrada sem vitória por nocaute.");
+            return;
+        }
         observed(PokemonSkill.TRAINER);
         if (!config.trainerCredit()) return;
         if (proof == null) {
@@ -673,6 +692,7 @@ public final class Cobblemon184 implements PokemonUi {
         boolean field = !disabled && ClassicGate.allows(player) && !observing && config.activeContext() && online(player) && player.isAlive()
                 && player.level().dimension() == Level.OVERWORLD && battle == null && ActivityProbe.allows(results);
         List<String> lines = new ArrayList<>();
+        if (!failedSignals.isEmpty()) lines.add("Sinais suspensos · " + String.join(", ", failedSignals));
         lines.add(field ? "Contexto Pokémon: CAMPO" : "Contexto Pokémon: BLOQUEADO");
         if (battle != null) lines.add("Cobblemon: batalha em andamento");
         if (observing) lines.add("Cobblemon: PROTEGIDO (espectador de batalha)");
@@ -899,13 +919,13 @@ public final class Cobblemon184 implements PokemonUi {
         if (!friendship.isEmpty()) {
             var changes = Map.copyOf(friendship);
             friendship.clear();
-            changes.forEach(this::confirmFriend);
+            changes.forEach((member, change) -> guard("FRIENDSHIP_UPDATED", () -> confirmFriend(member, change)));
         }
         eggs.clear();
         if (!hatched.isEmpty()) {
             var completed = List.copyOf(hatched);
             hatched.clear();
-            for (var proof : completed) confirmHatch(proof);
+            for (var proof : completed) guard("HATCH_EGG_POST", () -> confirmHatch(proof));
         }
         pulses.values().removeIf(pulse -> tick > pulse.expiresAt() || !inField(pulse.player(), PokemonSkill.HUNTER));
         captureJoin.expire(tick);
@@ -1036,10 +1056,14 @@ public final class Cobblemon184 implements PokemonUi {
         for (var stack : player.getInventory().items) {
             if (!stack.getItem().getClass().getName().equals("ludichat.cobbreeding.PokemonEgg")
                     || !(stack.get(timer) instanceof Integer left) || left >= 0) continue;
-            if (candidate != null || stack.getCount() != 1 || !(stack.get(info) instanceof String data) || data.isBlank()) return;
+            if (candidate != null || stack.getCount() != 1 || !(stack.get(info) instanceof String data) || data.isBlank()) {
+                outcome(player, PokemonSkill.BREEDER, "Não foi possível identificar um único ovo pronto.");
+                return;
+            }
             candidate = new Egg(player, stack, UUID.nameUUIDFromBytes(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)), event);
         }
         if (candidate != null) eggs.put(player, candidate);
+        else outcome(player, PokemonSkill.BREEDER, "Ovo sem identificação confirmada.");
     }
 
     private void hatch(HatchEggEvent.Post event) {
@@ -1055,7 +1079,10 @@ public final class Cobblemon184 implements PokemonUi {
         var player = egg.player();
         var pokemon = proof.pokemon();
         if (!egg.stack().isEmpty() || !inField(player, PokemonSkill.BREEDER)
-                || !player.getUUID().equals(pokemon.getOwnerUUID())) return;
+                || !player.getUUID().equals(pokemon.getOwnerUUID())) {
+            outcome(player, PokemonSkill.BREEDER, "Consumo do ovo ou entrega não confirmados.");
+            return;
+        }
         var storage = Cobblemon.INSTANCE.getStorage();
         if (storage.getParty(player).get(pokemon.getUuid()) != pokemon
                 && storage.getPC(player).get(pokemon.getUuid()) != pokemon) return;
