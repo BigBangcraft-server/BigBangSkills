@@ -161,9 +161,11 @@ public final class Cobblemon184 implements PokemonUi {
             if (config.snacks()) optional("POKE_SNACK_SPAWN_POKEMON_POST", CobblemonEvents.POKE_SNACK_SPAWN_POKEMON_POST, event -> {
                 var block = event.getPokeSnackBlockEntity();
                 var wild = event.getPokemonEntity();
-                if (block.getLevel() == wild.level() && ClassicGate.area(block.getLevel(), block.getBlockPos()))
+                if (block.getLevel() == wild.level() && provesSpawn(event.getSpawnAction(), wild)
+                        && ClassicGate.area(block.getLevel(), block.getBlockPos()))
                     endOfTick.add(() -> {
-                        if (ClassicGate.area(wild.level(), block.getBlockPos())) registerWild(wild);
+                        if (block.getLevel() == wild.level() && ClassicGate.area(wild.level(), block.getBlockPos()))
+                            registerWild(wild);
                     });
             });
         } catch (RuntimeException | LinkageError failure) {
@@ -185,6 +187,8 @@ public final class Cobblemon184 implements PokemonUi {
 
     private void spawn(SpawnEvent<PokemonEntity> event) {
         var entity = event.getEntity();
+        if (event.getSpawnablePosition() instanceof com.cobblemon.mod.common.api.spawning.position.FishingSpawnablePosition
+                || event.getCause() instanceof com.cobblemon.mod.common.api.spawning.fishing.FishingSpawnCause) return;
         if (event.isCanceled() || !config.activeContext() || !ClassicGate.allows(entity) || !activities.outsideEvents(entity) || !(event.getSpawner() instanceof PlayerSpawner)
                 || entity.level().dimension() != Level.OVERWORLD || !validWild(entity.getPokemon())) return;
         var biome = entity.level().getBiome(entity.blockPosition()).unwrapKey();
@@ -241,21 +245,35 @@ public final class Cobblemon184 implements PokemonUi {
         return natural.computeIfAbsent(entity, ignored -> encounter(entity.getPokemon(), biome.get().location().toString()));
     }
 
+    private boolean provesSpawn(com.cobblemon.mod.common.api.spawning.detail.SpawnAction<?> action, PokemonEntity target) {
+        if (action == null || action.getSpawnablePosition().getWorld() != target.level()
+                || !ClassicGate.area(target.level(), action.getSpawnablePosition().getPosition())) return false;
+        var future = action.getFuture();
+        if (!future.isDone() || future.isCompletedExceptionally()) return false;
+        return future.getNow(null) instanceof com.cobblemon.mod.common.api.spawning.detail.EntitySpawnResult result
+                && result.getEntities().stream().anyMatch(entity -> entity == target);
+    }
+
     private void fish(com.cobblemon.mod.common.api.events.fishing.BobberSpawnPokemonEvent.Post event) {
         var bobber = event.getBobber();
         var entity = event.getPokemon();
         if (!(bobber.getOwner() instanceof ServerPlayer player) || !online(player)
                 || player.level() != bobber.level() || entity.level() != player.level()
                 || !ClassicGate.allows(bobber) || !ClassicGate.allows(player, entity)
-                || event.getSpawnAction() == null || !fieldAvailable(player)) return;
+                || !activities.outsideEvents(bobber) || !provesSpawn(event.getSpawnAction(), entity)
+                || !(event.getSpawnAction().getSpawnablePosition().getCause()
+                    instanceof com.cobblemon.mod.common.api.spawning.fishing.FishingSpawnCause)
+                || !fieldAvailable(player)) return;
         boolean award = observed(PokemonSkill.POKEANGLER) && inField(player, PokemonSkill.POKEANGLER);
         String bait = event.getBait() == null || event.getBait().isEmpty() ? "sem isca"
                 : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(event.getBait().getItem()).toString();
         endOfTick.add(() -> {
-            if (!fieldAvailable(player) || !ClassicGate.allows(player, entity)) return;
+            if (!fieldAvailable(player) || !ClassicGate.allows(player, entity)
+                    || !activities.outsideEvents(bobber) || bobber.getOwner() != player) return;
             var found = registerWild(entity);
             if (found == null) return;
             if (!config.fishing()) natural.remove(entity);
+            else if (config.restoreWild()) restorable.add(entity);
             if (award) submit(PokemonSkill.POKEANGLER, "fish/" + found.pokemon(), player, found.withFact(bait, ""));
         });
     }
@@ -420,7 +438,8 @@ public final class Cobblemon184 implements PokemonUi {
             reject(validWild(target.getPokemon()) ? Rejection.HIT_NO_SPAWN_RECORD : Rejection.HIT_OUTSIDE_CATALOG);
             return;
         }
-        if (pulses.containsKey(player.getUUID()) && !pulseTarget(target.getPokemon()))
+        if (pulses.containsKey(player.getUUID()) && (!pulseTarget(target.getPokemon())
+                || !ball.getPokeBall().getName().toString().equals("cobblemon:poke_ball")))
             tell(player, "Alvo válido para XP · Pulso indisponível para este alvo.");
         captures.putIfAbsent(ball, new CaptureAttempt(player, target.getPokemon(), encounter,
                 player.level().getGameTime(), battle));
