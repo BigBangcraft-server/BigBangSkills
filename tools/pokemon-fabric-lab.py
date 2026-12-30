@@ -650,10 +650,12 @@ def instance_boundary(server, server_log, client):
     def state(expected, count):
         command(server, "skillsadmin pokemon contexto SkillLabA")
         for _ in range(40):
-            seen = [line.split("bigbang_instances: ")[1].split()[0]
+            # A covered provider reports the aggregate ClassicGate decision. A veto does not
+            # identify which component refused access, so it is intentionally UNKNOWN.
+            seen = [line.split("bigbang_instances: ")[1]
                     for line in server_log.read_text().splitlines() if "bigbang_instances: " in line]
             if len(seen) >= count:
-                assert seen[count - 1] == expected, seen
+                assert seen[count - 1] == expected + " (política clássica verificada)", seen
                 return
             time.sleep(.25)
         raise AssertionError(f"Missing Big Bang Instances verdict {expected}")
@@ -661,27 +663,28 @@ def instance_boundary(server, server_log, client):
     command(server, "fill -2 90 -2 2 90 2 minecraft:stone")
     command(server, "forceload add 64 0")
     command(server, "tp SkillLabA 0.5 91 0.5")
-    state("desconhecido", 1)
+    state("livre", 1)
     command(server, "bbiexample open SkillLabA")
     wait_log(server, server_log, "BBI opened ", 10)
     session = next(line.split("BBI opened ")[1].strip()
                    for line in server_log.read_text().splitlines() if "BBI opened " in line)
     command(server, "bbi inspect SkillLabA")
     wait_log(server, server_log, "sessão mundo comum", 10)
-    state("protegido", 2)
+    state("desconhecido", 2)
     command(server, "execute as SkillLabA run skills pokemon hunter pulso")
     wait_log(client, client_log, "Pulso indisponível neste contexto.", 10)
     command(server, f"bbiexample join {session} SkillLabA")
     command(server, "bbi inspect SkillLabA")
     wait_log(server, server_log, "sessão " + session, 10)
-    state("protegido", 3)
+    state("desconhecido", 3)
     command(server, f"bbiexample leave {session} SkillLabA")
-    state("protegido", 4)
+    state("desconhecido", 4)
     command(server, "fill 63 90 0 65 90 2 minecraft:stone")
     command(server, "tp SkillLabA 64.5 91 0.5")
-    state("desconhecido", 5)
+    state("livre", 5)
     command(server, f"bbiexample close {session}")
-    print("Native Big Bang Instances API: visitor and member protected, Pulse refused, outside unknown", flush=True)
+    assert server_log.read_text().count("Contexto Pokémon: BLOQUEADO") == 5
+    print("Instances gate clear outside, veto on perimeter and membership, Pulse refused", flush=True)
 
 
 def field_spawn(world):
