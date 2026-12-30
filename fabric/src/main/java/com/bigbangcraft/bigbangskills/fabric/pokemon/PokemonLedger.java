@@ -159,6 +159,32 @@ public final class PokemonLedger implements AutoCloseable {
         });
     }
 
+    CompletableFuture<FieldBook> book(UUID player, PokemonSkill skill, List<String> team) {
+        var now = Instant.now();
+        return execute(c -> FieldBook.read(c, player, skill, now, team));
+    }
+
+    CompletableFuture<String> preference(UUID player, boolean pin, String value) {
+        return execute(c -> {
+            String id = player.toString();
+            if (count(c, "SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=? AND xp>0",
+                        id, pin ? "researcher" : "breeder") < PokemonSkill.MAX_XP) return "Disponível no nível 50.";
+            if (pin) {
+                try (var q = c.prepareStatement("DELETE FROM pokemon_preference WHERE player=? AND kind='pin' AND value=?")) {
+                    bind(q, id, value);
+                    if (q.executeUpdate() != 0) return "Removida da lista · " + value;
+                }
+                if (count(c, "SELECT count(*) FROM pokemon_preference WHERE player=? AND kind='pin'", id) >= 6)
+                    return "Lista cheia. Use fixar novamente em uma espécie para removê-la.";
+            }
+            try (var q = c.prepareStatement("INSERT OR REPLACE INTO pokemon_preference VALUES(?,?,?)")) {
+                bind(q, id, pin ? "pin" : "ivs", value);
+                q.executeUpdate();
+            }
+            return pin ? "Pesquisa fixada · " + value : "Referência de IVs salva · " + value;
+        });
+    }
+
     CompletableFuture<PokemonJournal> journal(UUID player, PokemonSkill skill, int page, Instant now) {
         return execute(c -> PokemonJournal.read(c, player, skill, page, now));
     }
@@ -517,6 +543,11 @@ public final class PokemonLedger implements AutoCloseable {
                       biome TEXT NOT NULL, stamp INTEGER NOT NULL)
                     """);
             statement.execute("DELETE FROM pokemon_origin WHERE stamp<" + Instant.now().minus(Duration.ofDays(30)).toEpochMilli());
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS pokemon_preference(
+                      player TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(player,kind,value))
+                    """);
+            statement.execute("CREATE UNIQUE INDEX IF NOT EXISTS pokemon_ivs ON pokemon_preference(player) WHERE kind='ivs'");
             statement.execute("CREATE TABLE IF NOT EXISTS pokemon_bond(subject TEXT PRIMARY KEY, peak INTEGER NOT NULL)");
             statement.execute("""
                     CREATE TABLE IF NOT EXISTS pokemon_fossil(

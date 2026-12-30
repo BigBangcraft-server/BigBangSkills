@@ -14,5 +14,7 @@ interface PokemonUi extends AutoCloseable {
     default String lastResult(ServerPlayer player, PokemonSkill skill) { return ""; }
     void tick();
     List<String> context(ServerPlayer player);
-    List<String> compare(ServerPlayer player, int first, int second);
+    int compare(ServerPlayer player, int first, int second, int stat);
+    int save(ServerPlayer player, String species, int slot);
+    int book(ServerPlayer player, PokemonSkill skill, int page);
 }

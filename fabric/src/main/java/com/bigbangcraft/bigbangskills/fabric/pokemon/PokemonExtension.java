@@ -139,6 +139,12 @@ public final class PokemonExtension {
                     .then(Commands.argument("pagina", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
                             .executes(c -> journal(c.getSource().getPlayerOrException(), skill,
                                     com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "pagina")))));
+            command.then(Commands.literal("caderno").executes(c -> adapter == null ? unavailable(c.getSource())
+                    : adapter.book(c.getSource().getPlayerOrException(), skill, 1))
+                    .then(Commands.argument("pagina", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 10000))
+                            .executes(c -> adapter == null ? unavailable(c.getSource()) : adapter.book(
+                                    c.getSource().getPlayerOrException(), skill,
+                                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "pagina")))));
             if (skill == PokemonSkill.BOND || skill == PokemonSkill.EVOLUTIONIST) {
                 command.then(Commands.literal(skill == PokemonSkill.BOND ? "dupla" : "guia")
                         .then(Commands.argument("espaco", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 6))
@@ -153,11 +159,25 @@ public final class PokemonExtension {
                 var slot = com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 6);
                 command.then(Commands.literal("comparar")
                         .then(Commands.argument("primeiro", slot).then(Commands.argument("segundo", slot)
-                                .executes(c -> compare(c.getSource().getPlayerOrException(),
-                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "primeiro"),
-                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "segundo"))))));
+                                .executes(c -> compare(c, 0))
+                                .then(Commands.argument("atributo", slot).executes(c -> compare(c,
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "atributo")))))));
+                for (String action : List.of("referencia", "conferir")) {
+                    command.then(Commands.literal(action).then(Commands.argument("espaco", slot).executes(c -> {
+                        if (adapter == null) return unavailable(c.getSource());
+                        var owner = c.getSource().getPlayerOrException();
+                        int index = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "espaco") - 1;
+                        return action.equals("referencia") ? adapter.save(owner, null, index)
+                                : adapter.compare(owner, index, -1, 0);
+                    })));
+                }
             }
             if (skill == PokemonSkill.RESEARCHER) {
+                command.then(Commands.literal("fixar")
+                        .then(Commands.argument("especie", net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                                .executes(c -> adapter == null ? unavailable(c.getSource()) : adapter.save(
+                                        c.getSource().getPlayerOrException(),
+                                        net.minecraft.commands.arguments.ResourceLocationArgument.getId(c, "especie").toString(), -1))));
                 command.then(Commands.literal("rota")
                         .then(Commands.argument("especie", net.minecraft.commands.arguments.ResourceLocationArgument.id())
                                 .executes(c -> adapter == null ? unavailable(c.getSource()) : adapter.route(
@@ -198,14 +218,12 @@ public final class PokemonExtension {
         return 0;
     }
 
-    private int compare(ServerPlayer player, int first, int second) {
-        if (adapter == null || config == null || !config.breeder() || !config.compareIvs()) {
-            player.sendSystemMessage(line("Comparação de IVs indisponível."));
-            return 0;
-        }
-        adapter.compare(player, first - 1, second - 1).forEach(
-                line -> player.sendSystemMessage(line(line)));
-        return 1;
+    private int compare(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, int stat)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        if (adapter == null) return unavailable(c.getSource());
+        return adapter.compare(c.getSource().getPlayerOrException(),
+                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "primeiro") - 1,
+                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "segundo") - 1, stat);
     }
 
     private int journal(ServerPlayer player, PokemonSkill skill, int page) {
@@ -223,7 +241,11 @@ public final class PokemonExtension {
                              Consumer<com.bigbangcraft.bigbangskills.platform.SkillsMenu.Journal> reply) {
         var store = ledger;
         var server = player.getServer();
-        if (store == null || server == null || !ClassicGate.access().admits(player.getUUID())) return;
+        if (store == null || server == null || adapter == null || !ClassicGate.access().admits(player.getUUID())) {
+            reply.accept(new com.bigbangcraft.bigbangskills.platform.SkillsMenu.Journal(
+                    List.of("Diário indisponível no momento."), List.of(), false));
+            return;
+        }
         store.journal(player.getUUID(), skill, page, java.time.Instant.now()).whenComplete((rows, error) ->
                 server.execute(() -> {
                     if (ledger != store || server.getPlayerList().getPlayer(player.getUUID()) != player

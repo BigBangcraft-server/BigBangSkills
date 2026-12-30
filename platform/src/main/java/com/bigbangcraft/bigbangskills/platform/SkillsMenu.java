@@ -118,7 +118,7 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         page.button(2, Items.NETHER_STAR, GOLD, "Poder geral · " + power, () -> { if (presentation != null && hasCommand("mctop")) command("mctop"); else ranking(null, Items.NETHER_STAR, 1); },
                 "Classificação geral", "Soma dos níveis das principais habilitadas.", "/skills top");
         page.button(4, Items.BOOK, GOLD, "Guia e recargas", this::guide, "Resumo e posições", "Comandos no chat");
-        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Pokémon · Beta", this::tracks, "Ver as quatro trilhas", "Nível, XP e recursos");
+        if (pokemon != null) page.button(6, Items.ENDER_EYE, LIGHT_PURPLE, "Pokémon · Beta", this::tracks, "Ver as sete trilhas", "Nível, XP e recursos");
         for (int i = 0; i < ORDER.length; i++) {
             var id = SkillId.parse("bigbangskills:" + ORDER[i]);
             var skill = registry.get(id).orElseThrow();
@@ -305,9 +305,21 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             detail.button(16, Items.PAPER, GOLD, "Ficha no chat", () -> command(base), "Regras, limites e recursos");
             if (journal.entries().isEmpty()) detail.info(22, Items.MAP, GRAY, "Ainda sem registros");
             for (int i = 0; i < journal.entries().size(); i++) {
-                detail.info(19 + i, Items.WRITABLE_BOOK, AQUA, "Diário · " + ((pageNumber - 1) * 7 + i + 1),
-                        journal.entries().get(i));
+                String row = journal.entries().get(i);
+                String id = row.split(" ", 2)[0];
+                String label = "Diário · " + ((pageNumber - 1) * 7 + i + 1);
+                if (track.id().equals("researcher") && track.status().equals("Piloto")
+                        && net.minecraft.resources.ResourceLocation.tryParse(id) != null) {
+                    detail.button(19 + i, Items.MAP, AQUA, label, () -> command(base + " rota " + id),
+                            row, "Consultar rota de campo");
+                } else detail.info(19 + i, Items.WRITABLE_BOOK, AQUA, label, row);
             }
+            if (!track.status().equals("Desativada") && !track.id().equals("hunter"))
+                detail.button(44, Items.BOOKSHELF, AQUA, "Caderno pessoal", () -> command(base + " caderno"),
+                        "Consulte equipe, atlas ou desafios desta skill no chat.");
+            if (track.id().equals("breeder") && !track.status().equals("Desativada"))
+                detail.button(31, Items.SPYGLASS, AQUA, "Comparar IVs", () -> compareSlots(track, icon, lines, pageNumber, 0),
+                        "Selecione dois parceiros da equipe.");
             if (track.status().equals("Piloto")) {
                 switch (track.id()) {
                     case "hunter" -> detail.button(31, Items.REDSTONE, GREEN, "Ativar Pulso", () -> command(base + " pulso"), track.resource());
@@ -329,6 +341,20 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
             if (journal.more()) detail.button(42, Items.ARROW, AQUA, "Próxima", () -> track(track, icon, lines, pageNumber + 1));
             detail.show();
         });
+    }
+
+    private void compareSlots(Track track, Item icon, List<String> lines, int number, int first) {
+        var page = new Page(first == 0 ? "Primeiro parceiro" : "Comparar com o espaço " + first,
+                () -> track(track, icon, lines, number));
+        for (int slot = 1; slot <= 6; slot++) {
+            int choice = slot;
+            if (choice == first) page.info(9 + choice, Items.LIME_DYE, GREEN, "Selecionado · " + choice);
+            else page.button(9 + choice, Items.NAME_TAG, AQUA, "Espaço " + choice, () -> {
+                if (first == 0) compareSlots(track, icon, lines, number, choice);
+                else command("skills pokemon breeder comparar " + first + " " + choice);
+            });
+        }
+        page.show();
     }
 
     private final class Page {

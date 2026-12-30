@@ -375,6 +375,7 @@ public final class Cobblemon184 implements PokemonUi {
             outcome(player, PokemonSkill.RESEARCHER, "Registro ainda não confirmado pela Pokédex.");
             return;
         }
+        scanned.put(player, new SeenTarget(encounter.species(), entity.getPokemon().getLevel()));
         submit(PokemonSkill.RESEARCHER, "scan/" + player.getUUID() + "/" + encounter.pokemon(),
                 player, encounter);
     }
@@ -778,7 +779,7 @@ public final class Cobblemon184 implements PokemonUi {
                 return;
             }
             int level = PokemonSkill.level(view.xp().get(PokemonSkill.RESEARCHER));
-            var hints = catalogue(player, speciesId, level, view.habitats());
+            var hints = catalogue(player, speciesId, level, view.habitats(), false);
             if (hints.isEmpty()) {
                 tell(player, view.habitats().isEmpty() ? "Espécie reconhecida · nenhuma rota confirmada nesta montagem."
                         : "Sem rota confirmada · último habitat registrado: " + view.habitats().getFirst());
@@ -797,11 +798,8 @@ public final class Cobblemon184 implements PokemonUi {
         return 1;
     }
 
-    private List<String> catalogue(ServerPlayer player, net.minecraft.resources.ResourceLocation target,
-                                   int level, List<String> observedBiomes) {
+    private void indexRoutes() {
         var pool = com.cobblemon.mod.common.api.spawning.CobblemonSpawnPools.INSTANCE.getWORLD_SPAWN_POOL();
-        var registry = player.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
-        Map<String, String> places = new java.util.TreeMap<>();
         if (!indexed) {
             routes.clear();
             for (var detail : pool.getDetails()) {
@@ -816,6 +814,13 @@ public final class Cobblemon184 implements PokemonUi {
             }
             indexed = true;
         }
+    }
+
+    private List<String> catalogue(ServerPlayer player, net.minecraft.resources.ResourceLocation target,
+                                   int level, List<String> observedBiomes, boolean fishingOnly) {
+        indexRoutes();
+        var registry = player.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+        Map<String, String> places = new java.util.TreeMap<>();
         for (var rule : routes.getOrDefault(target.toString(), List.of())) {
             String medium = switch (rule.getSpawnablePositionType().getName()) {
                 case "grounded" -> "terra";
@@ -825,7 +830,7 @@ public final class Cobblemon184 implements PokemonUi {
                 case "fishing" -> "pesca";
                 default -> null;
             };
-            if (medium == null) continue;
+            if (medium == null || fishingOnly && !medium.equals("pesca")) continue;
             for (var condition : rule.getConditions()) {
                 if (condition.getBiomes() == null || condition.getBiomes().isEmpty()
                         || condition.getDimensions() != null && !condition.getDimensions().isEmpty()
@@ -961,8 +966,7 @@ public final class Cobblemon184 implements PokemonUi {
 
     private void restoreHp(Rest rest, int level) {
         var pokemon = rest.pokemon();
-        int cap = (int) (pokemon.getMaxHealth() * (30L + level - 1) / 200);
-        int amount = Math.min(pokemon.getMaxHealth() - pokemon.getCurrentHealth(), cap);
+        int amount = healing(pokemon, level);
         if (amount <= 0) return;
         var event = new com.cobblemon.mod.common.api.events.pokemon.healing.PokemonHealedEvent(pokemon, amount, CAMP_HEAL);
         CobblemonEvents.POKEMON_HEALED.emit(event);
@@ -1093,28 +1097,180 @@ public final class Cobblemon184 implements PokemonUi {
                 && pokemon.getForm() == pokemon.getSpecies().getStandardForm();
     }
 
-    @Override public List<String> compare(ServerPlayer player, int first, int second) {
-        if (!inField(player, PokemonSkill.BREEDER)) {
-            return List.of("Comparação disponível fora de atividades protegidas.");
-        }
-        if (first == second) return List.of("Selecione dois espaços diferentes da equipe.");
+    private boolean canCompare(ServerPlayer p) {
+        return config.compareIvs() && config.skillEnabled(PokemonSkill.BREEDER) && fieldAvailable(p);
+    }
+
+    @Override public int compare(ServerPlayer player, int first, int second, int stat) {
+        if (!canCompare(player)) return tell(player, "Comparação de IVs indisponível neste contexto.");
+        if (first == second) return tell(player, "Escolha dois espaços diferentes da equipe.");
         var party = Cobblemon.INSTANCE.getStorage().getParty(player);
         var a = party.get(first);
-        var b = party.get(second);
-        if (a == null || b == null || !player.getUUID().equals(a.getOwnerUUID())
-                || !player.getUUID().equals(b.getOwnerUUID())) {
-            return List.of("Selecione dois Pokémon próprios na equipe permanente.");
+        var b = second < 0 ? null : party.get(second);
+        if (a == null || !owns(player, a, false) || second >= 0 && (b == null || !owns(player, b, false)))
+            return tell(player, "Selecione Pokémon próprios na equipe.");
+        ledger.book(player.getUUID(), PokemonSkill.BREEDER, List.of()).whenComplete((book, error) -> server.execute(() -> {
+            if (!canCompare(player) || party.get(first) != a || !owns(player, a, false)
+                    || b != null && (party.get(second) != b || !owns(player, b, false))) return;
+            if (error != null) { tell(player, "Comparação indisponível."); return; }
+            if (b == null && book.level() < 50) { tell(player, "Referência disponível no nível 50."); return; }
+            tell(player, "Comparação de IVs · " + (first + 1) + " / " + (b == null ? "referência" : (second + 1)));
+            tell(player, FieldBook.compare(ivs(a), b == null ? book.reference() : ivs(b), book.level(), stat));
+        }));
+        return 1;
+    }
+
+    @Override public int save(ServerPlayer player, String target, int slot) {
+        String value;
+        if (target != null) {
+            if (!inField(player, PokemonSkill.RESEARCHER)) return tell(player, "Pesquisa indisponível.");
+            value = canonical(target);
+            if (PokemonSpecies.getByIdentifier(ResourceLocation.parse(value)) == null)
+                return tell(player, "Espécie desconhecida nesta montagem.");
+        } else {
+            if (!canCompare(player)) return tell(player, "Comparação indisponível.");
+            var pokemon = Cobblemon.INSTANCE.getStorage().getParty(player).get(slot);
+            if (pokemon == null || !owns(player, pokemon, false)) return tell(player, "Selecione um parceiro próprio.");
+            value = ivs(pokemon);
         }
-        var stats = com.cobblemon.mod.common.api.pokemon.stats.Stats.class;
-        var keys = List.of("HP", "ATTACK", "DEFENCE", "SPECIAL_ATTACK", "SPECIAL_DEFENCE", "SPEED");
-        var names = List.of("HP", "Ataque", "Defesa", "Ataque especial", "Defesa especial", "Velocidade");
-        List<String> rows = new ArrayList<>();
-        rows.add("Comparação de IVs · espaços " + (first + 1) + " e " + (second + 1));
-        for (int i = 0; i < keys.size(); i++) {
-            var key = Enum.valueOf(stats, keys.get(i));
-            rows.add(names.get(i) + " · " + a.getIvs().get(key) + " / " + b.getIvs().get(key));
+        ledger.preference(player.getUUID(), target != null, value).whenComplete((message, error) -> server.execute(() -> {
+            if (online(player)) tell(player, error == null ? message : "Não foi possível confirmar o registro.");
+        }));
+        return 1;
+    }
+
+    private static String canonical(String target) {
+        if (target.startsWith("minecraft:")) return "cobblemon:" + target.substring(10);
+        return target.contains(":") ? target : "cobblemon:" + target;
+    }
+
+    private static int healing(Pokemon pokemon, int level) {
+        return Math.min(pokemon.getMaxHealth() - pokemon.getCurrentHealth(),
+                (int) (pokemon.getMaxHealth() * (30L + level - 1) / 200));
+    }
+
+    private record SeenTarget(String species, int level) {}
+    private final Map<ServerPlayer, SeenTarget> scanned = new WeakHashMap<>();
+
+    @Override public int book(ServerPlayer owner, PokemonSkill skill, int page) {
+        if (!config.skillEnabled(skill) || !fieldAvailable(owner)) return tell(owner, "Caderno indisponível neste contexto.");
+        var team = new ArrayList<String>();
+        var party = Cobblemon.INSTANCE.getStorage().getParty(owner);
+        for (var member : party) if (owns(owner, member, false)) team.add(member.getUuid().toString());
+        ledger.book(owner.getUUID(), skill, List.copyOf(team)).whenComplete((data, error) -> server.execute(() -> {
+            if (!fieldAvailable(owner)) return;
+            if (error != null) { tell(owner, "Caderno temporariamente indisponível."); return; }
+            var lines = new ArrayList<String>();
+            switch (skill) {
+                case TRAINER, BOND -> {
+                    var seen = scanned.get(owner);
+                    var offer = campOffers.get(owner.getUUID());
+                    int max = Cobblemon.INSTANCE.getConfig().getMaxPokemonFriendship();
+                    for (int i = 0; i < 6; i++) {
+                        var member = party.get(i);
+                        if (member == null || !owns(owner, member, false) || !team.contains(member.getUuid().toString())) continue;
+                        String label = (i + 1) + " · " + species(member);
+                        if (skill == PokemonSkill.TRAINER) {
+                            int minimum = (member.getLevel() * 3 + 4) / 5;
+                            String text = "alvo a partir do nível " + minimum;
+                            if (data.level() >= 15 && seen != null)
+                                text += " · " + seen.species() + (seen.level() >= minimum ? " compatível" : " abaixo do mínimo");
+                            if (offer != null && offer.partners().contains(member.getUuid()) && injuredOwned(owner, member))
+                                text += " · Acampamento até +" + healing(member, data.level()) + " HP";
+                            lines.add(label + " · " + text);
+                        } else if (max > 0) {
+                            var record = data.partners().getOrDefault(member.getUuid().toString(), FieldBook.Partner.EMPTY);
+                            int next = 25 + Math.max(record.peak(), 25 * (int) (4L * member.getFriendship() / max));
+                            String text = next > 100 ? "marcos completos" : "próximo marco " + next + "%";
+                            if (member.getUuid().equals(chosen.get(owner))) text += " · dupla " + Math.min(2, record.victories()) + "/2";
+                            if (data.level() >= 15 && record.last() < Instant.now().minusSeconds(604800).toEpochMilli())
+                                text += " · sem registros há uma semana";
+                            if (data.level() >= 30) text += " · " + record.achievements() + " conquistas";
+                            lines.add((data.level() >= 50 ? "★ " : "") + label + " · " + text);
+                        }
+                    }
+                }
+                case BREEDER -> {
+                    int ready = 0;
+                    var timer = net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE.get(ResourceLocation.parse("cobbreeding:timer"));
+                    if (timer != null) for (var stack : owner.getInventory().items)
+                        if (stack.get(timer) instanceof Integer left && left < 0 && stack.getCount() == 1) ready++;
+                    lines.add("Ovos prontos no inventário · " + ready + " · confirme a eclosão para receber XP.");
+                    lines.add("IVs · comparar <espaço> <espaço> [atributo de 1 a 6]");
+                    if (data.level() >= 50) lines.add("referencia <espaço> · conferir <espaço> · " + data.reference());
+                }
+                case EVOLUTIONIST -> {
+                    lines.add("Caminhos descobertos · " + data.paths().size());
+                    if (data.level() >= 50) completedFamilies(data.paths(), lines);
+                    lines.addAll(data.paths());
+                }
+                case POKEANGLER, RESEARCHER -> atlas(owner, skill, data, lines);
+                case HUNTER -> lines.add("Diário e cotas · /skills pokemon hunter diario");
+            }
+            tell(owner, skill.label + " · Caderno · " + page);
+            lines.stream().skip(8L * (page - 1)).limit(8).forEach(line -> tell(owner, line));
+            if (lines.isEmpty()) tell(owner, "Ainda sem registros.");
+            if (page * 8 < lines.size()) tell(owner, "Mais · /skills pokemon " + skill.id + " caderno " + (page + 1));
+        }));
+        return 1;
+    }
+
+    private void atlas(ServerPlayer player, PokemonSkill skill, FieldBook data, List<String> lines) {
+        boolean fishing = skill == PokemonSkill.POKEANGLER;
+        if (!fishing && data.level() >= 50) {
+            lines.add("Lista de pesquisa · /skills pokemon researcher fixar <espécie>");
+            data.pins().forEach(pin -> lines.add("★ " + pin));
         }
-        return rows;
+        if (data.level() >= 30 && (fishing || config.fieldRoute())) {
+            indexRoutes();
+            routes.entrySet().stream().filter(entry -> !data.atlas().containsKey(entry.getKey()))
+                    .filter(entry -> !fishing || entry.getValue().stream()
+                            .anyMatch(rule -> "fishing".equals(rule.getSpawnablePositionType().getName())))
+                    .map(Map.Entry::getKey).sorted().limit(12)
+                    .filter(id -> ResourceLocation.tryParse(id) != null && PokemonSpecies.getByIdentifier(ResourceLocation.parse(id)) != null)
+                    .filter(id -> catalogue(player, ResourceLocation.parse(id), data.level(), List.of(), fishing).size() > 0)
+                    .limit(fishing ? 1 : 3).forEach(id -> lines.add((fishing ? "Próxima pescaria · " : "Expedição · ") + id));
+        }
+        var environments = new java.util.TreeMap<String, List<String>>();
+        data.atlas().forEach((id, biomes) -> biomes.forEach(biome ->
+                environments.computeIfAbsent(biome, key -> new ArrayList<>()).add(id)));
+        if (fishing && data.level() >= 15) environments.forEach((biome, species) -> {
+            lines.add(biome + " · " + species.size() + " espécies");
+            if (data.level() >= 50) for (var id : species) lines.add(biome + " · " + id);
+        });
+        data.atlas().forEach((id, biomes) -> lines.add(id + " · " + String.join(", ", biomes)));
+    }
+
+    private static void completedFamilies(Set<String> paths, List<String> lines) {
+        var graph = new java.util.TreeMap<String, Set<String>>();
+        var children = new java.util.HashSet<String>();
+        for (var species : PokemonSpecies.getSpecies()) {
+            String from = species.getResourceIdentifier().toString();
+            var forms = new ArrayList<>(species.getForms());
+            forms.add(species.getStandardForm());
+            for (var form : forms) for (var evo : form.getEvolutions()) {
+                String raw = evo.getResult().getSpecies();
+                if (raw == null || canonical(raw).equals(from)) continue;
+                children.add(canonical(raw));
+                graph.computeIfAbsent(from, key -> new java.util.TreeSet<>()).add(canonical(raw));
+            }
+        }
+        for (String root : graph.keySet()) {
+            if (children.contains(root)) continue;
+            var queue = new java.util.ArrayDeque<String>();
+            var seen = new java.util.HashSet<String>();
+            boolean complete = true;
+            queue.add(root);
+            while (!queue.isEmpty() && complete) {
+                String parent = queue.removeFirst();
+                if (!seen.add(parent)) continue;
+                for (String child : graph.getOrDefault(parent, Set.of())) {
+                    if (!paths.contains(parent + ">" + child)) { complete = false; break; }
+                    queue.add(child);
+                }
+            }
+            if (complete) lines.add("★ Família completa · " + root);
+        }
     }
 
     @Override public void close() {
