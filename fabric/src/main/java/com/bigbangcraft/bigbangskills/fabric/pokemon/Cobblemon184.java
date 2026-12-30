@@ -78,7 +78,7 @@ public final class Cobblemon184 implements PokemonUi {
     private final PokemonLedger ledger;
     private final ActivityContexts activities;
     private final List<ObservableSubscription<?>> subscriptions = new ArrayList<>();
-    private final Set<PokemonEntity> restorable = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+    private final WeakHashMap<PokemonEntity, String> restorable = new WeakHashMap<>();
     private final Set<PokemonEntity> scheduled = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private final WeakHashMap<PokemonEntity, Encounter> natural = new WeakHashMap<>();
     private final WeakHashMap<EmptyPokeBallEntity, CaptureAttempt> captures = new WeakHashMap<>();
@@ -164,8 +164,9 @@ public final class Cobblemon184 implements PokemonUi {
                 if (block.getLevel() == wild.level() && provesSpawn(event.getSpawnAction(), wild)
                         && ClassicGate.area(block.getLevel(), block.getBlockPos()))
                     endOfTick.add(() -> {
-                        if (block.getLevel() == wild.level() && ClassicGate.area(wild.level(), block.getBlockPos()))
-                            registerWild(wild);
+                        if (block.getLevel() != wild.level() || !ClassicGate.area(wild.level(), block.getBlockPos())) return;
+                        var proof = registerWild(wild);
+                        if (proof != null && config.restoreWild()) restorable.put(wild, "snack");
                     });
             });
         } catch (RuntimeException | LinkageError failure) {
@@ -194,18 +195,21 @@ public final class Cobblemon184 implements PokemonUi {
         var biome = entity.level().getBiome(entity.blockPosition()).unwrapKey();
         biome.ifPresent(key -> {
             natural.put(entity, encounter(entity.getPokemon(), key.location().toString()));
-            if (config.restoreWild()) restorable.add(entity);
+            if (config.restoreWild()) restorable.put(entity, "natural");
         });
     }
 
     private static final String ORIGIN = "bigbangskills:field";
+    private static final String SOURCE = "bigbangskills:source";
 
     private void saveWild(com.cobblemon.mod.common.api.events.entity.PokemonEntitySaveEvent event) {
         var entity = event.getPokemonEntity();
-        if (!restorable.contains(entity)) return;
+        String source = restorable.get(entity);
+        if (source == null) return;
         var proof = currentEncounter(entity);
         if (proof == null || !ClassicGate.allows(entity)) return;
         event.getNbt().putUUID(ORIGIN, proof.pokemon());
+        event.getNbt().putString(SOURCE, source);
         if (!scheduled.add(entity)) return;
         ledger.remember(new PokemonLedger.Origin(entity.getUUID(), proof.pokemon(), proof.species(), proof.biome()))
                 .exceptionally(error -> {
@@ -219,6 +223,8 @@ public final class Cobblemon184 implements PokemonUi {
         var entity = event.getPokemonEntity();
         if (event.isCanceled() || !event.getNbt().hasUUID(ORIGIN) || !config.activeContext()
                 || !validWild(entity.getPokemon()) || entity.level().dimension() != Level.OVERWORLD) return;
+        String source = event.getNbt().getString(SOURCE);
+        if (!config.restores(source)) return;
         var id = event.getNbt().getUUID(ORIGIN);
         if (!id.equals(entity.getPokemon().getUuid())) return;
         String species = species(entity.getPokemon());
@@ -231,7 +237,7 @@ public final class Cobblemon184 implements PokemonUi {
                     || level.getEntity(entityId) != entity || !validWild(entity.getPokemon())
                     || !ClassicGate.allows(entity) || !activities.outsideEvents(entity)) return;
             natural.putIfAbsent(entity, encounter(entity.getPokemon(), biome));
-            restorable.add(entity);
+            restorable.put(entity, source);
         }));
     }
 
@@ -273,7 +279,7 @@ public final class Cobblemon184 implements PokemonUi {
             var found = registerWild(entity);
             if (found == null) return;
             if (!config.fishing()) natural.remove(entity);
-            else if (config.restoreWild()) restorable.add(entity);
+            else if (config.restoreWild()) restorable.put(entity, "fishing");
             if (award) submit(PokemonSkill.POKEANGLER, "fish/" + found.pokemon(), player, found.withFact(bait, ""));
         });
     }

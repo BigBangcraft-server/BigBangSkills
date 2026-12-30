@@ -16,6 +16,17 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
         Mode(String label) { this.label = label; }
     }
 
+    boolean restores(String source) {
+        return restoreWild && switch (source) {
+            case "natural" -> true;
+            case "snack" -> snacks;
+            case "fishing" -> fishing;
+            // Older test builds marked natural and fishing encounters identically.
+            case "" -> fishing;
+            default -> false;
+        };
+    }
+
     boolean skillEnabled(PokemonSkill skill) {
         return modeFor(skill) != Mode.OFF;
     }

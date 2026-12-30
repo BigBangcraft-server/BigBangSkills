@@ -9,6 +9,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class PokemonConfigTest {
     @TempDir Path dir;
 
+    @Test void reloadHonorsCurrentSpawnSources() throws Exception {
+        var file = dir.resolve("pokemon.properties");
+        for (int flags = 0; flags < 8; flags++) {
+            boolean restore = (flags & 1) != 0, snack = (flags & 2) != 0, fish = (flags & 4) != 0;
+            Files.writeString(file, "bigmon-field=true\nmode=active\nrestore-wild=" + restore
+                    + "\nsnack-encounters=" + snack + "\nfishing-encounters=" + fish);
+            var config = PokemonConfig.load(file, false, false, false, true, true);
+            assertEquals(restore, config.restores("natural"));
+            assertEquals(restore && snack, config.restores("snack"));
+            assertEquals(restore && fish, config.restores("fishing"));
+            assertEquals(restore && fish, config.restores(""));
+            assertFalse(config.restores("unknown"));
+        }
+    }
+
     @Test void classicPilotAndOldActiveConfigDoNotAuthorizeCapture() throws Exception {
         var file = dir.resolve("pokemon.properties");
         assertEquals(PokemonConfig.Mode.OFF, PokemonConfig.load(file, true).mode());
