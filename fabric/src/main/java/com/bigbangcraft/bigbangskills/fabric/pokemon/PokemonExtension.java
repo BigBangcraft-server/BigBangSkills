@@ -58,6 +58,9 @@ public final class PokemonExtension {
             net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
                 if (adapter != null) adapter.tick();
             });
+            ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
+                if (success && adapter != null) adapter.reloadData();
+            });
             ServerLifecycleEvents.SERVER_STOPPING.register(server -> stop());
         }
     }
@@ -286,10 +289,10 @@ public final class PokemonExtension {
             if (selected != null) {
                 player.sendSystemMessage(line(selected.guide()));
                 player.sendSystemMessage(line("Por habilidade, até 2 ações com XP em 60 s e 720 XP ao dia."));
-                if (selected != PokemonSkill.BREEDER) {
-                    var catalog = PokemonSkill.COMMON.stream().map(idName -> idName.substring(idName.indexOf(':') + 1)).toList();
-                    player.sendSystemMessage(line("Selvagens comuns de surgimento natural · " + String.join(", ", catalog)));
-                }
+                if (selected != PokemonSkill.BREEDER)
+                    player.sendSystemMessage(line("Todas as espécies e variantes · exige encontro de origem confirmada."));
+                String result = adapter.lastResult(player, selected);
+                if (!result.isEmpty()) player.sendSystemMessage(line("Última ação · " + result));
                 if (current.testKeys() && (selected == PokemonSkill.TRAINER || selected == PokemonSkill.RESEARCHER))
                     player.sendSystemMessage(line("Até 1 marca por minuto. 7 marcas dão uma chave virtual de teste, sem resgate."));
             }

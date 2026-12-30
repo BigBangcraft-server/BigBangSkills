@@ -15,6 +15,24 @@ class PokemonLedgerTest {
     @TempDir Path temp;
     private static final Instant TIME = Instant.parse("2026-12-21T18:00:00Z");
 
+    @Test void habitatsUseTheRequestedSpeciesAndDoNotTruncateTheAtlas() {
+        var owner = UUID.randomUUID();
+        try (var ledger = new PokemonLedger(temp.resolve("atlas.sqlite"))) {
+            for (int i = 0; i < 15; i++) {
+                var subject = UUID.randomUUID();
+                var scan = new PokemonLedger.Action("scan/" + owner + "/" + subject, PokemonSkill.RESEARCHER,
+                        owner, subject, "pack:species" + i, "pack:habitat" + i, TIME.plusSeconds(i * 61L));
+                assertEquals(18, ledger.submitReceipt(scan, 0).join().xp());
+            }
+            assertEquals(15, ledger.view(owner).join().habitats().size());
+            assertEquals(java.util.List.of("pack:habitat0"), ledger.view(owner, "pack:species0").join().habitats());
+            assertTrue(ledger.view(owner, "cobblemon:magikarp").join().habitats().isEmpty());
+            assertTrue(ledger.view(UUID.randomUUID(), "pack:species0").join().habitats().isEmpty());
+            assertFalse(PokemonSkill.PULSE_TARGETS.contains("cobblemon:pikachu"));
+            assertTrue(PokemonSkill.PULSE_TARGETS.contains("cobblemon:bidoof"));
+        }
+    }
+
     @Test void receiptShowsOnlyCommittedRewardsAndTheCorrectLimit() {
         UUID owner = UUID.randomUUID();
         try (var ledger = new PokemonLedger(temp.resolve("receipts.sqlite"), java.util.Set.of(owner), true)) {

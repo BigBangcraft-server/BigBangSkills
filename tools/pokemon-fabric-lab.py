@@ -25,6 +25,7 @@ parser.add_argument("--safari-jar", type=Path, help="Unmodified BigBangSafari 0.
 parser.add_argument("--instances-jars", nargs=2, type=Path, metavar=("API", "EXAMPLE"),
                     help="Unmodified Big Bang Instances 1.0.0 and its example mod")
 parser.add_argument("--capture-only", action="store_true")
+parser.add_argument("--species", choices=("bidoof", "pikachu", "eevee"), default="bidoof")
 parser.add_argument("--natural", action="store_true")
 parser.add_argument("--battle", action="store_true", help="Enable and exercise experimental wild battle XP")
 parser.add_argument("--battle-only", action="store_true")
@@ -269,13 +270,13 @@ def natural_fixture(server, server_log, client, setup, verify):
     if args.benefits:
         command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:mew")
         client_log = lab / "SkillLabA-1.log"
-        wait_log(client, client_log, "Espécie fora do catálogo público de campo.", 8)
+        wait_log(client, client_log, "Espécie reconhecida · nenhuma rota confirmada nesta montagem.", 8)
         command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:bidoof")
         wait_log(client, client_log, "Rota de campo · cobblemon:bidoof · catálogo ativo", 10)
         wait_log(client, client_log, "minecraft:plains", 8)
         command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:bidoof")
         wait_log(client, client_log, "Efeito em recarga.", 8)
-        print("Runtime catalogue selected plains, excluded mythical and persisted route cooldown", flush=True)
+        print("Runtime catalogue selected plains, skipped missing habitat and persisted route cooldown", flush=True)
     inp.throw_ball(client, xvfb, lab, game, xenv, verify, hold=5)
     time.sleep(1)
     assert len(balances()) == 1
@@ -333,6 +334,10 @@ def natural_fixture(server, server_log, client, setup, verify):
             if attempt == 2: raise
     rows = balances()
     assert len(rows) == 2 and rows[0][1] == rows[1][1]
+    with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
+        species = conn.execute("SELECT DISTINCT species FROM pokemon_action WHERE skill IN ('hunter','researcher')").fetchall()
+        assert species == [("cobblemon:" + args.species,)], species
+        print("Confirmed native target", species, flush=True)
     time.sleep(.4)
     inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / "capture-xp.png")
     print("Native spawn, scan and capture share one Pokémon UUID; exact XP 18 and 12", flush=True)
@@ -388,8 +393,8 @@ def spawn_pack(root):
     species = pack / "data/cobblemon/spawn_pool_world"
     species.mkdir(parents=True)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack":{"pack_format":48,"description":"HML8 spawn weights"}}))
-    (species / "0399_bidoof.json").write_text(json.dumps({
-        "enabled": True, "spawns": [{"id":"hml8-bidoof","pokemon":"bidoof","type":"pokemon",
+    (species / "field_test.json").write_text(json.dumps({
+        "enabled": True, "spawns": [{"id":"skills-field-test","pokemon":args.species,"type":"pokemon",
             "spawnablePositionType":"grounded","bucket":"common","level":"3","weight":100000.0,
             "presets":["natural"],"condition":{"canSeeSky":True,"biomes":["minecraft:plains"]}}]
     }))

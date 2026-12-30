@@ -9,8 +9,8 @@ enum PokemonSkill {
     TRAINER("trainer", "Treinador"),
     RESEARCHER("researcher", "Pesquisador");
 
-    // Explicit ordinary species accepted for the first field observation trial.
-    static final java.util.List<String> COMMON = java.util.List.of("cobblemon:weedle", "cobblemon:caterpie",
+    // This list only limits the original catch-rate effect. XP uses the live registry.
+    static final java.util.Set<String> PULSE_TARGETS = java.util.Set.of("cobblemon:weedle", "cobblemon:caterpie",
             "cobblemon:pidgey", "cobblemon:rattata", "cobblemon:zigzagoon", "cobblemon:wooper",
             "cobblemon:magikarp", "cobblemon:sentret", "cobblemon:hoothoot", "cobblemon:starly",
             "cobblemon:patrat", "cobblemon:pidove", "cobblemon:bidoof", "cobblemon:wurmple");
@@ -18,8 +18,8 @@ enum PokemonSkill {
     String guide() {
         return switch (this) {
             case TRAINER -> "Vença um selvagem sozinho usando um golpe. O alvo precisa ter ao menos 60% do nível do seu participante mais forte. Até 3 por espécie em 30 min.";
-            case HUNTER -> "Capture um selvagem de campo. Por espécie e por dia, as 3 primeiras capturas dão 12 XP e as 2 seguintes dão 6 XP.";
-            case RESEARCHER -> "Escaneie um selvagem visível a até 32 blocos. A primeira ficha vale 18 XP. Procure novos habitats ou revisite na semana seguinte.";
+            case HUNTER -> "Capture qualquer espécie selvagem em campo permitido. Por espécie e por dia, as 3 primeiras capturas dão 12 XP e as 2 seguintes dão 6 XP.";
+            case RESEARCHER -> "Escaneie qualquer espécie selvagem visível a até 32 blocos. A primeira ficha vale 18 XP. Procure novos habitats ou revisite na semana seguinte.";
             case BREEDER -> "Choque seus próprios ovos em campo. Até 3 eclosões por espécie ao dia, com 10 XP cada.";
         };
     }

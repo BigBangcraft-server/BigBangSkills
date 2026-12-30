@@ -114,6 +114,10 @@ public final class PokemonLedger implements AutoCloseable {
     }
 
     CompletableFuture<View> view(UUID player) {
+        return view(player, null);
+    }
+
+    CompletableFuture<View> view(UUID player, String species) {
         return execute(c -> {
             Map<PokemonSkill, Integer> xp = new EnumMap<>(PokemonSkill.class);
             for (var skill : PokemonSkill.values()) {
@@ -121,11 +125,13 @@ public final class PokemonLedger implements AutoCloseable {
                         player.toString(), skill.id));
             }
             List<String> habitats = new ArrayList<>();
-            try (var q = c.prepareStatement("""
-                    SELECT DISTINCT biome FROM pokemon_action
-                    WHERE player=? AND skill='researcher' AND xp>0 ORDER BY biome LIMIT 12
-                    """)) {
+            String habitatsSql = """
+                    SELECT biome FROM pokemon_action WHERE player=? AND skill='researcher' AND xp>0
+                    """ + (species == null ? "" : " AND species=? ")
+                    + " GROUP BY biome ORDER BY max(stamp) DESC, biome";
+            try (var q = c.prepareStatement(habitatsSql)) {
                 q.setString(1, player.toString());
+                if (species != null) q.setString(2, species);
                 try (var results = q.executeQuery()) {
                     while (results.next()) habitats.add(results.getString(1));
                 }
