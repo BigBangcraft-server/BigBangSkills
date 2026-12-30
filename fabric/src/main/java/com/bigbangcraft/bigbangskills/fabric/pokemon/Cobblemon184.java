@@ -714,7 +714,7 @@ public final class Cobblemon184 implements PokemonUi {
         lines.add("Modo " + config.mode() + " · activeContext=" + config.activeContext()
                 + " · capturas=" + config.hunter() + " · vitórias=" + config.trainerCredit() + " · ovos=" + config.hatchCredit());
         for (var skill : PokemonSkill.values()) {
-            lines.add(skill.label + " · " + (config.skillEnabled(skill) ? "habilitada" : "desligada")
+            lines.add(skill.label + " · " + config.modeFor(skill).label + " · sinais " + seen.getOrDefault(skill, 0L)
                     + " · " + lastResult(player, skill));
         }
         for (var result : results) {

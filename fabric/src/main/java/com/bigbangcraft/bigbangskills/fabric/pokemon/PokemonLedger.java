@@ -57,6 +57,18 @@ public final class PokemonLedger implements AutoCloseable {
     private final boolean publicTestPlayers;
     private final boolean issue;
     private boolean schemaReady;
+    private volatile long lastDelayMs;
+    private volatile long lastQueryMs;
+    private final java.util.concurrent.atomic.LongAdder failed = new java.util.concurrent.atomic.LongAdder();
+
+    String diagnostics() {
+        return "SQLite · fila " + writer.getQueue().size() + "/256 · espera " + lastDelayMs
+                + " ms · última operação " + lastQueryMs + " ms · falhas " + failed.sum();
+    }
+
+    CompletableFuture<Integer> pendingCaptures(UUID owner) {
+        return execute(c -> count(c, "SELECT count(*) FROM pokemon_delivery WHERE player=?", owner.toString()));
+    }
 
     PokemonLedger(Path path) {
         this(path, Set.of());
@@ -110,6 +122,7 @@ public final class PokemonLedger implements AutoCloseable {
             try (var q = c.prepareStatement("""
                     SELECT biome FROM pokemon_origin WHERE entity=? AND pokemon=? AND species=?
                     AND NOT EXISTS (SELECT 1 FROM pokemon_action WHERE subject=? AND skill IN ('hunter','trainer'))
+                    AND NOT EXISTS (SELECT 1 FROM pokemon_delivery WHERE root='capture/'||pokemon_origin.pokemon)
                     """)) {
                 bind(q, entity.toString(), pokemon.toString(), species, pokemon.toString());
                 try (var row = q.executeQuery()) { return row.next() ? row.getString(1) : null; }
@@ -135,7 +148,28 @@ public final class PokemonLedger implements AutoCloseable {
     }
 
     CompletableFuture<Receipt> submitReceipt(Action action, int percent) {
-        return execute(c -> apply(c, action, percent));
+        return execute(c -> {
+            // A durable receipt for the observation, not proof of the Cobblemon world's save.
+            // Only the original actor and original instant may retry an interrupted transaction.
+            if (action.skill() == PokemonSkill.HUNTER && action.root().equals("capture/" + action.subject())) {
+                try (var insert = c.prepareStatement("""
+                        INSERT OR IGNORE INTO pokemon_delivery(root,player,species,biome,stamp,percent)
+                        SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM pokemon_action WHERE root=?)
+                        """)) {
+                    bind(insert, action.root(), action.player().toString(), action.species(), action.biome());
+                    insert.setLong(5, action.time().toEpochMilli());
+                    insert.setInt(6, percent);
+                    insert.setString(7, action.root());
+                    if (insert.executeUpdate() == 0 && count(c, """
+                            SELECT count(*) FROM pokemon_delivery WHERE root=? AND
+                            (player<>? OR species<>? OR biome<>? OR stamp<>? OR percent<>?)
+                            """, action.root(), action.player().toString(), action.species(), action.biome(),
+                            Long.toString(action.time().toEpochMilli()), Integer.toString(percent)) != 0)
+                        return Receipt.duplicate(Result.CONFLICT);
+                }
+            }
+            return apply(c, action, percent);
+        });
     }
 
     CompletableFuture<Rankings.Board> ranking(PokemonSkill skill, PilotAccess access) {
@@ -307,6 +341,12 @@ public final class PokemonLedger implements AutoCloseable {
                         var bonus = write(c, duo, 0);
                         result = new Receipt(result.result(), result.xp(), result.beforeLevel(), result.level(),
                                 result.credit(), result.limit(), bonus.xp(), result.extra());
+                    }
+                }
+                if (a.skill() == PokemonSkill.HUNTER && result.result() != Result.CONFLICT) {
+                    try (var clear = c.prepareStatement("DELETE FROM pokemon_delivery WHERE root=? AND player=?")) {
+                        bind(clear, a.root(), a.player().toString());
+                        clear.executeUpdate();
                     }
                 }
                 tx.execute("COMMIT");
@@ -495,8 +535,11 @@ public final class PokemonLedger implements AutoCloseable {
 
     private <T> CompletableFuture<T> execute(SqlTask<T> task) {
         var future = new CompletableFuture<T>();
+        long submitted = System.nanoTime();
         try {
             writer.execute(() -> {
+                long started = System.nanoTime();
+                lastDelayMs = TimeUnit.NANOSECONDS.toMillis(started - submitted);
                 try (var c = DriverManager.getConnection(url); var statement = c.createStatement()) {
                     statement.execute("PRAGMA busy_timeout=3000");
                     statement.execute("PRAGMA synchronous=FULL");
@@ -507,10 +550,14 @@ public final class PokemonLedger implements AutoCloseable {
                     }
                     future.complete(task.run(c));
                 } catch (SQLException | RuntimeException failure) {
+                    failed.increment();
                     future.completeExceptionally(failure);
+                } finally {
+                    lastQueryMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException busy) {
+            failed.increment();
             future.completeExceptionally(busy);
         }
         return future;
@@ -556,6 +603,11 @@ public final class PokemonLedger implements AutoCloseable {
                       player TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(player,kind,value))
                     """);
             statement.execute("CREATE UNIQUE INDEX IF NOT EXISTS pokemon_ivs ON pokemon_preference(player) WHERE kind='ivs'");
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS pokemon_delivery(
+                      root TEXT PRIMARY KEY, player TEXT NOT NULL, species TEXT NOT NULL,
+                      biome TEXT NOT NULL, stamp INTEGER NOT NULL, percent INTEGER NOT NULL)
+                    """);
             statement.execute("CREATE TABLE IF NOT EXISTS pokemon_bond(subject TEXT PRIMARY KEY, peak INTEGER NOT NULL)");
             statement.execute("""
                     CREATE TABLE IF NOT EXISTS pokemon_fossil(

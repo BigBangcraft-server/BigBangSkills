@@ -211,6 +211,12 @@ public final class PokemonExtension {
                     if (adapter == null) return unavailable(source);
                     var player = EntityArgument.getPlayer(command, "jogador");
                     adapter.context(player).forEach(line -> source.sendSystemMessage(line(line)));
+                    var store = ledger;
+                    source.sendSystemMessage(line(store.diagnostics()));
+                    store.pendingCaptures(player.getUUID()).whenComplete((count, error) -> source.getServer().execute(() -> {
+                        if (store == ledger) source.sendSystemMessage(line(error == null
+                                ? "Entregas sem recibo para diagnóstico · " + count : "Falha ao consultar entregas."));
+                    }));
                     return 1;
                 }))));
     }

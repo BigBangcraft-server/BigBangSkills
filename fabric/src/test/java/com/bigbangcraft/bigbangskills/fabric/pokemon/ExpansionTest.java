@@ -155,4 +155,32 @@ class ExpansionTest {
             assertEquals(0, ledger.submitReceipt(second, 10).join().duoXp());
         }
     }
+    @Test void pendingDeliverySurvivesInterruptionWithoutCreditOrOwnershipTransfer() throws Exception {
+        var db = dir.resolve("delivery.sqlite");
+        var subject = UUID.randomUUID();
+        var capture = new PokemonLedger.Action("capture/" + subject, HUNTER, player, subject, "pack:b", "a", start);
+        try (var ledger = new PokemonLedger(db)) {
+            ledger.view(player).join();
+            try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + db);
+                 var st = connection.createStatement()) {
+                st.execute("CREATE TRIGGER fail_save BEFORE INSERT ON pokemon_action BEGIN SELECT RAISE(ABORT,'stop'); END");
+                assertThrows(java.util.concurrent.CompletionException.class, () -> ledger.submit(capture).join());
+                st.execute("DROP TRIGGER fail_save");
+            }
+        }
+        try (var ledger = new PokemonLedger(db)) {
+            assertEquals(1, ledger.pendingCaptures(player).join());
+            assertEquals(0, ledger.view(player).join().xp().get(HUNTER));
+            for (var other : java.util.List.of(UUID.randomUUID(), player)) {
+                var moved = new PokemonLedger.Action(capture.root(), HUNTER, other, subject, "pack:b", "a", start.plusSeconds(60));
+                assertEquals(PokemonLedger.Result.CONFLICT, ledger.submit(moved).join());
+            }
+            assertEquals(PokemonLedger.Result.APPLIED, ledger.submit(capture).join());
+        }
+        try (var ledger = new PokemonLedger(db)) {
+            assertEquals(PokemonLedger.Result.REPLAY, ledger.submit(capture).join());
+            assertEquals(12, ledger.view(player).join().xp().get(HUNTER));
+            assertEquals(0, ledger.pendingCaptures(player).join());
+        }
+    }
 }
