@@ -183,4 +183,42 @@ class ExpansionTest {
             assertEquals(0, ledger.pendingCaptures(player).join());
         }
     }
+    @Test void onlyThreeSelectedPairsPerDayAndNoBonusOrTestMarks() {
+        var db = dir.resolve("ranking.sqlite");
+        try (var ledger = new PokemonLedger(db, java.util.Set.of(player), true)) {
+            for (int i = 0; i < 4; i++) {
+                String id = UUID.randomUUID().toString();
+                var first = action(TRAINER, UUID.randomUUID(), "a" + i, id, i * 2);
+                var second = action(TRAINER, UUID.randomUUID(), "b" + i, id, i * 2 + 1);
+                assertEquals(0, ledger.submitReceipt(first, 10).join().duoXp());
+                var paid = ledger.submitReceipt(second, 10).join();
+                assertEquals(i < 3 ? 30 : 0, paid.duoXp());
+                assertEquals(11, paid.xp());
+            }
+            assertEquals(90, ledger.view(player).join().xp().get(BOND));
+            assertEquals(88, ledger.view(player).join().xp().get(TRAINER));
+            var open = new com.bigbangcraft.bigbangskills.common.config.PilotAccess(false, java.util.Set.of());
+            for (var skill : java.util.List.of(BOND, TRAINER)) {
+                assertEquals(1, ledger.ranking(skill, open).join().position(player));
+                assertEquals(0, ledger.ranking(skill, com.bigbangcraft.bigbangskills.common.config.PilotAccess.CLOSED).join().size());
+            }
+        }
+    }
+
+    @Test void existingPublicProfileOnlyGrantsNewSkillsWithExplicitSwitchAndProviders() throws Exception {
+        var file = dir.resolve("pack.properties");
+        String flags = "bigmon-field=true\nmode=active\nexperimental-capture=true\ntrainer-credit=true\neclosao-xp=true\n";
+        Files.writeString(file, flags);
+        var existing = PokemonConfig.load(file, false, false, false, true, true);
+        for (var skill : PokemonSkill.values()) {
+            assertEquals(skill.expansion() ? PokemonConfig.Mode.OBSERVE : PokemonConfig.Mode.ACTIVE, existing.modeFor(skill));
+        }
+        Files.writeString(file, flags + "evolutionist=active\npokeangler=active\nbond=active\n");
+        var allowed = PokemonConfig.load(file, false, false, false, true, true);
+        var unavailable = PokemonConfig.load(file, false, false, false, true, false);
+        for (var skill : PokemonSkill.values()) {
+            assertEquals(PokemonConfig.Mode.ACTIVE, allowed.modeFor(skill));
+            assertNotEquals(PokemonConfig.Mode.ACTIVE, unavailable.modeFor(skill));
+        }
+    }
 }
