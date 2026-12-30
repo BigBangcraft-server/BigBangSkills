@@ -24,7 +24,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 public final class PokemonLedger implements AutoCloseable {
-    record Details(String variant, String fact, String partner) {
+    record Details(String variant, String fact, String partner, String partnerSpecies) {
+        Details(String variant, String fact, String partner) { this(variant, fact, partner, ""); }
         static final Details EMPTY = new Details("", "", "");
     }
     record Action(String root, PokemonSkill skill, UUID player, UUID subject, String species, String biome,
@@ -35,8 +36,8 @@ public final class PokemonLedger implements AutoCloseable {
     }
     enum Result { APPLIED, REPLAY, CONFLICT, CAPPED }
     enum Limit { LEVEL, DAY, FREQUENCY, SPECIES, REPEAT }
-    record Receipt(Result result, int xp, int beforeLevel, int level, TestKeyLedger.Credit credit, Limit limit) {
-        static Receipt duplicate(Result result) { return new Receipt(result, 0, 0, 0, null, null); }
+    record Receipt(Result result, int xp, int beforeLevel, int level, TestKeyLedger.Credit credit, Limit limit, int duoXp, int extra) {
+        static Receipt duplicate(Result result) { return new Receipt(result, 0, 0, 0, null, null, 0, 0); }
     }
     private record Award(int amount, Limit limit) {
         static Award pay(int amount) { return new Award(amount, amount == 0 ? Limit.REPEAT : null); }
@@ -286,81 +287,88 @@ public final class PokemonLedger implements AutoCloseable {
                 player, effect.id, Long.toString(time.minus(effect.window).toEpochMilli()));
     }
 
-    CompletableFuture<Receipt> duo(UUID owner, UUID partner, String species, Instant time) {
-        String day = time.atZone(ZONE).toLocalDate().toString();
-        return execute(c -> {
-            int wins = count(c, """
-                    SELECT count(DISTINCT a.species) FROM pokemon_action a JOIN pokemon_detail d USING(root)
-                    WHERE a.player=? AND a.skill='trainer' AND a.day=? AND a.xp>0 AND d.partner=?
-                    """, owner.toString(), day, partner.toString());
-            if (wins < 2) return Receipt.duplicate(Result.REPLAY);
-            return apply(c, new Action("duo/" + owner + "/" + partner + "/" + day, PokemonSkill.BOND,
-                    owner, partner, species, "skills:duo", time, new Details("", "dupla", "")), 0);
-        });
-    }
-
     private Receipt apply(Connection c, Action a, int percent) throws SQLException {
-        var day = a.time().atZone(ZONE).toLocalDate();
-        String week = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
-        String owner = a.player().toString();
-        String subject = a.subject().toString();
-        String skill = a.skill().id;
         try (var tx = c.createStatement()) {
             tx.execute("BEGIN IMMEDIATE");
             try {
-                // Time of a replay is incidental. The original decision is conserved.
-                try (var q = c.prepareStatement(
-                        "SELECT player,skill,subject,species,biome FROM pokemon_action WHERE root=?")) {
-                    q.setString(1, a.root());
-                    try (var rows = q.executeQuery()) {
-                        if (rows.next()) {
-                            boolean same = rows.getString(1).equals(owner) && rows.getString(2).equals(skill)
-                                    && rows.getString(3).equals(subject) && rows.getString(4).equals(a.species())
-                                    && rows.getString(5).equals(a.biome());
-                            tx.execute("ROLLBACK");
-                            return Receipt.duplicate(same ? Result.REPLAY : Result.CONFLICT);
-                        }
+                var result = write(c, a, percent);
+                var partner = a.details().partner();
+                if (result.xp() > 0 && a.skill() == PokemonSkill.TRAINER && !partner.isEmpty()
+                        && !a.details().partnerSpecies().isEmpty()) {
+                    String day = a.time().atZone(ZONE).toLocalDate().toString();
+                    int wins = count(c, """
+                            SELECT count(DISTINCT a.species) FROM pokemon_action a JOIN pokemon_detail d USING(root)
+                            WHERE a.player=? AND a.skill='trainer' AND a.day=? AND a.xp>0 AND d.partner=?
+                            """, a.player().toString(), day, partner);
+                    if (wins >= 2) {
+                        var duo = new Action("duo/" + a.player() + "/" + partner + "/" + day, PokemonSkill.BOND,
+                                a.player(), UUID.fromString(partner), a.details().partnerSpecies(), "skills:duo",
+                                a.time(), new Details("", "dupla", ""));
+                        var bonus = write(c, duo, 0);
+                        result = new Receipt(result.result(), result.xp(), result.beforeLevel(), result.level(),
+                                result.credit(), result.limit(), bonus.xp(), result.extra());
                     }
                 }
-                var award = base(c, a, day.toString(), week);
-                int daily = count(c, """
-                        SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=? AND day=?
-                        """, owner, skill, day.toString());
-                int total = count(c, """
-                        SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=? AND xp>0
-                        """, owner, skill);
-                int room = Math.max(0, Math.min(720 - daily, PokemonSkill.MAX_XP - total));
-                int baseXp = Math.max(0, Math.min(award.amount(), room));
-                // New tracks never inherit classic bonuses or the crown.
-                if (a.skill().expansion()) percent = 0;
-                int extra = percent > 0 && percent <= 10 ? Math.min(room - baseXp, baseXp * percent / 100) : 0;
-                int xp = baseXp + extra;
-                try (var insert = c.prepareStatement("INSERT INTO pokemon_action VALUES(?,?,?,?,?,?,?,?,?,?)")) {
-                    bind(insert, a.root(), owner, skill, subject, a.species(), a.biome(), day.toString(), week);
-                    insert.setLong(9, a.time().toEpochMilli());
-                    insert.setInt(10, xp);
-                    if (insert.executeUpdate() != 1) throw new SQLException("Expected one Pokémon receipt");
-                }
-                try (var insert = c.prepareStatement("INSERT INTO pokemon_detail(root,variant,fact,partner,base) VALUES(?,?,?,?,?)")) {
-                    bind(insert, a.root(), a.details().variant(), a.details().fact(), a.details().partner());
-                    insert.setInt(5, award.amount());
-                    insert.executeUpdate();
-                }
-                var credit = issue && (publicTestPlayers || testPlayers.contains(a.player()))
-                        ? TestKeyLedger.record(c, a, baseXp, day.toString(), week) : null;
-                var limit = total >= PokemonSkill.MAX_XP ? Limit.LEVEL : daily >= 720 ? Limit.DAY : award.limit();
-                var receipt = new Receipt(xp > 0 ? Result.APPLIED : Result.CAPPED, xp,
-                        PokemonSkill.level(total), PokemonSkill.level(total + xp), credit, limit);
                 tx.execute("COMMIT");
-                if (extra > 0) System.getLogger("bigbangskills.head").log(System.Logger.Level.INFO,
-                        "committed skill={0} base={1} extra={2}", skill, baseXp, extra);
-                return receipt;
+                if (result.extra() > 0) System.getLogger("bigbangskills.head").log(System.Logger.Level.INFO,
+                        "committed skill={0} base={1} extra={2}", a.skill().id, result.xp() - result.extra(), result.extra());
+                return result;
             } catch (SQLException | RuntimeException failure) {
                 try { tx.execute("ROLLBACK"); }
                 catch (SQLException rollback) { failure.addSuppressed(rollback); }
                 throw failure;
             }
         }
+    }
+
+    private Receipt write(Connection c, Action a, int percent) throws SQLException {
+        var day = a.time().atZone(ZONE).toLocalDate();
+        String week = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
+        String owner = a.player().toString();
+        String subject = a.subject().toString();
+        String skill = a.skill().id;
+        // Time of a replay is incidental. The original decision is conserved.
+        try (var q = c.prepareStatement(
+                "SELECT player,skill,subject,species,biome FROM pokemon_action WHERE root=?")) {
+            q.setString(1, a.root());
+            try (var rows = q.executeQuery()) {
+                if (rows.next()) {
+                    boolean same = rows.getString(1).equals(owner) && rows.getString(2).equals(skill)
+                            && rows.getString(3).equals(subject) && rows.getString(4).equals(a.species())
+                            && rows.getString(5).equals(a.biome());
+                    return Receipt.duplicate(same ? Result.REPLAY : Result.CONFLICT);
+                }
+            }
+        }
+        var award = base(c, a, day.toString(), week);
+        int daily = count(c, """
+                SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=? AND day=?
+                """, owner, skill, day.toString());
+        int total = count(c, """
+                SELECT coalesce(sum(xp),0) FROM pokemon_action WHERE player=? AND skill=? AND xp>0
+                """, owner, skill);
+        int room = Math.max(0, Math.min(720 - daily, PokemonSkill.MAX_XP - total));
+        int baseXp = Math.max(0, Math.min(award.amount(), room));
+        // New tracks never inherit classic bonuses or the crown.
+        if (a.skill().expansion()) percent = 0;
+        int extra = percent > 0 && percent <= 10 ? Math.min(room - baseXp, baseXp * percent / 100) : 0;
+        int xp = baseXp + extra;
+        try (var insert = c.prepareStatement("INSERT INTO pokemon_action VALUES(?,?,?,?,?,?,?,?,?,?)")) {
+            bind(insert, a.root(), owner, skill, subject, a.species(), a.biome(), day.toString(), week);
+            insert.setLong(9, a.time().toEpochMilli());
+            insert.setInt(10, xp);
+            if (insert.executeUpdate() != 1) throw new SQLException("Expected one Pokémon receipt");
+        }
+        try (var insert = c.prepareStatement("INSERT INTO pokemon_detail(root,variant,fact,partner,base) VALUES(?,?,?,?,?)")) {
+            bind(insert, a.root(), a.details().variant(), a.details().fact(), a.details().partner());
+            insert.setInt(5, award.amount());
+            insert.executeUpdate();
+        }
+        var credit = issue && (publicTestPlayers || testPlayers.contains(a.player()))
+                ? TestKeyLedger.record(c, a, baseXp, day.toString(), week) : null;
+        var limit = total >= PokemonSkill.MAX_XP ? Limit.LEVEL : daily >= 720 ? Limit.DAY : award.limit();
+        return new Receipt(xp > 0 ? Result.APPLIED : Result.CAPPED, xp,
+                PokemonSkill.level(total), PokemonSkill.level(total + xp), credit, limit, 0, extra);
     }
 
     private Award base(Connection c, Action a, String day, String week) throws SQLException {

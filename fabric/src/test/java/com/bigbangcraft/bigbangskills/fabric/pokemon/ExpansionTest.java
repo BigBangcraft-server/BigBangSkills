@@ -23,7 +23,7 @@ class ExpansionTest {
             default -> throw new IllegalStateException();
         };
         return new PokemonLedger.Action(root, skill, player, subject, skill == TRAINER ? fact : "pack:species",
-                "minecraft:plains", start.plusSeconds(60L * minute), new PokemonLedger.Details("regional", fact, partner));
+                "minecraft:plains", start.plusSeconds(60L * minute), new PokemonLedger.Details("regional", fact, partner, partner.isEmpty() ? "" : "p"));
     }
 
     @Test void friendshipCountsOnlyCrossingsAgainstTheConfiguredMaximum() {
@@ -126,11 +126,33 @@ class ExpansionTest {
             ledger.submit(action(TRAINER, UUID.randomUUID(), "a", partner.toString(), 0)).join();
             ledger.submit(action(TRAINER, UUID.randomUUID(), "a", partner.toString(), 1)).join();
             ledger.submit(action(TRAINER, UUID.randomUUID(), "b", "", 2)).join();
-            assertEquals(0, ledger.duo(player, partner, "p", start.plusSeconds(120)).join().xp());
-            ledger.submit(action(TRAINER, UUID.randomUUID(), "b", partner.toString(), 3)).join();
-            assertEquals(30, ledger.duo(player, partner, "p", start.plusSeconds(180)).join().xp());
-            assertEquals(0, ledger.duo(player, partner, "p", start.plusSeconds(240)).join().xp());
-            assertEquals(0, ledger.duo(player, partner, "p", start.plusSeconds(86400)).join().xp());
+            assertEquals(0, ledger.view(player).join().xp().get(BOND));
+            var win = action(TRAINER, UUID.randomUUID(), "b", partner.toString(), 3);
+            assertEquals(30, ledger.submitReceipt(win, 0).join().duoXp());
+            assertEquals(0, ledger.submitReceipt(win, 0).join().duoXp());
+            assertEquals(0, ledger.submitReceipt(action(TRAINER, UUID.randomUUID(), "c", partner.toString(), 4), 0).join().duoXp());
+            assertEquals(0, ledger.submitReceipt(action(TRAINER, UUID.randomUUID(), "c", partner.toString(), 1440), 0).join().duoXp());
+            assertEquals(30, ledger.view(player).join().xp().get(BOND));
+        }
+    }
+
+    @Test void failureWhileAwardingDuoRollsBackVictoryAndRetryPaysOnce() throws Exception {
+        var db = dir.resolve("transaction.sqlite");
+        var member = UUID.randomUUID().toString();
+        try (var ledger = new PokemonLedger(db)) {
+            ledger.submit(action(TRAINER, UUID.randomUUID(), "a", member, 0)).join();
+            var second = action(TRAINER, UUID.randomUUID(), "b", member, 1);
+            try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + db);
+                 var st = connection.createStatement()) {
+                st.execute("CREATE TRIGGER stop_bond BEFORE INSERT ON pokemon_action WHEN NEW.skill='bond' BEGIN SELECT RAISE(ABORT,'stop'); END");
+                assertThrows(java.util.concurrent.CompletionException.class, () -> ledger.submit(second).join());
+                assertEquals(10, ledger.view(player).join().xp().get(TRAINER));
+                st.execute("DROP TRIGGER stop_bond");
+            }
+            var result = ledger.submitReceipt(second, 10).join();
+            assertEquals(11, result.xp());
+            assertEquals(30, result.duoXp());
+            assertEquals(0, ledger.submitReceipt(second, 10).join().duoXp());
         }
     }
 }

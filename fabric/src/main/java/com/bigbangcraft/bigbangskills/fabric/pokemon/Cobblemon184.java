@@ -61,7 +61,7 @@ public final class Cobblemon184 implements PokemonUi {
     private record CaptureAttempt(ServerPlayer player, Pokemon pokemon, Encounter encounter, long tick, PokemonBattle battle) {}
     private final CaptureJoin<PokemonBattle, CaptureAttempt> captureJoin = new CaptureJoin<>();
     private record WildBattle(ServerPlayer session, PlayerBattleActor player, PokemonBattleActor opponent, PokemonEntity target, Encounter encounter,
-                              int opponentLevel, Map<UUID, Integer> levels) {}
+                              int opponentLevel, Map<UUID, Integer> levels, UUID selected) {}
     private record Pulse(ServerPlayer player, int level, int expiresAt, UUID target, int remaining) {}
     private record CampOffer(ServerPlayer player, String root, Set<UUID> partners, int expiresAt) {}
     private record Rest(ServerPlayer player, Pokemon pokemon, String root,
@@ -513,7 +513,7 @@ public final class Cobblemon184 implements PokemonUi {
     private void finishCapture(CaptureAttempt attempt) {
         if (attempt == null || !owns(attempt.player(), attempt.pokemon(), true)) return;
         submit(PokemonSkill.HUNTER, "capture/" + attempt.pokemon().getUuid(), attempt.player(), attempt.encounter(),
-                attempt.battle(), () -> {});
+                attempt.battle(), ignored -> {});
     }
 
     private void battleStart(BattleStartedEvent.Post event) {
@@ -564,7 +564,7 @@ public final class Cobblemon184 implements PokemonUi {
             }
         }
         battles.putIfAbsent(battle, new WildBattle(player, actor, opponent, opponent.getEntity(), encounter,
-                opponent.getPokemon().getOriginalPokemon().getLevel(), Map.copyOf(levels)));
+                opponent.getPokemon().getOriginalPokemon().getLevel(), Map.copyOf(levels), chosen.get(player)));
     }
 
     private void battle(BattleEndedEvent event) {
@@ -621,20 +621,30 @@ public final class Cobblemon184 implements PokemonUi {
         String root = "battle/" + battle.getBattleId() + "/" + player.getUUID();
         Set<UUID> partners = new java.util.HashSet<>();
         for (var entry : proof.player().getPokemonList()) {
-            if (proof.levels().containsKey(entry.getUuid()) && entry.getFacedOpponents().contains(opponent)) {
+            if (proof.levels().containsKey(entry.getUuid()) && entry.getFacedOpponents().contains(opponent)
+                    && party.get(entry.getUuid()) == entry.getOriginalPokemon()
+                    && owns(player, entry.getOriginalPokemon(), false)) {
                 partners.add(entry.getUuid());
             }
         }
         int expires = server.getTickCount() + 1200;
-        UUID selected = chosen.get(player);
+        UUID selected = proof.selected();
         var partner = selected == null || !partners.contains(selected) ? null : party.get(selected);
         boolean duo = partner != null && owns(player, partner, false) && eligible(player, PokemonSkill.BOND, battle);
         String names = partners.stream().map(party::get).filter(java.util.Objects::nonNull)
                 .map(Cobblemon184::species).sorted().collect(java.util.stream.Collectors.joining(", "));
-        var fight = proof.encounter().withFact(names, duo ? selected.toString() : "");
-        submit(PokemonSkill.TRAINER, root, player, fight, battle, () -> {
+        var wild = proof.encounter();
+        var fight = new Encounter(wild.pokemon(), wild.species(), wild.biome(), new PokemonLedger.Details(
+                wild.details().variant(), names, duo ? selected.toString() : "", duo ? species(partner) : ""));
+        submit(PokemonSkill.TRAINER, root, player, fight, battle, receipt -> {
             if (config.camp() && !partners.isEmpty() && inField(player, PokemonSkill.TRAINER)) {
                 campOffers.put(player.getUUID(), new CampOffer(player, root, Set.copyOf(partners), expires));
+                for (int slot = 0; slot < 6; slot++) {
+                    var member = party.get(slot);
+                    if (member != null && partners.contains(member.getUuid()) && injuredOwned(player, member))
+                        tell(player, "Espaço " + (slot + 1) + " · " + species(member)
+                                + " · cura prevista de até " + healing(member, receipt.level()) + " HP");
+                }
                 tell(player, "Acampamento disponível por 60 s: /skills pokemon trainer acampar <espaço>");
             }
         });
@@ -716,11 +726,11 @@ public final class Cobblemon184 implements PokemonUi {
     }
 
     private void submit(PokemonSkill skill, String root, ServerPlayer player, Encounter encounter) {
-        submit(skill, root, player, encounter, null, () -> {});
+        submit(skill, root, player, encounter, null, ignored -> {});
     }
 
     private void submit(PokemonSkill skill, String root, ServerPlayer player, Encounter encounter,
-                        PokemonBattle wild, Runnable committed) {
+                        PokemonBattle wild, Consumer<PokemonLedger.Receipt> committed) {
         if (!eligible(player, skill, wild)) return;
         var action = new PokemonLedger.Action(root, skill, player.getUUID(), encounter.pokemon(),
                 encounter.species(), encounter.biome(), Instant.now(), encounter.details());
@@ -761,21 +771,11 @@ public final class Cobblemon184 implements PokemonUi {
                         .withStyle(net.minecraft.ChatFormatting.GREEN), true);
                 if (receipt.level() > receipt.beforeLevel()) player.sendSystemMessage(
                         Component.literal(skill.label + " · nível " + receipt.level()).withStyle(net.minecraft.ChatFormatting.GOLD));
-                if (skill == PokemonSkill.TRAINER && !action.details().partner().isEmpty()) {
-                    var selected = UUID.fromString(action.details().partner());
-                    var partner = Cobblemon.INSTANCE.getStorage().getParty(player).get(selected);
-                    if (partner != null && owns(player, partner, false) && eligible(player, PokemonSkill.BOND, wild)) {
-                        ledger.duo(player.getUUID(), selected, species(partner), action.time()).whenComplete((bonus, error) ->
-                                server.execute(() -> {
-                                    if (error != null) LOG.warn("Desafio em dupla não confirmado", error);
-                                    else if (bonus.xp() > 0 && online(player)) {
-                                        outcome(player, PokemonSkill.BOND, "Dupla · +" + bonus.xp() + " XP");
-                                        tell(player, "Companheirismo · dupla concluída · +" + bonus.xp() + " XP");
-                                    }
-                                }));
-                    }
+                if (receipt.duoXp() > 0) {
+                    outcome(player, PokemonSkill.BOND, "Dupla · +" + receipt.duoXp() + " XP");
+                    tell(player, "Companheirismo · dupla concluída · +" + receipt.duoXp() + " XP");
                 }
-                committed.run();
+                committed.accept(receipt);
             });
         });
     }
