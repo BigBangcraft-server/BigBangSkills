@@ -19,8 +19,11 @@ parser.add_argument("candidate", type=Path)
 parser.add_argument("runtime", type=Path, help="Disposable Fabric server runtime with classpath.txt")
 parser.add_argument("mods", type=Path, help="Read-only source mod JAR directory")
 parser.add_argument("--client-helper", type=Path, help="Existing offline client launcher with client_command")
-parser.add_argument("--case", choices=("without", "minimal", "complements", "safari", "instances"), action="append")
+parser.add_argument("--case", choices=("without", "minimal", "complements", "safari", "instances", "field"), action="append")
 parser.add_argument("--protected-jar", type=Path, action="append", default=[])
+parser.add_argument("--field-client-jar", action="append", type=Path, default=[],
+                    help="Explicit client dependencies for a live single-player field test")
+parser.add_argument("--field-config", type=Path, help="Use the public candidate and all protection providers in a disposable server")
 parser.add_argument("--safari-jar", type=Path, help="Unmodified BigBangSafari 0.1.0 for the native perimeter case")
 parser.add_argument("--instances-jars", nargs=2, type=Path, metavar=("API", "EXAMPLE"),
                     help="Unmodified Big Bang Instances 1.0.0 and its example mod")
@@ -34,10 +37,16 @@ parser.add_argument("--battle", action="store_true", help="Enable and exercise e
 parser.add_argument("--battle-only", action="store_true")
 parser.add_argument("--ball-battle", action="store_true", help="Capture in wild battle and require zero trainer XP")
 parser.add_argument("--benefits", action="store_true")
+parser.add_argument("--water-route", action="store_true", help="Query the native Magikarp habitat after the first scan")
 parser.add_argument("--pulse", action="store_true")
 parser.add_argument("--effects-only", action="store_true")
 parser.add_argument("--display-base", type=int, default=641)
 args = parser.parse_args()
+if args.field_client_jar and not (args.case == ["field"] and args.natural and args.capture_only
+                                  and args.client_helper and not args.battle and not args.pulse):
+    parser.error("Live field test requires just --case field, --client-helper and --natural --capture-only")
+if args.case and "field" in args.case and not (args.field_config and args.protected_jar):
+    parser.error("The field case requires --field-config and a --protected-jar per provider and dependency")
 if args.expansion and (not args.client_helper or args.case != ["minimal"] or args.natural):
     parser.error("--expansion requires just --case minimal and a client helper")
 if args.cross and (not args.natural or args.capture_only or args.battle or args.benefits or args.pulse):
@@ -45,8 +54,11 @@ if args.cross and (not args.natural or args.capture_only or args.battle or args.
 if not __import__("re").fullmatch(r"(?:[a-z0-9_.-]+:)?[a-z0-9_.-]+", args.species):
     parser.error("invalid species id")
 species_id = args.species if ":" in args.species else "cobblemon:" + args.species
+cross_species = [species_id, "cobblemon:pikachu" if species_id != "cobblemon:pikachu" else "cobblemon:eevee"]
 assert 600 <= args.display_base <= 900
 assert not args.battle_only or args.battle and args.natural
+if args.water_route and (not args.benefits or args.battle_only or args.species in ("magikarp", "cobblemon:magikarp")):
+    parser.error("Use --water-route with --benefits and scan a species other than Magikarp")
 if args.ball_battle and (not args.battle_only or args.benefits):
     parser.error("--ball-battle requires --natural --battle --battle-only without --benefits")
 if args.case and "safari" in args.case and not (args.safari_jar and args.client_helper):
@@ -135,15 +147,18 @@ def private_clients(server, server_log, case):
         assert sp.run(["xdpyinfo", "-display", display], env={**xenv, "XAUTHORITY": str(wrong)},
                       capture_output=True, timeout=4).returncode != 0
         print(name, "private display verified; wrong display, PID and auth denied", flush=True)
-        game = lab / name
+        game = lab / (case + "-" + name)
         game.mkdir()
         (game / "mods").mkdir()
         for jar in core:
             shutil.copy2(source / jar, game / "mods" / jar)
+        if case == "field":
+            for jar in args.field_client_jar:
+                shutil.copyfile(jar, game / "mods" / jar.name)
         (game / "options.txt").write_text("lang:pt_br\nrenderDistance:4\nsimulationDistance:5\nmaxFps:15\ntutorialStep:none\n")
         helper.PLAYER = name
         argv = helper.client_command(game)
-        argv[argv.index("-Xmx3G")] = "-Xmx1400m" if case == "instances" else "-Xmx1800m"
+        argv[argv.index("-Xmx3G")] = {"instances": "-Xmx1400m", "field": "-Xmx4200m"}.get(case, "-Xmx1800m")
         assert argv[-1] == "127.0.0.1:26180" and name in argv
         return argv, game, xenv, xvfb
     def join(name, setup, attempt):
@@ -189,6 +204,10 @@ def private_clients(server, server_log, case):
             expansion(server, server_log, first, a, verify)
             return
         if args.natural:
+            if case == "field":
+                command(server, "tp SkillLabA 1024.5 3 1024.5")
+                time.sleep(5)
+                command(server, "skillsadmin pokemon contexto SkillLabA")
             natural_fixture(server, server_log, first, a, verify)
             return
         command(server, "fill -6 90 -6 6 90 6 minecraft:stone")
@@ -237,6 +256,10 @@ def private_clients(server, server_log, case):
         print("Confirmed zero receipts after both administrative fixtures", flush=True)
     finally:
         stop_all()
+        if case in {"safari", "instances"}:
+            log = lab / "SkillLabA-1.log"
+            if log.is_file():
+                log.rename(lab / f"{case}-SkillLabA-1.log")
 
 def cross_capture(server, server_log, users, verify):
     import hashlib
@@ -249,14 +272,16 @@ def cross_capture(server, server_log, users, verify):
     def owner(name):
         return str(uuid.UUID(bytes=hashlib.md5(("OfflinePlayer:" + name).encode()).digest(), version=3))
 
-    def check(name, skill, amount):
-        for _ in range(50):
+    def check(name, skill, amount, expected_species):
+        for _ in range(100):
             if db.is_file():
                 with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
-                    entries = conn.execute("SELECT subject,species,xp FROM pokemon_action WHERE player=? AND skill=?",
+                    entries = conn.execute("SELECT subject,species,xp,variant FROM pokemon_action JOIN pokemon_detail USING(root) WHERE player=? AND skill=?",
                                            (owner(name), skill)).fetchall()
                 if entries:
-                    assert len(entries) == 1 and entries[0][1:] == (species_id, amount), entries
+                    assert len(entries) == 1 and entries[0][1:3] == (expected_species, amount), entries
+                    if args.properties == "shiny=yes":
+                        assert "★" in entries[0][3], entries
                     return entries[0][0]
             time.sleep(.25)
         raise AssertionError(f"Missing {name} {skill} {amount}")
@@ -270,8 +295,18 @@ def cross_capture(server, server_log, users, verify):
     for index in range(2):
         scanner, catcher = users[index], users[1 - index]
         marker = f"cross_{index}"
-        nearest = "@e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..50]"
+        # Reverse roles on a different species, since a prior capture can already complete a dex entry.
+        expected_species = cross_species[index]
+        nearest = ('@e[type=cobblemon:pokemon,sort=nearest,limit=1,distance=..55,'
+                   'nbt={Pokemon:{Species:"' + expected_species + '"}}]')
         target = f"@e[type=cobblemon:pokemon,tag={marker},limit=1]"
+        for _ in range(20):
+            command(server, f"execute at {scanner[2]} if entity {nearest} run say {marker}_ready")
+            time.sleep(1)
+            if f"{marker}_ready" in server_log.read_text(errors="replace"):
+                break
+        else:
+            raise AssertionError("Missing second wild Pokémon" if index else "Missing first wild Pokémon")
         command(server, f"execute at {scanner[2]} run tag {nearest} add {marker}")
         command(server, f"data merge entity {target} {{NoAI:1b}}")
         for (proc, setup, name), scan in [(scanner, True), (catcher, False)]:
@@ -283,13 +318,13 @@ def cross_capture(server, server_log, users, verify):
             time.sleep(2)
             inp.throw_ball(proc, xvfb, lab, game, env, verify, hold=5 if scan else .15)
             if scan:
-                subject = check(name, "researcher", 18)
+                subject = check(name, "researcher", 18, expected_species)
                 command(server, f"execute at {target} run tp {name} ~5 ~ ~5")
             else:
-                assert check(name, "hunter", 12) == subject and subject not in subjects
+                assert check(name, "hunter", 12, expected_species) == subject and subject not in subjects
                 subjects.add(subject)
                 inp.controlled_input(proc, xvfb, lab, game, env, verify, screenshot=lab / f"cross-{index}.png")
-                print("Distinct scanner and catcher confirmed on one wild target with full party", flush=True)
+                print("Distinct scanner and catcher confirmed with full party", expected_species, flush=True)
         time.sleep(1)
 
 
@@ -305,6 +340,11 @@ def expansion(server, server_log, client, setup, verify):
     time.sleep(1)
     command(server, "execute as SkillLabA run skills pokemon evolutionist diario")
     wait_log(client, client_log, "cobblemon:magikarp>cobblemon:gyarados", 8)
+    command(server, "execute as SkillLabA run mctop evolutionist")
+    wait_log(client, client_log, "Evolucionista · Página 1", 8)
+    wait_log(client, client_log, "#1 · Nv. 2 · 36 XP", 8)
+    command(server, "execute as SkillLabA run skills rank evolutionist")
+    wait_log(client, client_log, "Evolucionista · Minha posição", 8)
     command(server, "execute as SkillLabA run skills")
     time.sleep(2)
     spec = importlib.util.spec_from_file_location("capture_input", Path(__file__).with_name("pokemon-capture-input.py"))
@@ -312,10 +352,15 @@ def expansion(server, server_log, client, setup, verify):
     spec.loader.exec_module(inp)
     _, game, xenv, xvfb = setup
     inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / "menu.png")
-    for point, name in [((552, 168), "tracks"), ((372, 240), "evolutionist")]:
+    for point, name in [((552, 168), "tracks"), ((372, 240), "evolutionist"),
+                        ((336, 312), "return"), ((444, 204), "breeder"),
+                        ((480, 276), "first"), ((372, 204), "second"), ((408, 204), "comparison")]:
         inp.controlled_input(client, xvfb, lab, game, xenv, verify, button=1, position=point)
         time.sleep(1)
         inp.controlled_input(client, xvfb, lab, game, xenv, verify, screenshot=lab / (name + ".png"))
+    wait_log(client, client_log, "Comparação de IVs · 1 / 2", 8)
+    command(server, "execute as SkillLabA run skills pokemon bond caderno")
+    wait_log(client, client_log, "próximo marco", 8)
     (root / "exercise-pokerod").touch()
     wait_log(server, server_log, "FIELD_FISH spawned=true", 10)
     for _ in range(100):
@@ -355,7 +400,7 @@ def natural_fixture(server, server_log, client, setup, verify):
     command(server, f"execute at SkillLabA run tag {nearby} add hml8_target")
     target = "@e[type=cobblemon:pokemon,tag=hml8_target,limit=1]"
     command(server, f"data get entity {target} Pokemon.Species")
-    db = lab / "minimal/world/bigbangskills-pokemon.sqlite"
+    db = server_log.parent / "world/bigbangskills-pokemon.sqlite"
     def balances():
         if not db.is_file(): return []
         with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
@@ -386,10 +431,14 @@ def natural_fixture(server, server_log, client, setup, verify):
         command(server, "execute as SkillLabA run skills pokemon researcher rota cobblemon:mew")
         client_log = lab / ("SkillLabA-1.log" if args.capture_only else "SkillLabA-2.log")
         wait_log(client, client_log, "Espécie reconhecida · nenhuma rota confirmada nesta montagem.", 8)
-        command(server, f"execute as SkillLabA run skills pokemon researcher rota {species_id}")
-        wait_log(client, client_log, f"Rota de campo · {species_id} · catálogo ativo", 10)
+        route = "cobblemon:magikarp" if args.water_route else species_id
+        command(server, f"execute as SkillLabA run skills pokemon researcher rota {route}")
+        wait_log(client, client_log, f"Rota de campo · {route} · catálogo ativo", 10)
         wait_log(client, client_log, "O habitat não garante um encontro.", 8)
-        assert "minecraft:" in client_log.read_text(errors="replace").split("catálogo ativo de habitats")[-1]
+        hint = client_log.read_text(errors="replace").split("catálogo ativo de habitats")[-1]
+        assert "minecraft:" in hint
+        if args.water_route:
+            assert any(medium in hint for medium in ("pesca", "submerso", "superfície", "fundo")), hint
         command(server, f"execute as SkillLabA run skills pokemon researcher rota {species_id}")
         wait_log(client, client_log, "Efeito em recarga.", 8)
         print("Runtime catalogue selected a valid biome, skipped missing habitat and persisted route cooldown", flush=True)
@@ -502,6 +551,11 @@ def wild_battle(server, client, setup, verify, inp, nearby, balances, until_rece
     until_receipt("trainer", 10)
     print("Native wild battle victory produced exactly ten skill XP", flush=True)
     if args.benefits:
+        # The flat world contains slimes. Keep their knockback out of the stationary-rest check.
+        command(server, "difficulty peaceful")
+        command(server, "fill 8 80 8 12 80 12 minecraft:stone")
+        command(server, "tp SkillLabA 10.5 81 10.5")
+        time.sleep(2)
         command(server, "execute as SkillLabA run skills pokemon trainer acampar 6")
         client_log = lab / ("SkillLabA-1.log" if args.capture_only else "SkillLabA-2.log")
         wait_log(client, client_log, "Escolha um participante próprio, vivo e ferido.", 8)
@@ -517,11 +571,13 @@ def spawn_pack(root):
     species = pack / "data/cobblemon/spawn_pool_world"
     species.mkdir(parents=True)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack":{"pack_format":48,"description":"HML8 spawn weights"}}))
-    (species / "field_test.json").write_text(json.dumps({
-        "enabled": True, "spawns": [{"id":"skills-field-test","pokemon":(args.species + " " + args.properties).strip(),"type":"pokemon",
-            "spawnablePositionType":"grounded","bucket":"common","level":"3","weight":100000.0,
-            "presets":["natural"],"condition":{"canSeeSky":True,"biomes":["minecraft:plains"]}}]
-    }))
+    names = cross_species if args.cross else [args.species]
+    rules = [{"id": f"skills-field-test-{i}", "pokemon": (name + " " + args.properties).strip(),
+              "type": "pokemon", "spawnablePositionType": "grounded", "bucket": "common", "level": "3",
+              "weight": 100000.0, "presets": ["natural"],
+              "condition": {"canSeeSky": True, "biomes": ["minecraft:plains"]}}
+             for i, name in enumerate(names)]
+    (species / "field_test.json").write_text(json.dumps({"enabled": True, "spawns": rules}))
 
 def safari_pack(root):
     def position(x, y, z):
@@ -640,17 +696,26 @@ spawn-protection=0
             + ("battle-capture=true\n" if args.ball_battle else "")
             + ("field-route=true\nacampamento=true\n" if args.benefits else "")
             + ("pulso=true\n" if args.pulse or name in {"safari", "instances"} else ""))
+    if name == "field":
+        # LuckPerms normally downloads runtime libraries. Use offline JARs only, never player data or settings.
+        libs = source / "luckperms/libs"
+        if libs.is_dir():
+            (root / "mods/luckperms/libs").mkdir(parents=True)
+            for library in libs.glob("*.jar"):
+                if library.is_file() and not library.is_symlink():
+                    shutil.copyfile(library, root / "mods/luckperms/libs" / library.name)
+        shutil.copyfile(args.field_config, root / "config/bigbangskills/pokemon.properties")
     if name == "safari":
         safari_pack(root)
     if args.battle and args.benefits:
         (root / "disposable-camp-test").touch()
     if args.expansion:
         (root / "disposable-field-test").touch()
-    if (args.natural or args.expansion) and name == "minimal":
+    if (args.natural or args.expansion) and name in {"minimal", "field"}:
         spawn_pack(root)
     log = root / "server.log"
     with log.open("w") as output:
-        heap = "-Xmx1500m" if name == "instances" else "-Xmx2800m"
+        heap = {"instances": "-Xmx1500m", "field": "-Xmx4800m"}.get(name, "-Xmx2800m")
         process = sp.Popen(["java", "-Xms256m", heap, "-XX:ActiveProcessorCount=2",
                             "-Djava.awt.headless=true", "-Duser.home=" + str(root),
                             "-cp", (runtime / "classpath.txt").read_text().strip(),
@@ -662,7 +727,7 @@ spawn-protection=0
         # Brigadier resolves the literal only when a compatible adapter was detected.
         command(process, "skills pokemon")
         if len(mods) > 1:
-            expected = "true" if name == "minimal" else "false"
+            expected = "true" if name in {"minimal", "field"} else "false"
             wait_log(process, log, "adapter=1.8.4 activeContext=" + expected, 15)
         else:
             assert not (root / "world/bigbangskills-pokemon.sqlite").exists()
@@ -698,7 +763,7 @@ spawn-protection=0
                 ("bond", 18), ("evolutionist", 36), ("pokeangler", 10)]
             assert conn.execute("SELECT species FROM pokemon_fossil").fetchall() == [("cobblemon:omanyte",)]
         print("Three skills and one fossil seal survived a clean server stop", flush=True)
-    if args.natural and name == "minimal" and use_clients:
+    if args.natural and name in {"minimal", "field"} and use_clients:
         db = root / "world/bigbangskills-pokemon.sqlite"
         with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as conn:
             expected = [] if args.battle_only else [("researcher", 18)]
@@ -721,10 +786,13 @@ failed = []
 for name, mods, clients in (
     ("without", [api], False),
     ("minimal", core, bool(args.client_helper)),
+    ("field", core + complements + [str(p.resolve()) for p in args.protected_jar], bool(args.field_client_jar)),
     ("complements", core + complements + [str(p.resolve()) for p in args.protected_jar], False),
     ("safari", core + [str(args.safari_jar.resolve())] if args.safari_jar else [], True),
     ("instances", core + [str(p.resolve()) for p in args.instances_jars] if args.instances_jars else [], True),
 ):
+    if name == "field" and not (args.case and name in args.case):
+        continue
     if name == "safari" and (not args.safari_jar or not args.client_helper):
         continue
     if name == "instances" and (not args.instances_jars or not args.client_helper):
