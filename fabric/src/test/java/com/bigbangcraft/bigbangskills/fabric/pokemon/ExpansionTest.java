@@ -35,6 +35,22 @@ class ExpansionTest {
         assertEquals(0, PokemonSkill.milestone(0, 1, 0));
     }
 
+    @Test void reloadRequiresBothIdentitiesAndNeverRestoresACapturedTarget() {
+        UUID entity = UUID.randomUUID(), pokemon = UUID.randomUUID();
+        var db = dir.resolve("world.sqlite");
+        try (var ledger = new PokemonLedger(db)) {
+            ledger.remember(new PokemonLedger.Origin(entity, pokemon, "a", "home")).join();
+        }
+        try (var ledger = new PokemonLedger(db)) {
+            assertNull(ledger.restore(UUID.randomUUID(), pokemon, "a").join());
+            assertNull(ledger.restore(entity, UUID.randomUUID(), "a").join());
+            assertNull(ledger.restore(entity, pokemon, "b").join());
+            assertEquals("home", ledger.restore(entity, pokemon, "a").join());
+            ledger.submit(new PokemonLedger.Action("capture/" + pokemon, HUNTER, player, pokemon, "a", "home", start)).join();
+            assertNull(ledger.restore(entity, pokemon, "a").join());
+        }
+    }
+
     @Test void independentModesRespectContextAndMasterSwitch() throws Exception {
         var path = dir.resolve("pokemon.properties");
         Files.writeString(path, "mode=active\nevolutionist=active\nbond=off\nexperimental-capture=true\nbattle-capture=true");

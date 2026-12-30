@@ -129,7 +129,7 @@ check("guard all capture subscriptions", ordered(pokemon, "if (config.hunter()) 
 check("unknown cannot authorize a field effect", ordered(pokemon, "boolean activityAllows(",
       "config.activeContext() && !watching(player)", "config.pack() || ClassicGate.allows(player)", "ActivityProbe.allows(")
       and ordered(read("ActivityContexts"), "if (pack)", "ClassicGate.allows(player)", "ClassicGate.allowsWildParticipant(player, wild)",
-                  "eventActive(player.getUUID())", "hasActiveSession", "battle != wild", "rctBattle(wild)"))
+                  "eventActive(player)", "hasActiveSession", "battle != wild", "rctBattle(wild)"))
 check("covered parent does not certify unknown nested mod", "parent.isPresent() ? minimalMod(parent.orElseThrow()) : minimalMod(mod)" in read("PokemonExtension"))
 check("research uses verified initialized classic provider", ordered(read("ActivityContexts"),
       "ClassicGate.researchProvider(id, version)", "ClassicGate.allows(player) ? ActivityProbe.State.CLEAR : UNKNOWN",

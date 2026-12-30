@@ -87,6 +87,35 @@ public final class PokemonLedger implements AutoCloseable {
         url = "jdbc:sqlite:" + file;
     }
 
+    record Origin(UUID entity, UUID pokemon, String species, String biome) {}
+
+    CompletableFuture<Void> remember(Origin origin) {
+        return execute(c -> {
+            try (var q = c.prepareStatement("""
+                    INSERT INTO pokemon_origin VALUES(?,?,?,?,?)
+                    ON CONFLICT(entity) DO UPDATE SET stamp=excluded.stamp
+                      WHERE pokemon=excluded.pokemon AND species=excluded.species AND biome=excluded.biome
+                    """)) {
+                bind(q, origin.entity().toString(), origin.pokemon().toString(), origin.species(), origin.biome());
+                q.setLong(5, System.currentTimeMillis());
+                if (q.executeUpdate() != 1) throw new SQLException("Conflicting encounter identity");
+            }
+            return null;
+        });
+    }
+
+    CompletableFuture<String> restore(UUID entity, UUID pokemon, String species) {
+        return execute(c -> {
+            try (var q = c.prepareStatement("""
+                    SELECT biome FROM pokemon_origin WHERE entity=? AND pokemon=? AND species=?
+                    AND NOT EXISTS (SELECT 1 FROM pokemon_action WHERE subject=? AND skill IN ('hunter','trainer'))
+                    """)) {
+                bind(q, entity.toString(), pokemon.toString(), species, pokemon.toString());
+                try (var row = q.executeQuery()) { return row.next() ? row.getString(1) : null; }
+            }
+        });
+    }
+
     CompletableFuture<Boolean> fossil(UUID player, UUID subject, String species) {
         return execute(c -> {
             try (var q = c.prepareStatement("INSERT INTO pokemon_fossil VALUES(?,?,?) ON CONFLICT DO NOTHING")) {
@@ -478,6 +507,12 @@ public final class PokemonLedger implements AutoCloseable {
                       root TEXT PRIMARY KEY REFERENCES pokemon_action(root), variant TEXT NOT NULL,
                       fact TEXT NOT NULL, partner TEXT NOT NULL, base INTEGER NOT NULL)
                     """);
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS pokemon_origin(
+                      entity TEXT PRIMARY KEY, pokemon TEXT UNIQUE NOT NULL, species TEXT NOT NULL,
+                      biome TEXT NOT NULL, stamp INTEGER NOT NULL)
+                    """);
+            statement.execute("DELETE FROM pokemon_origin WHERE stamp<" + Instant.now().minus(Duration.ofDays(30)).toEpochMilli());
             statement.execute("CREATE TABLE IF NOT EXISTS pokemon_bond(subject TEXT PRIMARY KEY, peak INTEGER NOT NULL)");
             statement.execute("""
                     CREATE TABLE IF NOT EXISTS pokemon_fossil(

@@ -7,6 +7,7 @@ import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.Entity;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -75,7 +76,7 @@ final class ActivityContexts {
             boolean allowed = wild == null ? ClassicGate.allows(player) : ClassicGate.allowsWildParticipant(player, wild);
             results.add(new ActivityProbe.Result("BigMon", allowed ? ActivityProbe.State.CLEAR : UNKNOWN, "gate clássico"));
             results.add(ActivityProbe.verdict("bigbangeventos", "sessões, inclusive CobbleEvents", true,
-                    () -> eventActive(player.getUUID())));
+                    () -> eventActive(player)));
             String tower = "battle.tower.battle.BattleTowerManager";
             results.add(ActivityProbe.verdict("tower", "sessão e chefe", true,
                     () -> call(tower, "hasActiveSession", new Class<?>[]{UUID.class}, player.getUUID()),
@@ -200,19 +201,18 @@ final class ActivityContexts {
         return false;
     }
 
-    private boolean eventActive(UUID player) throws ReflectiveOperationException {
+    boolean outsideEvents(Entity entity) {
+        if (entity.getTags().contains("bigbangcobbleevents_owned")) return false;
+        if (!pack) return true;
+        try { return !eventActive(entity); }
+        catch (ReflectiveOperationException | RuntimeException | LinkageError error) { return false; }
+    }
+
+    private boolean eventActive(Entity entity) throws ReflectiveOperationException {
         var api = Class.forName("com.pedrodalben.bigbangeventos.BigBangEventos", false, loader)
                 .getMethod("api").invoke(null);
-        var type = api.getClass();
-        if (((java.util.Optional<?>) type.getMethod("getSessionByPlayer", UUID.class).invoke(api, player)).isPresent())
-            return true;
-        // Deny the entire field during an event, including nonparticipants and spectators.
-        var active = type.getMethod("getActiveSession", String.class);
-        for (var event : (java.util.Collection<?>) type.getMethod("getEvents").invoke(api)) {
-            var id = event.getClass().getMethod("id").invoke(event);
-            if (((java.util.Optional<?>) active.invoke(api, id)).isPresent()) return true;
-        }
-        return false;
+        return EventBoundary.blocks(api, entity instanceof ServerPlayer ? entity.getUUID() : null,
+                entity.level().dimension().location().toString(), entity.getX(), entity.getY(), entity.getZ());
     }
 
     private boolean rctBattle(Object battle) throws ReflectiveOperationException {
