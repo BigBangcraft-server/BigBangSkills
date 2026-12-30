@@ -410,7 +410,7 @@ public final class Cobblemon184 implements PokemonUi {
 
     private boolean eligible(ServerPlayer player, PokemonSkill skill, PokemonBattle wild) {
         return !disabled && config.activeContext() && config.mode() == PokemonConfig.Mode.ACTIVE
-                && config.skillEnabled(skill) && player.isAlive()
+                && config.modeFor(skill) == PokemonConfig.Mode.ACTIVE && player.isAlive()
                 && online(player) && player.level().dimension() == Level.OVERWORLD && activityAllows(player, wild);
     }
 

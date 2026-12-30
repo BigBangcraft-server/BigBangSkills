@@ -24,7 +24,15 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 public final class PokemonLedger implements AutoCloseable {
-    record Action(String root, PokemonSkill skill, UUID player, UUID subject, String species, String biome, Instant time) {}
+    record Details(String variant, String fact, String partner) {
+        static final Details EMPTY = new Details("", "", "");
+    }
+    record Action(String root, PokemonSkill skill, UUID player, UUID subject, String species, String biome,
+                  Instant time, Details details) {
+        Action(String root, PokemonSkill skill, UUID player, UUID subject, String species, String biome, Instant time) {
+            this(root, skill, player, subject, species, biome, time, Details.EMPTY);
+        }
+    }
     enum Result { APPLIED, REPLAY, CONFLICT, CAPPED }
     enum Limit { LEVEL, DAY, FREQUENCY, SPECIES, REPEAT }
     record Receipt(Result result, int xp, int beforeLevel, int level, TestKeyLedger.Credit credit, Limit limit) {
@@ -77,6 +85,15 @@ public final class PokemonLedger implements AutoCloseable {
             throw new java.io.UncheckedIOException(failure);
         }
         url = "jdbc:sqlite:" + file;
+    }
+
+    CompletableFuture<Boolean> fossil(UUID player, UUID subject, String species) {
+        return execute(c -> {
+            try (var q = c.prepareStatement("INSERT INTO pokemon_fossil VALUES(?,?,?) ON CONFLICT DO NOTHING")) {
+                bind(q, subject.toString(), player.toString(), species);
+                return q.executeUpdate() == 1;
+            }
+        });
     }
 
     CompletableFuture<Result> submit(Action action) {
@@ -210,6 +227,19 @@ public final class PokemonLedger implements AutoCloseable {
                 player, effect.id, Long.toString(time.minus(effect.window).toEpochMilli()));
     }
 
+    CompletableFuture<Receipt> duo(UUID owner, UUID partner, String species, Instant time) {
+        String day = time.atZone(ZONE).toLocalDate().toString();
+        return execute(c -> {
+            int wins = count(c, """
+                    SELECT count(DISTINCT a.species) FROM pokemon_action a JOIN pokemon_detail d USING(root)
+                    WHERE a.player=? AND a.skill='trainer' AND a.day=? AND a.xp>0 AND d.partner=?
+                    """, owner.toString(), day, partner.toString());
+            if (wins < 2) return Receipt.duplicate(Result.REPLAY);
+            return apply(c, new Action("duo/" + owner + "/" + partner + "/" + day, PokemonSkill.BOND,
+                    owner, partner, species, "skills:duo", time, new Details("", "dupla", "")), 0);
+        });
+    }
+
     private Receipt apply(Connection c, Action a, int percent) throws SQLException {
         var day = a.time().atZone(ZONE).toLocalDate();
         String week = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
@@ -242,7 +272,8 @@ public final class PokemonLedger implements AutoCloseable {
                         """, owner, skill);
                 int room = Math.max(0, Math.min(720 - daily, PokemonSkill.MAX_XP - total));
                 int baseXp = Math.max(0, Math.min(award.amount(), room));
-                // Round down per action. Six-point research revisits stay identifiable by xp=6.
+                // New tracks never inherit classic bonuses or the crown.
+                if (a.skill().expansion()) percent = 0;
                 int extra = percent > 0 && percent <= 10 ? Math.min(room - baseXp, baseXp * percent / 100) : 0;
                 int xp = baseXp + extra;
                 try (var insert = c.prepareStatement("INSERT INTO pokemon_action VALUES(?,?,?,?,?,?,?,?,?,?)")) {
@@ -250,6 +281,11 @@ public final class PokemonLedger implements AutoCloseable {
                     insert.setLong(9, a.time().toEpochMilli());
                     insert.setInt(10, xp);
                     if (insert.executeUpdate() != 1) throw new SQLException("Expected one Pokémon receipt");
+                }
+                try (var insert = c.prepareStatement("INSERT INTO pokemon_detail(root,variant,fact,partner,base) VALUES(?,?,?,?,?)")) {
+                    bind(insert, a.root(), a.details().variant(), a.details().fact(), a.details().partner());
+                    insert.setInt(5, award.amount());
+                    insert.executeUpdate();
                 }
                 var credit = issue && (publicTestPlayers || testPlayers.contains(a.player()))
                         ? TestKeyLedger.record(c, a, baseXp, day.toString(), week) : null;
@@ -270,8 +306,57 @@ public final class PokemonLedger implements AutoCloseable {
 
     private Award base(Connection c, Action a, String day, String week) throws SQLException {
         String player = a.player().toString();
+        if (a.skill() == PokemonSkill.BOND && a.root().startsWith("friend/")) {
+            int mark = switch (a.details().fact()) {
+                case "25" -> 25;
+                case "50" -> 50;
+                case "75" -> 75;
+                case "100" -> 100;
+                default -> 0;
+            };
+            if (mark == 0 || !a.root().equals("friend/" + a.subject() + "/" + mark)) return Award.cap(Limit.REPEAT);
+            // Consume lower milestones even when a jump or a cap prevents payment.
+            try (var q = c.prepareStatement("""
+                    INSERT INTO pokemon_bond(subject,peak) VALUES(?,?)
+                    ON CONFLICT(subject) DO UPDATE SET peak=excluded.peak WHERE excluded.peak>pokemon_bond.peak
+                    """)) {
+                q.setString(1, a.subject().toString());
+                q.setInt(2, mark);
+                if (q.executeUpdate() != 1) return Award.cap(Limit.REPEAT);
+            }
+        }
         if (recent(c, a, 60) >= 2) return Award.cap(Limit.FREQUENCY);
         return switch (a.skill()) {
+            case EVOLUTIONIST -> {
+                String path = a.details().fact();
+                if (path.isEmpty() || !a.root().equals("evolve/" + a.subject() + "/" + path)) yield Award.cap(Limit.REPEAT);
+                String match = " FROM pokemon_action a JOIN pokemon_detail d USING(root)"
+                        + " WHERE a.player=? AND a.skill='evolutionist' AND d.fact=? AND a.xp>0";
+                if (count(c, "SELECT count(*)" + match + " AND a.day=?", player, path, day) >= 3)
+                    yield Award.cap(Limit.SPECIES);
+                yield Award.pay(count(c, "SELECT count(*)" + match, player, path) == 0 ? 36 : 24);
+            }
+            case POKEANGLER -> {
+                if (!a.root().equals("fish/" + a.subject())) yield Award.cap(Limit.REPEAT);
+                int n = count(c, """
+                        SELECT count(*) FROM pokemon_action
+                        WHERE player=? AND skill='pokeangler' AND species=? AND day=? AND xp>0
+                        """, player, a.species(), day);
+                yield n >= 5 ? Award.cap(Limit.SPECIES) : Award.pay(n < 3 ? 10 : 5);
+            }
+            case BOND -> {
+                if (a.root().startsWith("friend/")) yield Award.pay(18);
+                if (!a.root().equals("duo/" + player + "/" + a.subject() + "/" + day)
+                        || count(c, """
+                            SELECT count(DISTINCT a.species) FROM pokemon_action a JOIN pokemon_detail d USING(root)
+                            WHERE a.player=? AND a.skill='trainer' AND a.day=? AND a.xp>0 AND d.partner=?
+                            """, player, day, a.subject().toString()) < 2) yield Award.cap(Limit.REPEAT);
+                int completed = count(c, """
+                        SELECT count(*) FROM pokemon_action
+                        WHERE player=? AND skill='bond' AND root LIKE 'duo/%' AND day=? AND xp>0
+                        """, player, day);
+                yield completed >= 3 ? Award.cap(Limit.DAY) : Award.pay(30);
+            }
             case HUNTER -> {
                 int repeats = count(c, """
                         SELECT count(*) FROM pokemon_action
@@ -318,8 +403,8 @@ public final class PokemonLedger implements AutoCloseable {
                 WHERE player=? AND skill='researcher' AND species=? AND biome=? AND (week=? OR day=?) AND xp>0
                 """, player, a.species(), a.biome(), week, day);
         int revisits = count(c, """
-                SELECT count(*) FROM pokemon_action
-                WHERE player=? AND skill='researcher' AND day=? AND xp=6
+                SELECT count(*) FROM pokemon_action LEFT JOIN pokemon_detail USING(root)
+                WHERE player=? AND skill='researcher' AND day=? AND xp>0 AND coalesce(base,xp)=6
                 """, player, day);
         return current == 0 && revisits < 10 ? 6 : 0;
     }
@@ -388,6 +473,16 @@ public final class PokemonLedger implements AutoCloseable {
                             )
                             """);
                     statement.execute("CREATE INDEX IF NOT EXISTS pokemon_effect_quota ON pokemon_effect(player,effect,stamp)");
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS pokemon_detail(
+                      root TEXT PRIMARY KEY REFERENCES pokemon_action(root), variant TEXT NOT NULL,
+                      fact TEXT NOT NULL, partner TEXT NOT NULL, base INTEGER NOT NULL)
+                    """);
+            statement.execute("CREATE TABLE IF NOT EXISTS pokemon_bond(subject TEXT PRIMARY KEY, peak INTEGER NOT NULL)");
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS pokemon_fossil(
+                      subject TEXT PRIMARY KEY, player TEXT NOT NULL, species TEXT NOT NULL, UNIQUE(player,species))
+                    """);
             if (publicTestPlayers || !testPlayers.isEmpty()) TestKeyLedger.initialize(statement);
             statement.execute("COMMIT");
         } catch (SQLException failure) {

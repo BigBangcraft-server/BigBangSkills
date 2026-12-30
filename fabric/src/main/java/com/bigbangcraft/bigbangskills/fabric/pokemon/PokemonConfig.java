@@ -7,7 +7,9 @@ import java.util.Locale;
 import java.util.Properties;
 
 record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer,
-                     boolean researcher, boolean clues, boolean compareIvs, boolean trainerCredit, boolean fieldRoute, boolean camp, boolean pulse, boolean activeContext, boolean testKeys, boolean pack, boolean hatchCredit) {
+                     boolean researcher, boolean clues, boolean compareIvs, boolean trainerCredit, boolean fieldRoute, boolean camp, boolean pulse, boolean activeContext, boolean testKeys, boolean pack, boolean hatchCredit,
+                     Mode evolutionist, Mode pokeangler, Mode bond, boolean fossils, boolean fishing,
+                     boolean snacks, boolean battleCapture, boolean restoreWild) {
     enum Mode {
         OFF("desligado"), OBSERVE("observação"), ACTIVE("piloto");
         final String label;
@@ -15,7 +17,25 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
     }
 
     boolean skillEnabled(PokemonSkill skill) {
+        return modeFor(skill) != Mode.OFF;
+    }
+
+    Mode modeFor(PokemonSkill skill) {
+        Mode requested = switch (skill) {
+            case EVOLUTIONIST -> evolutionist;
+            case POKEANGLER -> pokeangler;
+            case BOND -> bond;
+            default -> legacy(skill) ? mode : Mode.OFF;
+        };
+        if (requested == Mode.OFF || mode == Mode.OFF) return Mode.OFF;
+        if (!activeContext || mode == Mode.OBSERVE || skill == PokemonSkill.TRAINER && !trainerCredit
+                || skill == PokemonSkill.BREEDER && !hatchCredit) return Mode.OBSERVE;
+        return requested;
+    }
+
+    private boolean legacy(PokemonSkill skill) {
         return switch (skill) {
+            case EVOLUTIONIST, POKEANGLER, BOND -> throw new IllegalArgumentException(skill.id);
             case HUNTER -> hunter;
             case BREEDER -> breeder;
             case TRAINER -> trainer;
@@ -64,10 +84,21 @@ record PokemonConfig(Mode mode, boolean hunter, boolean breeder, boolean trainer
                 || flag(props, "acampamento", false) || flag(props, "field-route", false)
                 || flag(props, "compare-ivs", false) || flag(props, "clues", false)))
             throw new IllegalArgumentException("Experimental effects disabled in pilot");
+        boolean permit = effects && mode == Mode.ACTIVE && !restricted && (!publicBeta || pack);
         return new PokemonConfig(mode, capture, flag(props, "breeder", true), flag(props, "trainer", true),
                 flag(props, "researcher", true), flag(props, "clues", false) && effects, flag(props, "compare-ivs", false) && effects,
                 flag(props, "trainer-credit", false) && effects, flag(props, "field-route", false) && effects,
-                flag(props, "acampamento", false) && effects, pulse, requested ? pack : researchContext, testKeys, pack, pack && hatch);
+                flag(props, "acampamento", false) && effects, pulse, requested ? pack : researchContext, testKeys, pack, pack && hatch,
+                extension(props, "evolutionist", permit), extension(props, "pokeangler", permit),
+                extension(props, "bond", permit), flag(props, "fossils", false) && permit,
+                flag(props, "fishing-encounters", false) && permit, flag(props, "snack-encounters", false) && permit,
+                flag(props, "battle-capture", false) && permit && capture,
+                flag(props, "restore-wild", false) && permit);
+    }
+
+    private static Mode extension(Properties props, String id, boolean permit) {
+        Mode requested = Mode.valueOf(props.getProperty(id, "observe").trim().toUpperCase(Locale.ROOT));
+        return !permit && requested == Mode.ACTIVE ? Mode.OBSERVE : requested;
     }
 
     private static boolean flag(Properties props, String name, boolean fallback) {

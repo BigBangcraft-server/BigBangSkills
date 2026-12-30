@@ -1,0 +1,111 @@
+package com.bigbangcraft.bigbangskills.fabric.pokemon;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static com.bigbangcraft.bigbangskills.fabric.pokemon.PokemonSkill.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ExpansionTest {
+    @TempDir Path dir;
+    private final UUID player = UUID.randomUUID();
+    private final Instant start = Instant.parse("2026-12-21T18:00:00Z");
+
+    private PokemonLedger.Action action(PokemonSkill skill, UUID subject, String fact, String partner, int minute) {
+        String root = switch (skill) {
+            case BOND -> "friend/" + subject + "/" + fact;
+            case POKEANGLER -> "fish/" + subject;
+            case EVOLUTIONIST -> "evolve/" + subject + "/" + fact;
+            case TRAINER -> "battle/" + UUID.randomUUID() + "/" + player;
+            default -> throw new IllegalStateException();
+        };
+        return new PokemonLedger.Action(root, skill, player, subject, skill == TRAINER ? fact : "pack:species",
+                "minecraft:plains", start.plusSeconds(60L * minute), new PokemonLedger.Details("regional", fact, partner));
+    }
+
+    @Test void independentModesRespectContextAndMasterSwitch() throws Exception {
+        var path = dir.resolve("pokemon.properties");
+        Files.writeString(path, "mode=active\nevolutionist=active\nbond=off\nexperimental-capture=true\nbattle-capture=true");
+        var lab = PokemonConfig.load(path, true);
+        assertEquals(PokemonConfig.Mode.ACTIVE, lab.modeFor(EVOLUTIONIST));
+        assertEquals(PokemonConfig.Mode.OBSERVE, lab.modeFor(POKEANGLER));
+        assertFalse(lab.skillEnabled(BOND));
+        assertTrue(lab.battleCapture());
+        var invalid = PokemonConfig.load(path, false);
+        assertEquals(PokemonConfig.Mode.OBSERVE, invalid.modeFor(EVOLUTIONIST));
+        assertFalse(invalid.battleCapture());
+        Files.writeString(path, "mode=observe\nevolutionist=active\nfishing-encounters=true");
+        assertEquals(PokemonConfig.Mode.OBSERVE, PokemonConfig.load(path, true).modeFor(EVOLUTIONIST));
+        assertFalse(PokemonConfig.load(path, true).fishing());
+    }
+
+    @Test void perPathDiscoveryAndGlobalIdentitySurviveRestart() {
+        var db = dir.resolve("discovery.sqlite");
+        var first = action(EVOLUTIONIST, UUID.randomUUID(), "a>b", "", 0);
+        try (var ledger = new PokemonLedger(db)) {
+            assertEquals(36, ledger.submitReceipt(first, 10).join().xp());
+            assertEquals(PokemonLedger.Result.REPLAY, ledger.submit(first).join());
+            assertEquals(24, ledger.submitReceipt(action(EVOLUTIONIST, UUID.randomUUID(), "a>b", "", 1), 10).join().xp());
+        }
+        try (var ledger = new PokemonLedger(db)) {
+            assertEquals(24, ledger.submitReceipt(action(EVOLUTIONIST, UUID.randomUUID(), "a>b", "", 2), 0).join().xp());
+            assertEquals(0, ledger.submitReceipt(action(EVOLUTIONIST, UUID.randomUUID(), "a>b", "", 3), 0).join().xp());
+            assertEquals(36, ledger.submitReceipt(action(EVOLUTIONIST, UUID.randomUUID(), "b>c", "", 4), 0).join().xp());
+            assertEquals(PokemonLedger.Result.REPLAY, ledger.submit(first).join());
+            assertEquals(24, ledger.submitReceipt(action(EVOLUTIONIST, UUID.randomUUID(), "a>b", "", 1440), 0).join().xp());
+        }
+    }
+
+    @Test void fishingIsIndependentOfCaptureAndFossilsDoNotGiveXp() {
+        try (var ledger = new PokemonLedger(dir.resolve("fishing.sqlite"))) {
+            int minute = 0;
+            for (int expected : new int[]{10,10,10,5,5,0}) {
+                var a = action(POKEANGLER, UUID.randomUUID(), "bait", "", minute++);
+                var receipt = ledger.submitReceipt(a, 10).join();
+                assertEquals(expected, receipt.xp());
+                assertNull(receipt.credit());
+                assertEquals(PokemonLedger.Result.REPLAY, ledger.submit(a).join());
+            }
+            var fossil = UUID.randomUUID();
+            assertTrue(ledger.fossil(player, fossil, "a").join());
+            assertFalse(ledger.fossil(player, UUID.randomUUID(), "a").join());
+            assertFalse(ledger.fossil(UUID.randomUUID(), fossil, "a").join());
+            var view = ledger.view(player).join();
+            assertEquals(40, view.xp().get(POKEANGLER));
+            assertEquals(0, view.xp().get(HUNTER));
+            assertEquals(0, view.xp().get(RESEARCHER));
+        }
+    }
+
+    @Test void aJumpConsumesLowerMilestonesAndCappedPeaksRemainConsumed() {
+        var db = dir.resolve("bond.sqlite");
+        UUID partner = UUID.randomUUID(), second = UUID.randomUUID();
+        try (var ledger = new PokemonLedger(db)) {
+            assertEquals(18, ledger.submitReceipt(action(BOND, partner, "75", "", 0), 10).join().xp());
+            assertEquals(18, ledger.submitReceipt(action(BOND, partner, "100", "", 0), 0).join().xp());
+            assertEquals(0, ledger.submitReceipt(action(BOND, second, "75", "", 0), 0).join().xp());
+        }
+        try (var ledger = new PokemonLedger(db)) {
+            assertEquals(0, ledger.submitReceipt(action(BOND, partner, "25", "", 1), 0).join().xp());
+            assertEquals(0, ledger.submitReceipt(action(BOND, second, "50", "", 1), 0).join().xp());
+            assertEquals(36, ledger.view(player).join().xp().get(BOND));
+        }
+    }
+
+    @Test void duoRequiresDistinctOpponentSpeciesAndChosenParticipant() {
+        var partner = UUID.randomUUID();
+        try (var ledger = new PokemonLedger(dir.resolve("duo.sqlite"))) {
+            ledger.submit(action(TRAINER, UUID.randomUUID(), "a", partner.toString(), 0)).join();
+            ledger.submit(action(TRAINER, UUID.randomUUID(), "a", partner.toString(), 1)).join();
+            ledger.submit(action(TRAINER, UUID.randomUUID(), "b", "", 2)).join();
+            assertEquals(0, ledger.duo(player, partner, "p", start.plusSeconds(120)).join().xp());
+            ledger.submit(action(TRAINER, UUID.randomUUID(), "b", partner.toString(), 3)).join();
+            assertEquals(30, ledger.duo(player, partner, "p", start.plusSeconds(180)).join().xp());
+            assertEquals(0, ledger.duo(player, partner, "p", start.plusSeconds(240)).join().xp());
+            assertEquals(0, ledger.duo(player, partner, "p", start.plusSeconds(86400)).join().xp());
+        }
+    }
+}

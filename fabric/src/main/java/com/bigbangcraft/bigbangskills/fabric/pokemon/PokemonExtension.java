@@ -216,9 +216,12 @@ public final class PokemonExtension {
                 int xp = rows.xp().getOrDefault(skill, 0);
                 int level = PokemonSkill.level(xp);
                 String status = !current.skillEnabled(skill) ? "Desativada"
-                        : !field || skill == PokemonSkill.BREEDER && !current.hatchCredit() || skill == PokemonSkill.TRAINER && !current.trainerCredit()
+                        : !field || current.modeFor(skill) != PokemonConfig.Mode.ACTIVE
                         ? "Somente observação" : "Piloto";
                 String resource = switch (skill) {
+                    case EVOLUTIONIST -> "Linhagens e requisitos · /skills pokemon evolutionist guia <1-6>";
+                    case POKEANGLER -> "Diário de pesca, iscas e biomas · /skills pokemon pokeangler";
+                    case BOND -> "Defina o parceiro · /skills pokemon bond dupla <1-6>";
                     case HUNTER -> !current.pulse() || !field || !current.hunter() ? "Pulso indisponível."
                             : "Pulso · Nv. 10 · Recarga de 8 min. Duas tentativas, três no nível 30. /skills pokemon hunter pulso";
                     case TRAINER -> !current.camp() || !field || !current.trainer() ? "Acampamento indisponível."
@@ -282,14 +285,14 @@ public final class PokemonExtension {
                 int next = level == 50 ? 0 : PokemonSkill.threshold(level + 1) - xp;
                 String state = !current.skillEnabled(skill) ? " · desativada"
                         : !field
-                            || skill == PokemonSkill.BREEDER && !current.hatchCredit() || skill == PokemonSkill.TRAINER && !current.trainerCredit() ? " · somente observação" : "";
+                            || current.modeFor(skill) != PokemonConfig.Mode.ACTIVE ? " · somente observação" : "";
                 player.sendSystemMessage(line(skill.label + " · nível " + level
                         + " · " + xp + " XP" + (level == 50 ? " · nível máximo" : " · faltam " + next + " XP") + state));
             }
             if (selected != null) {
                 player.sendSystemMessage(line(selected.guide()));
                 player.sendSystemMessage(line("Por habilidade, até 2 ações com XP em 60 s e 720 XP ao dia."));
-                if (selected != PokemonSkill.BREEDER)
+                if (selected != PokemonSkill.BREEDER && !selected.expansion())
                     player.sendSystemMessage(line("Todas as espécies e variantes · exige encontro de origem confirmada."));
                 String result = adapter.lastResult(player, selected);
                 if (!result.isEmpty()) player.sendSystemMessage(line("Última ação · " + result));

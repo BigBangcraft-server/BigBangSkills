@@ -7,7 +7,10 @@ enum PokemonSkill {
     HUNTER("hunter", "Caçador Pokémon"),
     BREEDER("breeder", "Criador"),
     TRAINER("trainer", "Treinador"),
-    RESEARCHER("researcher", "Pesquisador");
+    RESEARCHER("researcher", "Pesquisador"),
+    EVOLUTIONIST("evolutionist", "Evolucionista"),
+    POKEANGLER("pokeangler", "Pescador Pokémon"),
+    BOND("bond", "Companheirismo");
 
     // This list only limits the original catch-rate effect. XP uses the live registry.
     static final java.util.Set<String> PULSE_TARGETS = java.util.Set.of("cobblemon:weedle", "cobblemon:caterpie",
@@ -15,8 +18,15 @@ enum PokemonSkill {
             "cobblemon:magikarp", "cobblemon:sentret", "cobblemon:hoothoot", "cobblemon:starly",
             "cobblemon:patrat", "cobblemon:pidove", "cobblemon:bidoof", "cobblemon:wurmple");
 
+    boolean expansion() {
+        return this == EVOLUTIONIST || this == POKEANGLER || this == BOND;
+    }
+
     String guide() {
         return switch (this) {
+            case EVOLUTIONIST -> "Evolução permanente própria · 24 XP e mais 12 na descoberta. Até 3 por caminho ao dia.";
+            case POKEANGLER -> "Pesque um Pokémon com a Poké Rod. Por espécie ao dia, 3 encontros de 10 XP e 2 de 5 XP.";
+            case BOND -> "Marcos de amizade · 18 XP. Escolha um parceiro e vença duas espécies com ele para ganhar 30 XP.";
             case TRAINER -> "Vença um selvagem sozinho usando um golpe. O alvo precisa ter ao menos 60% do nível do seu participante mais forte. Até 3 por espécie em 30 min.";
             case HUNTER -> "Capture qualquer espécie selvagem em campo permitido. Por espécie e por dia, as 3 primeiras capturas dão 12 XP e as 2 seguintes dão 6 XP.";
             case RESEARCHER -> "Escaneie qualquer espécie selvagem visível a até 32 blocos. A primeira ficha vale 18 XP. Procure novos habitats ou revisite na semana seguinte.";
