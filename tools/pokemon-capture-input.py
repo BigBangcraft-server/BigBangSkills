@@ -22,7 +22,7 @@ def controlled_input(client, xvfb, lab, game, xenv, verify, *, key=None, button=
     assert client.poll() is None and path.joinpath("cwd").readlink() == game
     assert game.parent == lab
     tree = sp.check_output(["xwininfo", "-display", display, "-root", "-tree"], env=xenv, text=True, timeout=5)
-    windows = re.findall(r'^\s*(0x[0-9a-f]+) "Minecraft[^"]*"', tree, re.M)
+    windows = re.findall(r'^\s*(0x[0-9a-f]+) "(?:Minecraft|BigMonCraft)[^"]*"', tree, re.M)
     assert len(windows) == 1, "Expected one Minecraft window in private display"
     window = int(windows[0], 16)
     x11 = C.CDLL("libX11.so.6")
