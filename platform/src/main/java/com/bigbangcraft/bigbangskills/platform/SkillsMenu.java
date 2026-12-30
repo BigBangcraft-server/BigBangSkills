@@ -32,7 +32,8 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                          SkillConfig config, SkillFormulaConfig formulas, AbilityService abilities, AbilityActivation preparation,
                          Consumer<Consumer<List<Track>>> pokemon, Presentation presentation) {
     public record Presentation(MenuType<?> type, BiFunction<MenuProvider, CompoundTag, MenuProvider> wrap) {}
-    public record Track(String id, String label, String status, String guide, String resource, boolean keys, int level, int xp, int floor, Integer next) {}
+    public record Journal(List<String> summary, List<String> entries, boolean more) {}
+    public record Track(String id, String label, String status, String guide, String resource, boolean keys, int level, int xp, int floor, Integer next, java.util.function.BiConsumer<Integer, Consumer<Journal>> journal) {}
 
     private static final String[] ORDER = {
             "mining", "woodcutting", "excavation", "herbalism", "fishing", "taming", "acrobatics",
@@ -264,13 +265,16 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
         var loading = loading(this::home);
         pokemon.accept(rows -> {
             if (!loading.current()) return;
-            var page = new Page("Pokémon · Beta", this::home);
+            var page = new Page("Habilidades Pokémon", this::home);
             if (rows.isEmpty()) page.button(22, Items.GRAY_DYE, GRAY, "Tentar novamente", this::tracks,
                     "Consulta indisponível. A extensão pode estar desligada.");
             else if (rows.getFirst().keys()) page.button(4, Items.TRIPWIRE_HOOK, GOLD, "Chaves de teste", () -> command("skills pokemon chaves"), "Consultar no chat");
             for (int i = 0; i < rows.size(); i++) {
                 var track = rows.get(i);
                 var icon = switch (track.id()) {
+                    case "evolutionist" -> Items.AMETHYST_SHARD;
+                    case "pokeangler" -> Items.FISHING_ROD;
+                    case "bond" -> Items.HEART_OF_THE_SEA;
                     case "hunter" -> Items.COMPASS;
                     case "breeder" -> Items.EGG;
                     case "trainer" -> Items.TARGET;
@@ -280,18 +284,50 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                         track.next() == null ? null : BigDecimal.valueOf(track.next())));
                 lines.add(0, track.status());
                 String title = track.label() + " · Nv. " + track.level();
-                page.button(19 + 2 * i, icon, LIGHT_PURPLE, title, () -> {
-                    var detail = new Page(track.label(), this::tracks);
-                    detail.info(4, icon, LIGHT_PURPLE, title, lines.toArray(String[]::new));
-                    detail.info(20, Items.BOOK, AQUA, "Regras do piloto", track.guide(),
-                            track.status().equals("Piloto") ? "Sujeito aos limites do servidor." : "Sem ganho de XP nesta situação.");
-                    detail.info(22, Items.SPYGLASS, AQUA, "Recursos", track.resource());
-                    detail.button(24, Items.PAPER, GOLD, "Ficha no chat", () -> command("skills pokemon " + track.id()),
-                            "Consulte condições, limites e recursos da trilha.");
-                    detail.show();
-                }, lines.toArray(String[]::new));
+                int slot = 10 + i / 4 * 9 + i % 4 * 2;
+                page.button(slot, icon, LIGHT_PURPLE, title, () -> track(track, icon, lines, 1), lines.toArray(String[]::new));
             }
             page.show();
+        });
+    }
+
+    private void track(Track track, Item icon, List<String> lines, int pageNumber) {
+        var loading = loading(this::tracks);
+        track.journal().accept(pageNumber, journal -> {
+            if (!loading.current()) return;
+            var detail = new Page(track.label() + " · " + pageNumber, this::tracks);
+            String base = "skills pokemon " + track.id();
+            detail.info(4, icon, LIGHT_PURPLE, track.label() + " · Nv. " + track.level(), lines.toArray(String[]::new));
+            detail.info(10, Items.BOOK, AQUA, "Como ganhar XP", track.guide(),
+                    "Até 2 ações por minuto e 720 XP ao dia.");
+            detail.info(12, Items.SPYGLASS, AQUA, "Recursos", track.resource());
+            detail.info(14, Items.CLOCK, GOLD, "Progresso e recargas", journal.summary().toArray(String[]::new));
+            detail.button(16, Items.PAPER, GOLD, "Ficha no chat", () -> command(base), "Regras, limites e recursos");
+            if (journal.entries().isEmpty()) detail.info(22, Items.MAP, GRAY, "Ainda sem registros");
+            for (int i = 0; i < journal.entries().size(); i++) {
+                detail.info(19 + i, Items.WRITABLE_BOOK, AQUA, "Diário · " + ((pageNumber - 1) * 7 + i + 1),
+                        journal.entries().get(i));
+            }
+            if (track.status().equals("Piloto")) {
+                switch (track.id()) {
+                    case "hunter" -> detail.button(31, Items.REDSTONE, GREEN, "Ativar Pulso", () -> command(base + " pulso"), track.resource());
+                    case "trainer", "bond", "evolutionist" -> {
+                        var verb = switch (track.id()) {
+                            case "bond" -> "dupla";
+                            case "trainer" -> "acampar";
+                            default -> "guia";
+                        };
+                        for (int i = 1; i <= 6; i++) {
+                            int which = i;
+                            detail.button(27 + i, Items.NAME_TAG, GREEN, verb + " · " + i,
+                                    () -> command(base + " " + verb + " " + which), track.resource());
+                        }
+                    }
+                }
+            }
+            if (pageNumber > 1) detail.button(38, Items.ARROW, AQUA, "Anterior", () -> track(track, icon, lines, pageNumber - 1));
+            if (journal.more()) detail.button(42, Items.ARROW, AQUA, "Próxima", () -> track(track, icon, lines, pageNumber + 1));
+            detail.show();
         });
     }
 

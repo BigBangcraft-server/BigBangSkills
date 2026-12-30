@@ -135,6 +135,10 @@ public final class PokemonExtension {
         var pokemon = Commands.literal("pokemon").executes(c -> show(c.getSource(), null));
         for (var skill : PokemonSkill.values()) {
             var command = Commands.literal(skill.id).executes(c -> show(c.getSource(), skill));
+            command.then(Commands.literal("diario").executes(c -> journal(c.getSource().getPlayerOrException(), skill, 1))
+                    .then(Commands.argument("pagina", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+                            .executes(c -> journal(c.getSource().getPlayerOrException(), skill,
+                                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "pagina")))));
             if (skill == PokemonSkill.BOND || skill == PokemonSkill.EVOLUTIONIST) {
                 command.then(Commands.literal(skill == PokemonSkill.BOND ? "dupla" : "guia")
                         .then(Commands.argument("espaco", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 6))
@@ -204,6 +208,38 @@ public final class PokemonExtension {
         return 1;
     }
 
+    private int journal(ServerPlayer player, PokemonSkill skill, int page) {
+        loadJournal(player, skill, page, rows -> {
+            player.sendSystemMessage(line(skill.label + " · Diário · " + page));
+            rows.summary().forEach(text -> player.sendSystemMessage(line(text)));
+            rows.entries().forEach(text -> player.sendSystemMessage(line(text)));
+            if (rows.entries().isEmpty()) player.sendSystemMessage(line("Sem registros nesta página."));
+            if (rows.more()) player.sendSystemMessage(line("Próxima página · /skills pokemon " + skill.id + " diario " + (page + 1)));
+        });
+        return 1;
+    }
+
+    private void loadJournal(ServerPlayer player, PokemonSkill skill, int page,
+                             Consumer<com.bigbangcraft.bigbangskills.platform.SkillsMenu.Journal> reply) {
+        var store = ledger;
+        var server = player.getServer();
+        if (store == null || server == null || !ClassicGate.access().admits(player.getUUID())) return;
+        store.journal(player.getUUID(), skill, page, java.time.Instant.now()).whenComplete((rows, error) ->
+                server.execute(() -> {
+                    if (ledger != store || server.getPlayerList().getPlayer(player.getUUID()) != player
+                            || !ClassicGate.access().admits(player.getUUID())) return;
+                    if (error != null) {
+                        reply.accept(new com.bigbangcraft.bigbangskills.platform.SkillsMenu.Journal(
+                                List.of("Diário indisponível no momento."), List.of(), false));
+                        return;
+                    }
+                    var status = new java.util.ArrayList<>(rows.summary());
+                    String last = adapter.lastResult(player, skill);
+                    if (!last.isEmpty()) status.add("Última ação · " + last);
+                    reply.accept(new com.bigbangcraft.bigbangskills.platform.SkillsMenu.Journal(status, rows.entries(), rows.more()));
+                }));
+    }
+
     /** Read-only snapshot. Never initialize or mutate the adapter from a menu. */
     public void menu(ServerPlayer player, Consumer<List<Track>> reply) {
         var current = config;
@@ -243,7 +279,8 @@ public final class PokemonExtension {
                 };
                 return new Track(skill.id, skill.label, status, skill.guide(), resource, current.testKeys(),
                         level, xp, PokemonSkill.threshold(level),
-                        level == 50 ? null : PokemonSkill.threshold(level + 1));
+                        level == 50 ? null : PokemonSkill.threshold(level + 1),
+                        (page, callback) -> loadJournal(player, skill, page, callback));
             }).toList());
         }));
     }
@@ -304,15 +341,14 @@ public final class PokemonExtension {
                 player.sendSystemMessage(line("Por habilidade, até 2 ações com XP em 60 s e 720 XP ao dia."));
                 if (selected != PokemonSkill.BREEDER && !selected.expansion())
                     player.sendSystemMessage(line("Todas as espécies e variantes · exige encontro de origem confirmada."));
-                String result = adapter.lastResult(player, selected);
-                if (!result.isEmpty()) player.sendSystemMessage(line("Última ação · " + result));
                 if (current.testKeys() && (selected == PokemonSkill.TRAINER || selected == PokemonSkill.RESEARCHER))
                     player.sendSystemMessage(line("Até 1 marca por minuto. 7 marcas dão uma chave virtual de teste, sem resgate."));
             }
+            if (selected != null) journal(player, selected, 1);
             if (selected == PokemonSkill.RESEARCHER && current.clues()) {
                 player.sendSystemMessage(line(rows.habitats().isEmpty()
                         ? "Atlas · registre uma observação válida para consultar seus habitats."
-                        : "Atlas · habitats das fichas confirmadas: " + String.join(", ", rows.habitats())));
+                        : "Atlas · habitats das fichas confirmadas: " + String.join(", ", rows.habitats().stream().limit(6).toList())));
             }
         }));
         return 1;

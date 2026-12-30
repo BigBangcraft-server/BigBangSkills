@@ -43,7 +43,7 @@ public final class PokemonLedger implements AutoCloseable {
         static Award cap(Limit limit) { return new Award(0, limit); }
     }
     record View(Map<PokemonSkill, Integer> xp, List<String> habitats, int teste1, int teste2, int marks) {}
-    private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
+    static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
     private final String url;
     private final ThreadPoolExecutor writer = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(256), task -> {
@@ -157,6 +157,10 @@ public final class PokemonLedger implements AutoCloseable {
             }
             return Rankings.Board.byXp(scores);
         });
+    }
+
+    CompletableFuture<PokemonJournal> journal(UUID player, PokemonSkill skill, int page, Instant now) {
+        return execute(c -> PokemonJournal.read(c, player, skill, page, now));
     }
 
     CompletableFuture<View> view(UUID player) {
