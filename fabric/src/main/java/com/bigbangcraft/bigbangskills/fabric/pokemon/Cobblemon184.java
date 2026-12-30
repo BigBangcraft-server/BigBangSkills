@@ -142,7 +142,8 @@ public final class Cobblemon184 implements PokemonUi {
             optional("POKEMON_SCANNED", CobblemonEvents.POKEMON_SCANNED, this::scan);
             if (config.restoreWild()) {
                 optional("POKEMON_ENTITY_SAVE", CobblemonEvents.POKEMON_ENTITY_SAVE, this::saveWild);
-                optional("POKEMON_ENTITY_LOAD", CobblemonEvents.POKEMON_ENTITY_LOAD, this::loadWild);
+                subscriptions.add(CobblemonEvents.POKEMON_ENTITY_LOAD.subscribe(
+                        (Consumer<com.cobblemon.mod.common.api.events.entity.PokemonEntityLoadEvent>) this::readOrigin));
             }
             if (config.hunter()) {
                 listen(CobblemonEvents.THROWN_POKEBALL_HIT, this::hit);
@@ -201,6 +202,7 @@ public final class Cobblemon184 implements PokemonUi {
 
     private static final String ORIGIN = "bigbangskills:field";
     private static final String SOURCE = "bigbangskills:source";
+    private final OriginInbox<PokemonEntity> loading = new OriginInbox<>();
 
     private void saveWild(com.cobblemon.mod.common.api.events.entity.PokemonEntitySaveEvent event) {
         var entity = event.getPokemonEntity();
@@ -219,25 +221,38 @@ public final class Cobblemon184 implements PokemonUi {
                 });
     }
 
-    private void loadWild(com.cobblemon.mod.common.api.events.entity.PokemonEntityLoadEvent event) {
-        var entity = event.getPokemonEntity();
-        if (event.isCanceled() || !event.getNbt().hasUUID(ORIGIN) || !config.activeContext()
-                || !validWild(entity.getPokemon()) || entity.level().dimension() != Level.OVERWORLD) return;
-        String source = event.getNbt().getString(SOURCE);
-        if (!config.restores(source)) return;
-        var id = event.getNbt().getUUID(ORIGIN);
-        if (!id.equals(entity.getPokemon().getUuid())) return;
+    // Cobblemon can decode chunk NBT on a worker before the entity belongs to a level.
+    // Copy only the marker here. All checks against the world and registry stay on the server.
+    private void readOrigin(com.cobblemon.mod.common.api.events.entity.PokemonEntityLoadEvent event) {
+        var nbt = event.getNbt();
+        if (event.isCanceled() || !nbt.hasUUID(ORIGIN)) return;
+        var source = nbt.getString(SOURCE);
+        if (config.restores(source)) loading.record(event.getPokemonEntity(), nbt.getUUID(ORIGIN), source);
+    }
+
+    @Override public void entityLoaded(net.minecraft.world.entity.Entity added) {
+        if (disabled || !config.restoreWild() || !(added instanceof PokemonEntity entity)) return;
+        var marker = loading.take(entity);
+        if (marker != null) endOfTick.add(() -> guard("POKEMON_ENTITY_LOAD", () -> loadWild(entity, marker)));
+    }
+
+    private void loadWild(PokemonEntity entity, OriginInbox.Marker marker) {
+        var id = marker.pokemon();
+        if (!config.activeContext() || !entity.isAlive() || entity.getServer() != server
+                || entity.level().dimension() != Level.OVERWORLD || !validWild(entity.getPokemon())
+                || !id.equals(entity.getPokemon().getUuid()) || !ClassicGate.allows(entity)
+                || !activities.outsideEvents(entity)) return;
         String species = species(entity.getPokemon());
         UUID entityId = entity.getUUID();
         ledger.restore(entityId, id, species).whenComplete((biome, error) -> server.execute(() -> {
             if (error != null) { LOG.warn("Restauração de encontro recusada", error); return; }
-            if (disabled || biome == null || event.isCanceled() || !entityId.equals(entity.getUUID())
+            if (disabled || biome == null || !entity.isAlive() || !entityId.equals(entity.getUUID())
                     || !id.equals(entity.getPokemon().getUuid()) || !species.equals(species(entity.getPokemon()))
                     || !(entity.level() instanceof net.minecraft.server.level.ServerLevel level)
                     || level.getEntity(entityId) != entity || !validWild(entity.getPokemon())
                     || !ClassicGate.allows(entity) || !activities.outsideEvents(entity)) return;
             natural.putIfAbsent(entity, encounter(entity.getPokemon(), biome));
-            restorable.put(entity, source);
+            restorable.put(entity, marker.source());
         }));
     }
 
@@ -1340,6 +1355,7 @@ public final class Cobblemon184 implements PokemonUi {
         eggs.clear();
         hatched.clear();
         natural.clear();
+        loading.close();
         restorable.clear();
         scheduled.clear();
         reloadData();

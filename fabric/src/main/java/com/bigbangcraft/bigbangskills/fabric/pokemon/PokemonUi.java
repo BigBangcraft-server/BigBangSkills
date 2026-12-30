@@ -12,6 +12,7 @@ interface PokemonUi extends AutoCloseable {
     boolean fieldAvailable(ServerPlayer player);
     default void reloadData() {}
     default String lastResult(ServerPlayer player, PokemonSkill skill) { return ""; }
+    void entityLoaded(net.minecraft.world.entity.Entity entity);
     void tick();
     List<String> context(ServerPlayer player);
     int compare(ServerPlayer player, int first, int second, int stat);

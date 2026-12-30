@@ -60,6 +60,9 @@ public final class PokemonExtension {
             net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
                 if (adapter != null) adapter.tick();
             });
+            net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+                if (adapter != null && level.getServer().isSameThread()) adapter.entityLoaded(entity);
+            });
             ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
                 if (success && adapter != null) adapter.reloadData();
             });
