@@ -12,7 +12,7 @@ def throw_ball(client, xvfb, lab, game, xenv, verify, hold=0.15):
 
 
 def controlled_input(client, xvfb, lab, game, xenv, verify, *, key=None, button=None,
-                     position=None, screenshot=None, hold=0.15):
+                     position=None, screenshot=None, hold=0.15, right_shift=False):
     display = xenv["DISPLAY"]
     verify(display, xvfb, display, xenv)
     path = Path("/proc") / str(client.pid)
@@ -46,6 +46,7 @@ def controlled_input(client, xvfb, lab, game, xenv, verify, *, key=None, button=
         else:
             os.environ["XAUTHORITY"] = old_authority
     assert d
+    shift = None
     try:
         x11.XSetInputFocus(d, window, 2, 0)
         x11.XFlush(d)
@@ -65,6 +66,14 @@ def controlled_input(client, xvfb, lab, game, xenv, verify, *, key=None, button=
                 else:
                     os.environ["XAUTHORITY"] = old_authority
             return
+        if right_shift:
+            # Raid Dens only exposes its overlay buttons while the cursor key is held.
+            assert position is not None and key is None
+            shift = x11.XKeysymToKeycode(d, 0xFFE2)  # XK_Shift_R
+            assert shift
+            xtest.XTestFakeKeyEvent(d, shift, 1, 0)
+            x11.XFlush(d)
+            time.sleep(.4)
         if position is not None:
             x, y = position
             assert 0 <= x < 960 and 0 <= y < 640
@@ -87,4 +96,7 @@ def controlled_input(client, xvfb, lab, game, xenv, verify, *, key=None, button=
             xtest.XTestFakeButtonEvent(d, button, 0, 0)
             x11.XFlush(d)
     finally:
+        if shift:
+            xtest.XTestFakeKeyEvent(d, shift, 0, 0)
+            x11.XFlush(d)
         x11.XCloseDisplay(d)
