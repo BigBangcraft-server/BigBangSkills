@@ -37,6 +37,7 @@ final class ActivityContexts {
     private final boolean pack;
     private final Set<String> warned = new java.util.HashSet<>();
     private InstanceActivity instances;
+    private CobbleEventsBoundary cobbleEvents;
 
     private interface Probe {
         ActivityProbe.Result check(ServerPlayer player, Object battle);
@@ -75,8 +76,12 @@ final class ActivityContexts {
             // A field permit always requires current player, area and session checks.
             boolean allowed = wild == null ? ClassicGate.allows(player) : ClassicGate.allowsWildParticipant(player, wild);
             results.add(new ActivityProbe.Result("BigMon", allowed ? ActivityProbe.State.CLEAR : UNKNOWN, "gate clássico"));
-            results.add(ActivityProbe.verdict("bigbangeventos", "sessões, inclusive CobbleEvents", true,
+            results.add(ActivityProbe.verdict("bigbangeventos", "sessões e áreas", true,
                     () -> eventActive(player)));
+            if (installed.containsKey("bigbangcobbleevents")) {
+                results.add(ActivityProbe.verdict("bigbangcobbleevents", "inscritos e pontos da ocorrência", true,
+                        () -> worldEventActive(player)));
+            }
             String tower = "battle.tower.battle.BattleTowerManager";
             results.add(ActivityProbe.verdict("tower", "sessão e chefe", true,
                     () -> call(tower, "hasActiveSession", new Class<?>[]{UUID.class}, player.getUUID()),
@@ -204,8 +209,15 @@ final class ActivityContexts {
     boolean outsideEvents(Entity entity) {
         if (entity.getTags().contains("bigbangcobbleevents_owned")) return false;
         if (!pack) return true;
-        try { return !eventActive(entity); }
+        try { return !eventActive(entity) && !worldEventActive(entity); }
         catch (ReflectiveOperationException | RuntimeException | LinkageError error) { return false; }
+    }
+
+    private boolean worldEventActive(Entity entity) throws ReflectiveOperationException {
+        String version = installed.get("bigbangcobbleevents");
+        if (version == null) return false;
+        if (cobbleEvents == null) cobbleEvents = CobbleEventsBoundary.open(version, loader, Entity.class);
+        return cobbleEvents.blocks(entity.getServer(), entity, entity instanceof ServerPlayer ? entity.getUUID() : null);
     }
 
     private boolean eventActive(Entity entity) throws ReflectiveOperationException {
