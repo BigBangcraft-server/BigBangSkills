@@ -416,7 +416,9 @@ public abstract class SkillScenarios {
                     auditBreak(s, Blocks.STONE);
                     s.xp("mining", "75535");
                     player.setItemInHand(HAND, new ItemStack(Items.IRON_SHOVEL));
-                    auditBreak(s, Blocks.DIRT);
+                    // Same 40 base XP as dirt, without a random 80 XP treasure at level 50.
+                    // The separate Giga Drill scenario checks eligible treasure rolls.
+                    auditBreak(s, Blocks.COARSE_DIRT);
                     s.xp("excavation", "75700");
                     // End the spawn protection period before simulating the landing.
                     for (int i = 0; i < 65; i++) player.tick();
