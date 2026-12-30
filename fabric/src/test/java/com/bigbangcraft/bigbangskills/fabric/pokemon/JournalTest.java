@@ -13,6 +13,21 @@ class JournalTest {
     private final Instant now = Instant.parse("2026-12-30T17:00:00Z");
     private final UUID owner = UUID.randomUUID();
 
+    @Test void firstSpeciesAndFossilUseSingular() {
+        try (var ledger = new PokemonLedger(dir.resolve("singular.sqlite"))) {
+            var target = UUID.randomUUID();
+            ledger.submit(new PokemonLedger.Action("capture/" + target, HUNTER, owner, target,
+                    "pack:first", "pack:forest", now)).join();
+            assertTrue(ledger.journal(owner, HUNTER, 1, now).join().summary().getFirst().endsWith("1 espécie no diário"));
+            ledger.fossil(owner, UUID.randomUUID(), "pack:first").join();
+            assertTrue(ledger.journal(owner, RESEARCHER, 1, now).join().summary()
+                    .contains("Paleontologia · 1 selo · pack:first"));
+            ledger.fossil(owner, UUID.randomUUID(), "pack:second").join();
+            assertTrue(ledger.journal(owner, RESEARCHER, 1, now).join().summary()
+                    .contains("Paleontologia · 2 selos · pack:first, pack:second"));
+        }
+    }
+
     @Test void historyIsPrivateStableAndPaged() {
         var db = dir.resolve("pages.sqlite");
         try (var ledger = new PokemonLedger(db)) {

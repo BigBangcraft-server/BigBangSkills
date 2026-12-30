@@ -33,7 +33,8 @@ record PokemonJournal(List<String> summary, List<String> entries, boolean more) 
             try (var row = q.executeQuery()) {
                 row.next();
                 level = PokemonSkill.level(row.getInt(1));
-                summary.add("Hoje · " + row.getInt(2) + "/720 XP · " + row.getInt(3) + " espécies no diário");
+                summary.add("Hoje · " + row.getInt(2) + "/720 XP · " + row.getInt(3)
+                        + (row.getInt(3) == 1 ? " espécie" : " espécies") + " no diário");
                 if (level == 50) summary.add("★ Mestre · " + skill.label);
                 else if (row.getInt(2) >= 720) summary.add("Próxima janela à meia-noite de Brasília");
                 else if (row.getInt(5) >= 2)
@@ -88,7 +89,8 @@ record PokemonJournal(List<String> summary, List<String> entries, boolean more) 
         }
         if (skill == PokemonSkill.RESEARCHER) {
             var fossils = list(c, "SELECT species FROM pokemon_fossil WHERE player=? ORDER BY species", player);
-            if (!fossils.isEmpty()) summary.add("Paleontologia · " + fossils.size() + " selos · " +
+            if (!fossils.isEmpty()) summary.add("Paleontologia · " + fossils.size()
+                    + (fossils.size() == 1 ? " selo · " : " selos · ") +
                     String.join(", ", fossils.stream().limit(3).toList()));
         }
         if (skill == PokemonSkill.HUNTER || skill == PokemonSkill.BREEDER || skill == PokemonSkill.POKEANGLER
