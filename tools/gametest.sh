@@ -73,6 +73,7 @@ expected = {
     "repair", "teleport", "cooldownload", "readystrike", "miningspeed", "fortune", "fallroute", "mixedaxe",
     "closeranking", "arrowflight", "sessionboundary", "seeds", "pets", "terrain", "splitrecovery", "spears", "reloadgameplay",
 }
+if lab.parts[0] == "fabric": expected.add("fieldjourney")
 found = {case.get("name", "").lower().split(".")[-1] for case in cases}
 if not expected <= found or any(len(case) for case in cases):
     sys.exit("Relatório de GameTests incompleto ou com falhas")

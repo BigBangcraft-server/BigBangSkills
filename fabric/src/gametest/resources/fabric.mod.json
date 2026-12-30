@@ -5,7 +5,7 @@
   "environment": "server",
   "entrypoints": {
     "main": ["com.bigbangcraft.bigbangskills.fabric.LabWeapons"],
-    "fabric-gametest": ["com.bigbangcraft.bigbangskills.fabric.SkillsGameTest"]
+    "fabric-gametest": ["com.bigbangcraft.bigbangskills.fabric.SkillsGameTest", "com.bigbangcraft.bigbangskills.fabric.pokemon.FieldGameTest"]
   },
   "depends": { "bigbangskills": "*" }
 }
