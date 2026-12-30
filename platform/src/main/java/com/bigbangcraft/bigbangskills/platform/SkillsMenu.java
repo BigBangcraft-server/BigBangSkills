@@ -337,6 +337,9 @@ public record SkillsMenu(ServerPlayer player, PlayerProgressService service, Ski
                     }
                 }
             }
+            if (track.status().equals("Piloto"))
+                detail.button(43, Items.GOLD_INGOT, GOLD, "Classificação", () -> command(
+                        (hasCommand("mctop") ? "mctop " : "skills top ") + track.id()));
             if (pageNumber > 1) detail.button(38, Items.ARROW, AQUA, "Anterior", () -> track(track, icon, lines, pageNumber - 1));
             if (journal.more()) detail.button(42, Items.ARROW, AQUA, "Próxima", () -> track(track, icon, lines, pageNumber + 1));
             detail.show();

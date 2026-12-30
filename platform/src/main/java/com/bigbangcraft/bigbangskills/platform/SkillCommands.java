@@ -37,6 +37,21 @@ public final class SkillCommands {
     private final SkillFormulaConfig formulas;
     private final SkillNames names;
     private final AbilityActivation preparation;
+    @FunctionalInterface
+    public interface OtherRanking {
+        boolean show(ServerPlayer viewer, String skill, int page);
+    }
+    private OtherRanking otherRanking;
+
+    public SkillCommands withRanking(OtherRanking other) {
+        this.otherRanking = other;
+        return this;
+    }
+
+    private boolean extended(CommandSourceStack source, SkillId skill, String query, int page) {
+        return skill == null && !general(query) && otherRanking != null && source.getEntity() instanceof ServerPlayer p
+                && otherRanking.show(p, query.toLowerCase(Locale.ROOT), page);
+    }
 
     public SkillCommands(Supplier<PlayerProgressService> progress, Supplier<AbilityService> abilities,
                          SkillRegistry skills, SkillConfig config, SkillFormulaConfig formulas, AbilityActivation preparation) {
@@ -119,6 +134,7 @@ public final class SkillCommands {
                 // Older or absent Leaderboards. Keep the original paginated chat.
             }
         }
+        if (extended(source, skill, query, page)) return 1;
         if (!general(query) && !rankable(source, query, skill)) return 0;
         int requested = page;
         return read(source, data -> RankingChat.top(source, data, skill, requested));
@@ -143,6 +159,7 @@ public final class SkillCommands {
     private int rank(CommandSourceStack source, String input) throws CommandSyntaxException {
         var query = input.strip();
         var skill = names.resolve(query);
+        if (extended(source, skill, query, 0)) return 1;
         if (skill == null && !general(query) && source.hasPermission(2)) {
             var target = source.getServer().getPlayerList().getPlayerByName(query);
             if (target == null || !ClassicGate.access().admits(target.getUUID())) {

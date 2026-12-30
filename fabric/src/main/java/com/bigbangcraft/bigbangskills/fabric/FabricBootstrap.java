@@ -1295,12 +1295,15 @@ public final class FabricBootstrap implements ModInitializer {
             progress.enableRecovery(server.getWorldPath(LevelResource.ROOT).resolve("data/bigbangskills-pending"),
                     serverId() + "|" + config.safeDescription());
             progress.setDatabaseDriver(config.type().name());
+            rankingExclusions = java.util.Set.of();
             if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("bigbangleaderboards")) {
                 try {
-                    progress.setRankingExclusions(RankingView.exclusions(
-                            net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("bigbangleaderboards.json")));
+                    rankingExclusions = RankingView.exclusions(
+                            net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("bigbangleaderboards.json"));
+                    progress.setRankingExclusions(rankingExclusions);
                 } catch (java.io.IOException | RuntimeException invalid) {
                     LOGGER.error("Invalid Leaderboards exclusions. Rankings disabled until restart.");
+                    rankingExclusions = null;
                     progress.disableRankings();
                 }
             }
@@ -1322,6 +1325,7 @@ public final class FabricBootstrap implements ModInitializer {
     }
 
     private com.bigbangcraft.bigbangskills.fabric.pokemon.PokemonExtension pokemonExtension;
+    private java.util.Set<UUID> rankingExclusions;
 
     private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         var skillsCommand = Commands.literal("skills")
@@ -1336,7 +1340,9 @@ public final class FabricBootstrap implements ModInitializer {
         skillsCommand.then(Commands.literal("texto").executes(context -> sendOverview(context.getSource().getPlayerOrException())));
         skillsCommand.then(Commands.literal("ability").then(Commands.argument("skill", StringArgumentType.word()).then(Commands.argument("ability", StringArgumentType.word()).executes(context -> activateAbility(context.getSource().getPlayerOrException(), StringArgumentType.getString(context, "skill"), StringArgumentType.getString(context, "ability"), true)))));
         pokemonExtension.addCommands(skillsCommand);
-        new SkillCommands(() -> progress, () -> abilities, skills, skillConfig, formulas, preparation).register(dispatcher, skillsCommand);
+        new SkillCommands(() -> progress, () -> abilities, skills, skillConfig, formulas, preparation)
+                .withRanking((player, id, page) -> RankingView.pokemonChat(player, id, page, rankingExclusions))
+                .register(dispatcher, skillsCommand);
         dispatcher.register(adminCommands());
     }
 

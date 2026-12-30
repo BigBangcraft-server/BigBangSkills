@@ -40,6 +40,53 @@ public final class RankingView {
         return Collections.unmodifiableMap(labels);
     }
 
+    /** Same access, exclusions, score format and pagination as the optional visual ranking. */
+    static boolean pokemonChat(ServerPlayer viewer, String key, int page, Set<UUID> excluded) {
+        var extension = FabricBootstrap.rankingPokemon();
+        if (extension == null) return false;
+        var labels = new HashMap<String, String>();
+        extension.rankingChoices(labels);
+        if (!labels.containsKey(key)) return false;
+        if (excluded == null || page > 10) {
+            viewer.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    excluded == null ? "Ranking indisponível." : "Consulte as páginas de 1 a 10."));
+            return true;
+        }
+        var server = viewer.server;
+        var access = ClassicGate.access();
+        query(viewer, key, excluded, Math.max(1, page)).whenComplete((rows, error) -> server.execute(() -> {
+            if (server.getPlayerList().getPlayer(viewer.getUUID()) != viewer || ClassicGate.access() != access
+                    || !access.admits(viewer.getUUID()) || extension != FabricBootstrap.rankingPokemon()) return;
+            if (error != null) {
+                viewer.sendSystemMessage(net.minecraft.network.chat.Component.literal("Ranking indisponível."));
+                return;
+            }
+            viewer.sendSystemMessage(net.minecraft.network.chat.Component.literal(labels.get(key)
+                    + (page == 0 ? " · Minha posição" : " · Página " + page)).withStyle(net.minecraft.ChatFormatting.GOLD));
+            if (page == 0 || !rows.containsKey(1)) {
+                viewer.sendSystemMessage(net.minecraft.network.chat.Component.literal(page == 0 && rows.containsKey(0)
+                        ? String.join(" · ", rows.get(0)) : "Sem registros nesta consulta."));
+                previousPage(viewer, page, key);
+                return;
+            }
+            for (int i = 1; i <= 5; i++) if (rows.containsKey(i))
+                viewer.sendSystemMessage(net.minecraft.network.chat.Component.literal(String.join(" · ", rows.get(i))));
+            previousPage(viewer, page, key);
+            if (page < 10 && rows.containsKey(6)) navigate(viewer, key, page + 1, "Próxima");
+        }));
+        return true;
+    }
+
+    private static void previousPage(ServerPlayer viewer, int page, String key) {
+        if (page > 1) navigate(viewer, key, page - 1, "Anterior");
+    }
+
+    private static void navigate(ServerPlayer player, String key, int page, String label) {
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(label).withStyle(style ->
+                style.withColor(net.minecraft.ChatFormatting.AQUA).withClickEvent(new net.minecraft.network.chat.ClickEvent(
+                        net.minecraft.network.chat.ClickEvent.Action.RUN_COMMAND, "/skills top " + key + " " + page))));
+    }
+
     private record Placed(int place, Rankings.Score score) {}
 
     // Filtering cannot change the provider's tie order. Only visit enough pages to fill
