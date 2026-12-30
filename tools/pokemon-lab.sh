@@ -28,6 +28,11 @@ cleanup() {
         for log in "$dir"/*/server.log; do
             [[ -f "$log" && ! -L "$log" && ! -L "${log%/*}" ]] && cp -- "$log" "$evidence/$(basename "${log%/*}").log"
         done
+        for report in "$dir"/*/crash-reports/crash-*.txt; do
+            folder=${report%/*}
+            [[ -f "$report" && ! -L "$report" && ! -L "$folder" && ! -L "${folder%/*}" ]] || continue
+            cp -- "$report" "$evidence/$(basename "${folder%/*}")-$(basename "$report")"
+        done
     done
     if command -v findmnt >/dev/null && command -v lsof >/dev/null && ! lsof -t +D "$lab" >"$evidence/open" 2>"$evidence/lsof.log" \
             && [[ ! -s "$evidence/open" && ! -s "$evidence/lsof.log" ]] \
@@ -38,9 +43,22 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+# Offline helpers can be archived with a literal home placeholder. Expand it only in our copy.
+args=("$@")
+for ((i=3; i+1<${#args[@]}; i++)); do
+    if [[ ${args[i]} == --client-helper ]]; then
+        python3 -B - "${args[i+1]}" "$lab/helper.py" <<'PYTHON'
+from pathlib import Path
+import sys
+src = Path(sys.argv[1]).read_text()
+Path(sys.argv[2]).write_text(src.replace("$HOME/Documents", str(Path.home() / "Documents")))
+PYTHON
+        args[i+1]="$lab/helper.py"
+    fi
+done
 /home/pedro/.local/bin/codex-minecraft -- unshare --user --map-root-user --net bash -ec '
     ip link set lo up
     export TMPDIR="$1"
     shift
     exec python3 -B "$@"
-' -- "$lab" "$script" "$@" 2>&1 | tee "$evidence/run.log"
+' -- "$lab" "$script" "${args[@]}" 2>&1 | tee "$evidence/run.log"
