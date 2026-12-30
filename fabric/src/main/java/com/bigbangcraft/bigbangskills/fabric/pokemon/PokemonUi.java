@@ -6,6 +6,8 @@ import java.util.List;
 interface PokemonUi extends AutoCloseable {
     int route(ServerPlayer player, String species);
     int pulse(ServerPlayer player);
+    int choose(ServerPlayer player, int slot);
+    int guide(ServerPlayer player, int slot);
     int camp(ServerPlayer player, int slot);
     boolean fieldAvailable(ServerPlayer player);
     default void reloadData() {}

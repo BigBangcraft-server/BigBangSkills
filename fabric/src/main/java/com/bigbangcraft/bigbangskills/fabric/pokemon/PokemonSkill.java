@@ -44,6 +44,12 @@ enum PokemonSkill {
         this.label = label;
     }
 
+    static int milestone(int before, int after, int max) {
+        if (before < 0 || max <= 0 || after > max || before >= after) return 0;
+        int quarter = (int) (4L * after / max);
+        return quarter > 4L * before / max ? quarter * 25 : 0;
+    }
+
     static int threshold(int level) {
         return CURVE.totalXpForLevel(level).intValueExact();
     }

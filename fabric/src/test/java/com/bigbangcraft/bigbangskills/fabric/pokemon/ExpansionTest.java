@@ -26,6 +26,15 @@ class ExpansionTest {
                 "minecraft:plains", start.plusSeconds(60L * minute), new PokemonLedger.Details("regional", fact, partner));
     }
 
+    @Test void friendshipCountsOnlyCrossingsAgainstTheConfiguredMaximum() {
+        assertEquals(25, PokemonSkill.milestone(63, 64, 255));
+        assertEquals(75, PokemonSkill.milestone(5, 150, 200));
+        assertEquals(100, PokemonSkill.milestone(199, 200, 200));
+        assertEquals(0, PokemonSkill.milestone(200, 150, 200));
+        assertEquals(0, PokemonSkill.milestone(151, 152, 200));
+        assertEquals(0, PokemonSkill.milestone(0, 1, 0));
+    }
+
     @Test void independentModesRespectContextAndMasterSwitch() throws Exception {
         var path = dir.resolve("pokemon.properties");
         Files.writeString(path, "mode=active\nevolutionist=active\nbond=off\nexperimental-capture=true\nbattle-capture=true");

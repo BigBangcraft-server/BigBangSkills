@@ -45,7 +45,19 @@ import java.util.function.Consumer;
 
 public final class Cobblemon184 implements PokemonUi {
     private static final Logger LOG = LoggerFactory.getLogger(Cobblemon184.class);
-    private record Encounter(UUID pokemon, String species, String biome) {}
+    private record Encounter(UUID pokemon, String species, String biome, PokemonLedger.Details details) {
+        Encounter withFact(String fact, String partner) {
+            return new Encounter(pokemon, species, biome, new PokemonLedger.Details(details.variant(), fact, partner));
+        }
+    }
+    private static Encounter encounter(Pokemon p, String biome) {
+        return new Encounter(p.getUuid(), species(p), biome,
+                new PokemonLedger.Details(p.getForm().getName() + (p.getShiny() ? " ★" : ""), "", ""));
+    }
+    private final List<Runnable> endOfTick = new ArrayList<>();
+    private final Map<ServerPlayer, UUID> chosen = new WeakHashMap<>();
+    private record Friendship(ServerPlayer owner, int before, int proposed) {}
+    private final Map<Pokemon, Friendship> friendship = new HashMap<>();
     private record CaptureAttempt(ServerPlayer player, Pokemon pokemon, Encounter encounter, long tick) {}
     private record WildBattle(ServerPlayer session, PlayerBattleActor player, PokemonBattleActor opponent, PokemonEntity target, Encounter encounter,
                               int opponentLevel, Map<UUID, Integer> levels) {}
@@ -119,6 +131,19 @@ public final class Cobblemon184 implements PokemonUi {
             listen(CobblemonEvents.BATTLE_ENDED, this::battle);
             if (config.hatchCredit()) listen(CobblemonEvents.HATCH_EGG_PRE, this::beforeHatch);
             listen(CobblemonEvents.HATCH_EGG_POST, this::hatch);
+            if (config.skillEnabled(PokemonSkill.EVOLUTIONIST)) listen(CobblemonEvents.EVOLUTION_COMPLETE, this::evolve);
+            if (config.skillEnabled(PokemonSkill.BOND)) listen(CobblemonEvents.FRIENDSHIP_UPDATED, this::friend);
+            if (config.fossils()) listen(CobblemonEvents.FOSSIL_REVIVED, this::revive);
+            if (config.fishing() || config.skillEnabled(PokemonSkill.POKEANGLER))
+                listen(CobblemonEvents.BOBBER_SPAWN_POKEMON_POST, this::fish);
+            if (config.snacks()) listen(CobblemonEvents.POKE_SNACK_SPAWN_POKEMON_POST, event -> {
+                var block = event.getPokeSnackBlockEntity();
+                var wild = event.getPokemonEntity();
+                if (block.getLevel() == wild.level() && ClassicGate.area(block.getLevel(), block.getBlockPos()))
+                    endOfTick.add(() -> {
+                        if (ClassicGate.area(wild.level(), block.getBlockPos())) registerWild(wild);
+                    });
+            });
         } catch (RuntimeException | LinkageError failure) {
             close();
             throw failure;
@@ -142,7 +167,141 @@ public final class Cobblemon184 implements PokemonUi {
                 || entity.level().dimension() != Level.OVERWORLD || !validWild(entity.getPokemon())) return;
         var biome = entity.level().getBiome(entity.blockPosition()).unwrapKey();
         biome.ifPresent(key -> natural.put(entity,
-                new Encounter(entity.getPokemon().getUuid(), species(entity.getPokemon()), key.location().toString())));
+                encounter(entity.getPokemon(), key.location().toString())));
+    }
+
+    private Encounter registerWild(PokemonEntity entity) {
+        if (!config.activeContext() || !entity.isAlive() || entity.level().dimension() != Level.OVERWORLD
+                || !(entity.level() instanceof net.minecraft.server.level.ServerLevel world)
+                || world.getEntity(entity.getUUID()) != entity || !ClassicGate.allows(entity)
+                || !validWild(entity.getPokemon())) return null;
+        var biome = world.getBiome(entity.blockPosition()).unwrapKey();
+        if (biome.isEmpty()) return null;
+        return natural.computeIfAbsent(entity, ignored -> encounter(entity.getPokemon(), biome.get().location().toString()));
+    }
+
+    private void fish(com.cobblemon.mod.common.api.events.fishing.BobberSpawnPokemonEvent.Post event) {
+        var bobber = event.getBobber();
+        var entity = event.getPokemon();
+        if (!(bobber.getOwner() instanceof ServerPlayer player) || !online(player)
+                || player.level() != bobber.level() || entity.level() != player.level()
+                || !ClassicGate.allows(bobber) || !ClassicGate.allows(player, entity)
+                || event.getSpawnAction() == null || !fieldAvailable(player)) return;
+        boolean award = observed(PokemonSkill.POKEANGLER) && inField(player, PokemonSkill.POKEANGLER);
+        String bait = event.getBait() == null || event.getBait().isEmpty() ? "sem isca"
+                : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(event.getBait().getItem()).toString();
+        endOfTick.add(() -> {
+            if (!fieldAvailable(player) || !ClassicGate.allows(player, entity)) return;
+            var found = registerWild(entity);
+            if (found == null) return;
+            if (!config.fishing()) natural.remove(entity);
+            if (award) submit(PokemonSkill.POKEANGLER, "fish/" + found.pokemon(), player, found.withFact(bait, ""));
+        });
+    }
+
+    private static boolean owns(ServerPlayer owner, Pokemon pokemon, boolean allowPc) {
+        var storage = Cobblemon.INSTANCE.getStorage();
+        return owner.getUUID().equals(pokemon.getOwnerUUID()) &&
+                (storage.getParty(owner).get(pokemon.getUuid()) == pokemon ||
+                 allowPc && storage.getPC(owner).get(pokemon.getUuid()) == pokemon);
+    }
+
+    private void evolve(com.cobblemon.mod.common.api.events.pokemon.evolution.EvolutionCompleteEvent event) {
+        var result = event.getPokemon();
+        var player = result.getOwnerPlayer();
+        var source = event.getSourcePokemon();
+        if (player == null || source == null || !observed(PokemonSkill.EVOLUTIONIST)
+                || !inField(player, PokemonSkill.EVOLUTIONIST) || !owns(player, result, true)
+                || source.getOwnerUUID() != null && !source.getOwnerUUID().equals(player.getUUID())
+                || source.getSpecies() == result.getSpecies()) return;
+        String from = species(source), to = species(result);
+        var evolution = event.getEvolution();
+        String destination = evolution.getResult().getSpecies();
+        if (destination == null || !to.equals(destination.contains(":") ? destination : "cobblemon:" + destination)) return;
+        String path = from + ">" + to;
+        endOfTick.add(() -> {
+            if (!inField(player, PokemonSkill.EVOLUTIONIST) || !owns(player, result, true) || !to.equals(species(result))) return;
+            submit(PokemonSkill.EVOLUTIONIST, "evolve/" + result.getUuid() + "/" + path, player,
+                    encounter(result, "skills:evolution").withFact(path, ""));
+        });
+    }
+
+    private void friend(com.cobblemon.mod.common.api.events.pokemon.FriendshipUpdatedEvent event) {
+        var pokemon = event.getPokemon();
+        var player = pokemon.getOwnerPlayer();
+        if (!event.getEarned() || player == null || !observed(PokemonSkill.BOND)
+                || !inField(player, PokemonSkill.BOND) || !owns(player, pokemon, false)) return;
+        var first = friendship.get(pokemon);
+        if (first != null && first.owner() != player) return;
+        friendship.put(pokemon, new Friendship(player, first == null ? pokemon.getFriendship() : first.before(),
+                event.getNewFriendship()));
+    }
+
+    private void confirmFriend(Pokemon pokemon, Friendship change) {
+        var player = change.owner();
+        int mark = PokemonSkill.milestone(change.before(), pokemon.getFriendship(),
+                Cobblemon.INSTANCE.getConfig().getMaxPokemonFriendship());
+        if (mark == 0 || change.proposed() != pokemon.getFriendship() || !inField(player, PokemonSkill.BOND)
+                || !owns(player, pokemon, false)) return;
+        submit(PokemonSkill.BOND, "friend/" + pokemon.getUuid() + "/" + mark, player,
+                encounter(pokemon, "skills:friendship").withFact(Integer.toString(mark), ""));
+    }
+
+    private void revive(com.cobblemon.mod.common.api.events.pokemon.FossilRevivedEvent event) {
+        var player = event.getPlayer();
+        var pokemon = event.getPokemon();
+        if (player == null || !inField(player, PokemonSkill.RESEARCHER)) return;
+        endOfTick.add(() -> {
+            if (!inField(player, PokemonSkill.RESEARCHER) || !owns(player, pokemon, true)) return;
+            ledger.fossil(player.getUUID(), pokemon.getUuid(), species(pokemon)).whenComplete((added, error) ->
+                    server.execute(() -> {
+                        if (error != null) LOG.warn("Registro de fóssil não confirmado", error);
+                        else if (added && online(player)) tell(player, "Paleontologia · novo selo de " + species(pokemon));
+                    }));
+        });
+    }
+
+    @Override public int choose(ServerPlayer player, int slot) {
+        if (!inField(player, PokemonSkill.BOND)) return tell(player, "Dupla indisponível neste contexto.");
+        var pokemon = Cobblemon.INSTANCE.getStorage().getParty(player).get(slot);
+        if (pokemon == null || !owns(player, pokemon, false)) return tell(player, "Selecione um parceiro próprio.");
+        chosen.put(player, pokemon.getUuid());
+        return tell(player, "Dupla desta sessão · " + species(pokemon) + " · vençam duas espécies distintas hoje.");
+    }
+
+    @Override public int guide(ServerPlayer player, int slot) {
+        if (!inField(player, PokemonSkill.EVOLUTIONIST)) return tell(player, "Guia indisponível neste contexto.");
+        var pokemon = Cobblemon.INSTANCE.getStorage().getParty(player).get(slot);
+        if (pokemon == null || !owns(player, pokemon, false)) return tell(player, "Selecione um parceiro próprio.");
+        ledger.view(player.getUUID()).whenComplete((view, error) -> server.execute(() -> {
+            if (!inField(player, PokemonSkill.EVOLUTIONIST) || !owns(player, pokemon, false)) return;
+            if (error != null) { tell(player, "Guia temporariamente indisponível."); return; }
+            int level = PokemonSkill.level(view.xp().get(PokemonSkill.EVOLUTIONIST));
+            if (level < 5) { tell(player, "Guia de evolução disponível no nível 5."); return; }
+            int shown = 0;
+            for (var evolution : pokemon.getEvolutions()) {
+                if (shown >= (level < 30 ? 1 : 8)) break;
+                if (evolution.getResult().getSpecies() == null) continue;
+                shown++;
+                var hints = new ArrayList<String>();
+                for (var requirement : evolution.getRequirements()) {
+                    String label;
+                    if (requirement instanceof com.cobblemon.mod.common.pokemon.requirements.LevelRequirement r)
+                        label = "nível " + r.getMinLevel();
+                    else if (requirement instanceof com.cobblemon.mod.common.pokemon.requirements.FriendshipRequirement r)
+                        label = "amizade " + r.getAmount();
+                    else if (requirement instanceof com.cobblemon.mod.common.pokemon.requirements.MoveSetRequirement r)
+                        label = "golpe " + r.getMove().getName();
+                    else { hints.add("condição especial"); continue; }
+                    if (level < 15 || !requirement.check(pokemon)) hints.add(label);
+                    if (level < 15) break;
+                }
+                tell(player, "→ " + evolution.getResult().getSpecies() + " · " +
+                        (hints.isEmpty() ? "confira o método de evolução" : String.join(", ", hints)));
+            }
+            if (shown == 0) tell(player, "Nenhuma evolução conhecida nesta montagem.");
+        }));
+        return 1;
     }
 
     private void scan(PokemonScannedEvent event) {
@@ -380,7 +539,13 @@ public final class Cobblemon184 implements PokemonUi {
             }
         }
         int expires = server.getTickCount() + 1200;
-        submit(PokemonSkill.TRAINER, root, player, proof.encounter(), battle, () -> {
+        UUID selected = chosen.get(player);
+        var partner = selected == null || !partners.contains(selected) ? null : party.get(selected);
+        boolean duo = partner != null && owns(player, partner, false) && eligible(player, PokemonSkill.BOND, battle);
+        String names = partners.stream().map(party::get).filter(java.util.Objects::nonNull)
+                .map(Cobblemon184::species).sorted().collect(java.util.stream.Collectors.joining(", "));
+        var fight = proof.encounter().withFact(names, duo ? selected.toString() : "");
+        submit(PokemonSkill.TRAINER, root, player, fight, battle, () -> {
             if (config.camp() && !partners.isEmpty() && inField(player, PokemonSkill.TRAINER)) {
                 campOffers.put(player.getUUID(), new CampOffer(player, root, Set.copyOf(partners), expires));
                 tell(player, "Acampamento disponível por 60 s: /skills pokemon trainer acampar <espaço>");
@@ -470,8 +635,8 @@ public final class Cobblemon184 implements PokemonUi {
                         PokemonBattle wild, Runnable committed) {
         if (!eligible(player, skill, wild)) return;
         var action = new PokemonLedger.Action(root, skill, player.getUUID(), encounter.pokemon(),
-                encounter.species(), encounter.biome(), Instant.now());
-        int percent = skill == PokemonSkill.BREEDER
+                encounter.species(), encounter.biome(), Instant.now(), encounter.details());
+        int percent = skill.expansion() ? 0 : skill == PokemonSkill.BREEDER
                 ? com.bigbangcraft.bigbangskills.fabric.HeadRate.percent(player, skill.id)
                 : com.bigbangcraft.bigbangskills.fabric.CrownBonus.xp(player, skill.id);
         ledger.submitReceipt(action, percent).whenComplete((receipt, failure) -> {
@@ -508,6 +673,20 @@ public final class Cobblemon184 implements PokemonUi {
                         .withStyle(net.minecraft.ChatFormatting.GREEN), true);
                 if (receipt.level() > receipt.beforeLevel()) player.sendSystemMessage(
                         Component.literal(skill.label + " · nível " + receipt.level()).withStyle(net.minecraft.ChatFormatting.GOLD));
+                if (skill == PokemonSkill.TRAINER && !action.details().partner().isEmpty()) {
+                    var selected = UUID.fromString(action.details().partner());
+                    var partner = Cobblemon.INSTANCE.getStorage().getParty(player).get(selected);
+                    if (partner != null && owns(player, partner, false) && eligible(player, PokemonSkill.BOND, wild)) {
+                        ledger.duo(player.getUUID(), selected, species(partner), action.time()).whenComplete((bonus, error) ->
+                                server.execute(() -> {
+                                    if (error != null) LOG.warn("Desafio em dupla não confirmado", error);
+                                    else if (bonus.xp() > 0 && online(player)) {
+                                        outcome(player, PokemonSkill.BOND, "Dupla · +" + bonus.xp() + " XP");
+                                        tell(player, "Companheirismo · dupla concluída · +" + bonus.xp() + " XP");
+                                    }
+                                }));
+                    }
+                }
                 committed.run();
             });
         });
@@ -638,6 +817,17 @@ public final class Cobblemon184 implements PokemonUi {
             reject(Rejection.CHANGED_CONTEXT);
             return true;
         });
+        var pending = List.copyOf(endOfTick);
+        endOfTick.clear();
+        for (var action : pending) {
+            try { action.run(); }
+            catch (RuntimeException | LinkageError error) { LOG.warn("Ação Pokémon descartada", error); }
+        }
+        if (!friendship.isEmpty()) {
+            var changes = Map.copyOf(friendship);
+            friendship.clear();
+            changes.forEach(this::confirmFriend);
+        }
         eggs.clear();
         if (!hatched.isEmpty()) {
             var completed = List.copyOf(hatched);
@@ -797,7 +987,14 @@ public final class Cobblemon184 implements PokemonUi {
         if (storage.getParty(player).get(pokemon.getUuid()) != pokemon
                 && storage.getPC(player).get(pokemon.getUuid()) != pokemon) return;
         submit(PokemonSkill.BREEDER, "egg/" + egg.fingerprint(), player,
-                new Encounter(egg.fingerprint(), species(pokemon), "cobbreeding:egg"));
+                new Encounter(egg.fingerprint(), species(pokemon), "cobbreeding:egg",
+                        new PokemonLedger.Details(pokemon.getForm().getName(), ivs(pokemon), "")));
+    }
+
+    private static String ivs(Pokemon pokemon) {
+        return java.util.stream.Stream.of("HP", "ATTACK", "DEFENCE", "SPECIAL_ATTACK", "SPECIAL_DEFENCE", "SPEED")
+                .map(key -> String.valueOf(pokemon.getIvs().get(com.cobblemon.mod.common.api.pokemon.stats.Stats.valueOf(key))))
+                .collect(java.util.stream.Collectors.joining("/"));
     }
 
     private boolean observed(PokemonSkill skill) {
@@ -860,6 +1057,9 @@ public final class Cobblemon184 implements PokemonUi {
         natural.clear();
         reloadData();
         outcomes.clear();
+        chosen.clear();
+        friendship.clear();
+        endOfTick.clear();
         captures.clear();
         battles.clear();
         nextLimitNotice.clear();

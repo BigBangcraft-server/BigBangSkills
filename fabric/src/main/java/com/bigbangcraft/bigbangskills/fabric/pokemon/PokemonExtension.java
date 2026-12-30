@@ -135,6 +135,16 @@ public final class PokemonExtension {
         var pokemon = Commands.literal("pokemon").executes(c -> show(c.getSource(), null));
         for (var skill : PokemonSkill.values()) {
             var command = Commands.literal(skill.id).executes(c -> show(c.getSource(), skill));
+            if (skill == PokemonSkill.BOND || skill == PokemonSkill.EVOLUTIONIST) {
+                command.then(Commands.literal(skill == PokemonSkill.BOND ? "dupla" : "guia")
+                        .then(Commands.argument("espaco", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 6))
+                                .executes(c -> {
+                                    if (adapter == null || !config.skillEnabled(skill)) return unavailable(c.getSource());
+                                    var player = c.getSource().getPlayerOrException();
+                                    int slot = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "espaco") - 1;
+                                    return skill == PokemonSkill.BOND ? adapter.choose(player, slot) : adapter.guide(player, slot);
+                                })));
+            }
             if (skill == PokemonSkill.BREEDER) {
                 var slot = com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 6);
                 command.then(Commands.literal("comparar")
