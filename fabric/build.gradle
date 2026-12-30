@@ -14,6 +14,14 @@ if (!cobblemonJar.isPresent()) {
     sourceSets.main.java.exclude("**/pokemon/Cobblemon184.java")
 }
 
+// Native integration fixture. Excluded from all regular, pilot and public builds.
+def fieldLab = project.version.toString() == '0.1.0-field-lab' && cobblemonJar.isPresent()
+if (fieldLab) {
+    if (providers.gradleProperty('publicTestBuild').isPresent() || providers.gradleProperty('pilotBuild').isPresent())
+        throw new GradleException("Field lab cannot be distributed")
+    sourceSets.main.java.srcDir('src/fieldtest/java')
+}
+
 dependencies {
     if (cobblemonJar.isPresent()) {
         modCompileOnly files(cobblemonJar.get())
@@ -39,7 +47,11 @@ dependencies {
 
 processResources {
     inputs.property 'version', project.version
-    filesMatching('fabric.mod.json') { expand(version: project.version) }
+    inputs.property 'fieldLab', fieldLab
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version)
+        if (fieldLab) filter { line -> line.replace('fabric.FabricBootstrap"', 'fabric.FabricBootstrap", "com.bigbangcraft.bigbangskills.fabric.pokemon.FieldLab"') }
+    }
 }
 
 tasks.named('jar', Jar) {
