@@ -19,6 +19,7 @@ O saldo em XP permanece. O nível inicial passa a 0, Golpes Serrilhados exige 50
 - Branch publicada: `master`
 - Baseline: [mcMMO parity baseline](docs/reference/MCMO_PARITY_BASELINE.md)
 - Skill matrix: [MCMO_SKILL_PARITY.md](docs/reference/MCMO_SKILL_PARITY.md)
+- [Skills Pokémon de campo, configuração e homologação](docs/pokemon/README.md)
 - Configuration mapping: [MCMO_CONFIG_MAPPING.md](docs/reference/MCMO_CONFIG_MAPPING.md)
 - Known differences: [MCMO_KNOWN_DIFFERENCES.md](docs/reference/MCMO_KNOWN_DIFFERENCES.md)
 - [Auditoria de mensagens, XP, Ruínas e GameTests de 27/12/2026](docs/audits/2026-12-27/README.md)
