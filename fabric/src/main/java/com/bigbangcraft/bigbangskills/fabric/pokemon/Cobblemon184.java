@@ -334,10 +334,10 @@ public final class Cobblemon184 implements PokemonUi {
         if (!inField(player, PokemonSkill.EVOLUTIONIST)) return tell(player, "Guia indisponível neste contexto.");
         var pokemon = Cobblemon.INSTANCE.getStorage().getParty(player).get(slot);
         if (pokemon == null || !owns(player, pokemon, false)) return tell(player, "Selecione um parceiro próprio.");
-        ledger.view(player.getUUID()).whenComplete((view, error) -> server.execute(() -> {
+        ledger.book(player.getUUID(), PokemonSkill.EVOLUTIONIST, List.of()).whenComplete((view, error) -> server.execute(() -> {
             if (!inField(player, PokemonSkill.EVOLUTIONIST) || !owns(player, pokemon, false)) return;
             if (error != null) { tell(player, "Guia temporariamente indisponível."); return; }
-            int level = PokemonSkill.level(view.xp().get(PokemonSkill.EVOLUTIONIST));
+            int level = view.level();
             if (level < 5) { tell(player, "Guia de evolução disponível no nível 5."); return; }
             int shown = 0;
             for (var evolution : pokemon.getEvolutions()) {
@@ -353,11 +353,14 @@ public final class Cobblemon184 implements PokemonUi {
                         label = "amizade " + r.getAmount();
                     else if (requirement instanceof com.cobblemon.mod.common.pokemon.requirements.MoveSetRequirement r)
                         label = "golpe " + r.getMove().getName();
-                    else { hints.add("condição especial"); continue; }
+                    else { hints.add("condição especial desconhecida"); continue; }
                     if (level < 15 || !requirement.check(pokemon)) hints.add(label);
                     if (level < 15) break;
                 }
-                tell(player, "→ " + evolution.getResult().getSpecies() + " · " +
+                String result = canonical(evolution.getResult().getSpecies());
+                String discovery = level < 30 ? "" : view.paths().contains(species(pokemon) + ">" + result)
+                        ? " · descoberta" : " · pendente";
+                tell(player, "→ " + result + discovery + " · " +
                         (hints.isEmpty() ? "confira o método de evolução" : String.join(", ", hints)));
             }
             if (shown == 0) tell(player, "Nenhuma evolução conhecida nesta montagem.");
@@ -771,6 +774,8 @@ public final class Cobblemon184 implements PokemonUi {
                         .withStyle(net.minecraft.ChatFormatting.GREEN), true);
                 if (receipt.level() > receipt.beforeLevel()) player.sendSystemMessage(
                         Component.literal(skill.label + " · nível " + receipt.level()).withStyle(net.minecraft.ChatFormatting.GOLD));
+                if (skill == PokemonSkill.RESEARCHER && receipt.beforeLevel() == 1 && config.fieldRoute())
+                    tell(player, "Consultar habitats · /skills pokemon researcher rota " + encounter.species());
                 if (receipt.duoXp() > 0) {
                     outcome(player, PokemonSkill.BOND, "Dupla · +" + receipt.duoXp() + " XP");
                     tell(player, "Companheirismo · dupla concluída · +" + receipt.duoXp() + " XP");
@@ -784,7 +789,7 @@ public final class Cobblemon184 implements PokemonUi {
         if (!config.fieldRoute() || !inField(player, PokemonSkill.RESEARCHER)) {
             return tell(player, "Rota de campo indisponível neste contexto.");
         }
-        String id = target.startsWith("minecraft:") ? "cobblemon:" + target.substring(10) : target;
+        String id = canonical(target);
         if (PokemonSpecies.getByIdentifier(ResourceLocation.parse(id)) == null)
             return tell(player, "Espécie desconhecida nesta montagem.");
         var speciesId = net.minecraft.resources.ResourceLocation.parse(id);
@@ -811,6 +816,8 @@ public final class Cobblemon184 implements PokemonUi {
                         if (!inField(player, PokemonSkill.RESEARCHER)) return;
                         if (!reserved(player, use, error)) return;
                         tell(player, "Rota de campo · " + id + " · catálogo ativo de habitats");
+                        var species = PokemonSpecies.getByIdentifier(speciesId);
+                        if (species != null) player.sendSystemMessage(species.getTranslatedName());
                         hints.forEach(hint -> tell(player, hint));
                         tell(player, "A regra pode exigir outras condições. O habitat não garante um encontro.");
                     }));
@@ -1258,6 +1265,7 @@ public final class Cobblemon184 implements PokemonUi {
                     .filter(id -> catalogue(player, ResourceLocation.parse(id), data.level(), List.of(), fishing).size() > 0)
                     .limit(fishing ? 1 : 3).forEach(id -> lines.add((fishing ? "Próxima pescaria · " : "Expedição · ") + id));
         }
+        for (String fossil : data.fossils()) lines.add("★ Paleontologia · " + fossil);
         var environments = new java.util.TreeMap<String, List<String>>();
         data.atlas().forEach((id, biomes) -> biomes.forEach(biome ->
                 environments.computeIfAbsent(biome, key -> new ArrayList<>()).add(id)));

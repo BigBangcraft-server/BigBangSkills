@@ -7,7 +7,7 @@ import java.util.*;
 
 /** Personal progress from confirmed receipts. Never pass a live entity to the database worker. */
 record FieldBook(int level, Map<String, Set<String>> atlas, List<String> pins, Set<String> paths,
-                 String reference, Map<String, Partner> partners) {
+                 String reference, Map<String, Partner> partners, List<String> fossils) {
     record Partner(int peak, int achievements, long last, int victories) {
         static final Partner EMPTY = new Partner(0, 0, 0, 0);
     }
@@ -65,7 +65,16 @@ record FieldBook(int level, Map<String, Set<String>> atlas, List<String> pins, S
                 }
             }
         }
-        return new FieldBook(PokemonSkill.level(xp), atlas, pins, paths, reference, partners);
+        var fossils = new ArrayList<String>();
+        if (skill == PokemonSkill.RESEARCHER) {
+            try (var q = db.prepareStatement("SELECT species FROM pokemon_fossil WHERE player=? ORDER BY species")) {
+                q.setString(1, id);
+                try (var r = q.executeQuery()) {
+                    while (r.next()) fossils.add(r.getString(1));
+                }
+            }
+        }
+        return new FieldBook(PokemonSkill.level(xp), atlas, pins, paths, reference, partners, fossils);
     }
 
     static String compare(String left, String right, int level, int selected) {

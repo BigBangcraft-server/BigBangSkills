@@ -51,4 +51,36 @@ class JournalTest {
             assertEquals(1, ledger.journal(owner, POKEANGLER, 1, now.plusSeconds(86400)).join().summary().size());
         }
     }
+    @Test void badgesUseOneSubjectAndNeverGrantMoreXp() {
+        try (var ledger = new PokemonLedger(dir.resolve("badges.sqlite"))) {
+            var id = UUID.randomUUID();
+            for (var skill : java.util.List.of(RESEARCHER, HUNTER, POKEANGLER)) {
+                String root = switch (skill) {
+                    case HUNTER -> "capture/" + id;
+                    case POKEANGLER -> "fish/" + id;
+                    default -> "scan/" + owner + "/" + id;
+                };
+                ledger.submit(new PokemonLedger.Action(root, skill, owner, id, "pack:fish", "pack:river", now)).join();
+            }
+            for (int i = 0; i < 2; i++) {
+                var badge = ledger.journal(owner, HUNTER, 1, now).join().summary();
+                assertEquals(1, badge.stream().filter(s -> s.contains("Jornada das águas")).count());
+                assertEquals(40, ledger.view(owner).join().xp().values().stream().mapToInt(Integer::intValue).sum());
+            }
+            assertFalse(ledger.journal(UUID.randomUUID(), HUNTER, 1, now).join().summary().toString().contains("Jornada"));
+        }
+    }
+
+    @Test void revisitsRespectSaoPauloMondayAndCannotRepeatInWeek() {
+        var sunday = Instant.parse("2026-12-28T02:59:00Z");
+        try (var ledger = new PokemonLedger(dir.resolve("week.sqlite"))) {
+            int i = 0;
+            for (int expected : new int[] {18, 6, 0}) {
+                var id = UUID.randomUUID();
+                var action = new PokemonLedger.Action("scan/" + owner + "/" + id, RESEARCHER, owner, id,
+                        "pack:variant", "pack:river", sunday.plusSeconds(60L * i++));
+                assertEquals(expected, ledger.submitReceipt(action, 0).join().xp());
+            }
+        }
+    }
 }

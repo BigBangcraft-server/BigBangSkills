@@ -38,12 +38,14 @@ public final class PokemonExtension {
     public void rankingChoices(java.util.Map<String, String> labels) {
         if (config == null || ledger == null) return;
         for (var skill : PokemonSkill.values())
-            if (config.skillEnabled(skill)) labels.put(skill.id, skill.label);
+            if (config.skillEnabled(skill) && (!skill.expansion() || config.modeFor(skill) == PokemonConfig.Mode.ACTIVE))
+                labels.put(skill.id, skill.label);
     }
 
     public java.util.concurrent.CompletionStage<Rankings.Board> ranking(String key, PilotAccess access) {
         var skill = PokemonSkill.valueOf(key.toUpperCase(java.util.Locale.ROOT));
-        if (config == null || ledger == null || !config.skillEnabled(skill))
+        if (config == null || ledger == null || !config.skillEnabled(skill)
+                || skill.expansion() && config.modeFor(skill) != PokemonConfig.Mode.ACTIVE)
             return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("Pokémon indisponível"));
         return ledger.ranking(skill, access);
     }
@@ -366,7 +368,11 @@ public final class PokemonExtension {
                 if (current.testKeys() && (selected == PokemonSkill.TRAINER || selected == PokemonSkill.RESEARCHER))
                     player.sendSystemMessage(line("Até 1 marca por minuto. 7 marcas dão uma chave virtual de teste, sem resgate."));
             }
-            if (selected != null) journal(player, selected, 1);
+            if (selected != null) {
+                journal(player, selected, 1);
+                if (selected != PokemonSkill.HUNTER)
+                    player.sendSystemMessage(line("Caderno pessoal · /skills pokemon " + selected.id + " caderno"));
+            }
             if (selected == PokemonSkill.RESEARCHER && current.clues()) {
                 player.sendSystemMessage(line(rows.habitats().isEmpty()
                         ? "Atlas · registre uma observação válida para consultar seus habitats."

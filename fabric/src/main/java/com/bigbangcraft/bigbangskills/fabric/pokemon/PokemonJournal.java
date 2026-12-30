@@ -61,9 +61,35 @@ record PokemonJournal(List<String> summary, List<String> entries, boolean more) 
                 }
             }
         }
+        if (skill == PokemonSkill.POKEANGLER || skill == PokemonSkill.HUNTER || skill == PokemonSkill.RESEARCHER) {
+            try (var q = c.prepareStatement("""
+                    SELECT 1 FROM pokemon_action
+                    WHERE player=? AND skill IN ('hunter','researcher','pokeangler') AND xp>0
+                    GROUP BY subject HAVING count(DISTINCT skill)=3 LIMIT 1
+                    """)) {
+                q.setString(1, player);
+                try (var result = q.executeQuery()) {
+                    if (result.next()) summary.add("★ Jornada das águas · pesca, pesquisa e captura do mesmo Pokémon");
+                }
+            }
+        }
+        if (skill == PokemonSkill.EVOLUTIONIST || skill == PokemonSkill.BOND || skill == PokemonSkill.TRAINER) {
+            try (var q = c.prepareStatement("""
+                    SELECT 1 FROM pokemon_action a JOIN pokemon_detail d USING(root)
+                    JOIN pokemon_action e ON e.subject=d.partner AND e.player=a.player
+                    WHERE a.player=? AND a.skill='trainer' AND a.xp>0 AND e.skill='evolutionist'
+                      AND e.xp>0 AND e.stamp<a.stamp LIMIT 1
+                    """)) {
+                q.setString(1, player);
+                try (var result = q.executeQuery()) {
+                    if (result.next()) summary.add("★ Dupla evoluída · vitória com o parceiro que você evoluiu");
+                }
+            }
+        }
         if (skill == PokemonSkill.RESEARCHER) {
             var fossils = list(c, "SELECT species FROM pokemon_fossil WHERE player=? ORDER BY species", player);
-            if (!fossils.isEmpty()) summary.add("Fósseis · " + String.join(", ", fossils));
+            if (!fossils.isEmpty()) summary.add("Paleontologia · " + fossils.size() + " selos · " +
+                    String.join(", ", fossils.stream().limit(3).toList()));
         }
         if (skill == PokemonSkill.HUNTER || skill == PokemonSkill.BREEDER || skill == PokemonSkill.POKEANGLER
                 || skill == PokemonSkill.TRAINER || skill == PokemonSkill.EVOLUTIONIST) {
@@ -71,6 +97,8 @@ record PokemonJournal(List<String> summary, List<String> entries, boolean more) 
             boolean path = skill == PokemonSkill.EVOLUTIONIST;
             String key = path ? "d.fact" : "a.species";
             String sql = "SELECT " + key + ",sum(CASE WHEN a.xp>0 THEN 1 ELSE 0 END),min(CASE WHEN a.xp>0 THEN a.stamp END)"
+                    + (path ? ",(SELECT count(*) FROM pokemon_action x JOIN pokemon_detail y USING(root)"
+                            + " WHERE x.player=a.player AND x.skill='evolutionist' AND y.fact=d.fact AND x.xp>0)" : "")
                     + " FROM pokemon_action a LEFT JOIN pokemon_detail d USING(root)"
                     + " WHERE a.player=? AND a.skill=? AND " + (battle ? "a.stamp>?" : "a.day=?")
                     + " GROUP BY " + key + " ORDER BY max(a.stamp) DESC LIMIT 3";
@@ -86,7 +114,7 @@ record PokemonJournal(List<String> summary, List<String> entries, boolean more) 
                         int base = switch (skill) {
                             case HUNTER -> n < 3 ? 12 : 6;
                             case POKEANGLER -> n < 3 ? 10 : 5;
-                            case EVOLUTIONIST -> n == 0 ? 36 : 24;
+                            case EVOLUTIONIST -> rows.getInt(4) == 0 ? 36 : 24;
                             default -> 10;
                         };
                         String next = n < cap ? "base +" + base : battle
