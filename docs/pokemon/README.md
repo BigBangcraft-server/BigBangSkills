@@ -31,7 +31,7 @@ O catálogo usa a identidade registrada em execução. Um ID registrado pode nã
    /home/pedro/.local/bin/codex-minecraft --leve -- ./gradlew --no-daemon --max-workers=3 \
      -PcobblemonJar="$COBBLEMON_JAR" -PcobblemonKotlinJar="$KOTLIN_JAR" \
      -Pfabric_loader_version=0.20.1 -Pfabric_api_version=0.116.19+1.21.1 \
-     -Pmod_version=0.1.0-hml.26-retro.pokemon.1 -PpublicTestBuild=true :fabric:test :fabric:remapJar
+     -Pmod_version=0.1.0-hml.26-retro.pokemon.4 -PpublicTestBuild=true :fabric:test :fabric:remapJar
    ```
 3. Mescle o [exemplo de homologação](pokemon.properties) em `config/bigbangskills/pokemon.properties`. Preserve a política de chaves da instalação. Não copie a amostra indiscriminadamente. Sem configuração o módulo fica desligado. As três novas skills começam em `observe` quando omitidas. Em observação não concedem XP nem entram no ranking. Para testar cada uma isoladamente, altere somente seu ID para `active`. As opções booleanas aceitam `true` e `false`.
 4. Em uma réplica isolada, reinicie e confira `adapter=1.8.4 activeContext=true` e `/skillsadmin pokemon contexto <jogador>`. Confira o estado individual da skill, sinais recebidos, proteções, espera da fila e entregas pendentes. Em build público, `bigmon-field=true` exige os provedores de [ResearchCoverage](../../common/src/main/java/com/bigbangcraft/bigbangskills/common/config/ResearchCoverage.java) inicializados e BigBangEventos e Battle Tower presentes. O build 1566 do Essentials não expôs a classe de regiões. No ensaio com o 1641 foi preciso ter uma seleção de equipe `spawn` e chunks registrados no FTB. O diagnóstico por jogador deve indicar bloqueio no spawn e campo disponível fora das áreas e atividades protegidas. Com o índice de regiões vazio, o campo permanece bloqueado mesmo que o adaptador tenha iniciado. Se faltar cobertura, corrija o provedor. Não desative proteções para liberar XP.
@@ -40,9 +40,11 @@ O catálogo usa a identidade registrada em execução. Um ID registrado pode nã
 
 ## Fronteiras operacionais
 
+- O BigBangCobbleEvents 0.1.0 tem um diário próprio. Uma ocorrência ativa bloqueia inscritos e todos os pontos do perfil, incluindo os de migração. Uma entidade marcada pelo evento permanece inelegível. A consulta é somente de leitura e específica dessa versão. Se o diário estiver inacessível, com falha ou em versão incompatível, o campo é bloqueado. Confira a linha `bigbangcobbleevents` no diagnóstico antes de trocar a versão do provedor.
+
 - A captura exige prova do encontro, do impacto e do armazenamento do mesmo indivíduo. A entrega observada fica pendente até a transação de XP terminar. O registro não comprova o salvamento durável do Cobblemon. Uma interrupção anterior à gravação da observação pode deixar a ação sem registro. Não há crédito automático por histórico da Pokédex, logs, transferência ou soltura. A captura permanece experimental.
-- `battle-capture` cruza os eventos da mesma batalha. Uma captura não vale vitória. `fishing-encounters` habilita o uso do encontro de pesca nas outras skills. `snack-encounters` e `restore-wild` são independentes. A restauração exige a marca na entidade e a correspondência no banco. O índice de origens expira após 30 dias.
+- `battle-capture` cruza os eventos da mesma batalha. Uma captura não vale vitória. `fishing-encounters` habilita o uso do encontro de pesca nas outras skills. `snack-encounters` e `restore-wild` são independentes. A restauração exige a marca na entidade e a correspondência no banco. O índice de origens expira após 30 dias. Ao recarregar o chunk, o servidor confere também se o tipo de encontro continua habilitado. As marcas antigas sem tipo só voltam quando a pesca está permitida, pois o formato anterior não distinguia a pesca dos encontros naturais.
 - O Cobbreeding 2.4.1 não fornece serial estável por ovo. Pilha ambígua ou entrega não comprovada fica sem crédito. Conteúdo idêntico de ovos distintos pode compartilhar o recibo. Consulte o [contrato do produtor](../COBBLEMON-BREEDING-CONTRACT.md). Incubação acelerada, reembolso e bônus de XP nativo continuam desativados.
 - `python3 tools/pokemon-pace.py` reproduz cenários sintéticos de uma hora por dia. A simulação varia um limite de criação por vez. Não estima a frequência real de encontros. Os valores implementados continuam os da tabela.
 
-Veja as [evidências e limites dos testes](VALIDACAO.md).
+Veja a [homologação no BigMon](HOMOLOGACAO-BIGMON.md) e as [validações anteriores](VALIDACAO.md).

@@ -1,4 +1,6 @@
-# Validação local de 30/12/2026
+# Validação inicial de 30/12/2026
+
+A [homologação no BigMon](HOMOLOGACAO-BIGMON.md) continua estes ensaios com a réplica do pacote completo e registra o candidato mais recente.
 
 O candidato de homologação usa Minecraft 1.21.1, Fabric Loader 0.20.1, Fabric API 0.116.19 e Cobblemon 1.8.4. As execuções de jogo usaram rede isolada, mundo descartável e o lançador local com reserva de memória. O teste mínimo não reproduz o conjunto completo de mods do BigMon.
 
@@ -63,7 +65,7 @@ A ferramenta existente `tools/LedgerProbe.java` executou as mesmas quatro varian
 | 50.000 | 1 | 4,27 / 8,87 | 5,49 / 11,42 |
 | 50.000 | 101 | 3,50 / 4,00 | 3,96 / 8,51 |
 
-A latência de cauda aumentou com 50 mil registros nessa rodada. As medições incluem agendamento, abertura da conexão e escrita. O host estava compartilhado. O gerador usa raízes sintéticas das quatro skills originais e não mede o custo específico de cada encontro, da entrega pendente de uma bola ou do tick do servidor. Repetir a carga no pacote completo antes de ampliar o piloto.
+A latência de cauda aumentou com 50 mil registros nessa rodada. As medições incluem agendamento, abertura da conexão e escrita. O host estava compartilhado. O gerador usa raízes sintéticas das quatro skills originais e não mede o custo específico de cada encontro, da entrega pendente de uma bola ou do tick do servidor. A [rodada no pacote completo](HOMOLOGACAO-BIGMON.md) mediu consultas de diário e eclosões sob carga com um cliente. Antes de ampliar o piloto, medir a concorrência com vários jogadores.
 
 Cenários do [simulador de ritmo](../../tools/pokemon-pace.py) com uma hora por dia, sem bônus externos e atividades distribuídas conforme o script. Os níveis estão em dias de atividade. Trata-se de uma comparação de regras, sem estimar o comportamento dos jogadores.
 
@@ -112,4 +114,4 @@ Em batalha, o coordenador registra os quadros no Xvfb privado. As ações manuai
 
 ## Limites de homologação
 
-Ainda é preciso testar a réplica do pacote completo com as demais missões do Addons, BigBangFishing, torre, raid, torneio, inventário temporário, ginásio e troca de estado de evento durante a ação. Também faltam a operação manual da máquina de fósseis, uma rodada de eclosões com Cobbreeding, Poké Snack e o retorno de um encontro após descarregar e recarregar o chunk. A validação do catálogo e dos recibos não cobre a captura manual de cada espécie, de cada forma ou de todas as expansões de terceiros. Uma proteção desconhecida impede o crédito. Nenhum servidor em uso recebeu este candidato.
+A [rodada com o modpack completo](HOMOLOGACAO-BIGMON.md) registra a cobertura dos cenários pendentes e diferencia os estados simulados das interações no cliente. A validação do catálogo e dos recibos não cobre a captura manual de cada espécie, de cada forma ou de todas as expansões de terceiros. Uma proteção desconhecida impede o crédito. Nenhum servidor em uso recebeu este candidato.
