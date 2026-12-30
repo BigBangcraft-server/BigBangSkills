@@ -147,6 +147,7 @@ check("live Port licence before charging and during speed", ordered(read("Abilit
       "void startBreaking(", "ClassicGate.hasBuildingAccess(player)", "begin(player, skill", "speed.addTransientModifier(",
       "void tick(", "ClassicGate.hasBuildingAccess(p)", "int activateAbility(", "ClassicGate.hasBuildingAccess(player)", "ready.put("))
 check("Gyms 0.5.6 conquest and Port are separate checks", ordered(read("ClassicGate"),
-      'method("com.bigbangcraft.gyms.Port", "restricted"', '"0.5.5".equals(gymVersion) || "0.5.6".equals(gymVersion)',
+      'needsPort = ResearchCoverage.atLeast(gymVersion, "0.5.6")',
+      'needsPort ? playerCheck("com.bigbangcraft.gyms.Port", "restricted"', 'ResearchCoverage.atLeast(gymVersion, "0.5.5")',
       "boolean hasBuildingAccess(", "Level.OVERWORLD", "portRestricted.invoke(", "return false;"))
 raise SystemExit(1 if failed else 0)
