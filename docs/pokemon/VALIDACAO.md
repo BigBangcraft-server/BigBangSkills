@@ -114,4 +114,4 @@ Em batalha, o coordenador registra os quadros no Xvfb privado. As ações manuai
 
 ## Limites de homologação
 
-A [rodada com o modpack completo](HOMOLOGACAO-BIGMON.md) registra a cobertura dos cenários pendentes e diferencia os estados simulados das interações no cliente. A validação do catálogo e dos recibos não cobre a captura manual de cada espécie, de cada forma ou de todas as expansões de terceiros. Uma proteção desconhecida impede o crédito. Nenhum servidor em uso recebeu este candidato.
+A [rodada com o modpack completo](HOMOLOGACAO-BIGMON.md) registra a cobertura dos cenários pendentes e diferencia os estados simulados das interações no cliente. A validação do catálogo e dos recibos não cobre a captura manual de cada espécie, de cada forma ou de todas as expansões de terceiros. Uma proteção desconhecida impede o crédito. A [ativação de 31/12](HOMOLOGACAO-BIGMON.md#ativação-em-produção-em-31122026) usou o candidato 4.

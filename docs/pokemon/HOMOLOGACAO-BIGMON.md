@@ -1,6 +1,6 @@
 # Homologação das skills Pokémon no BigMonCraft
 
-Em 30/12/2026, a réplica usou os 104 mods do servidor e os 92 JARs do cliente Technic 1.0.25, com Minecraft 1.21.1, Fabric Loader 0.20.1 e Cobblemon 1.8.4. Para testar o BigBangSkills, o único JAR substituído foi o do próprio mod. Uma rodada posterior trocou também o Gyms para testar a correção de acesso às raids. O teste usou mundo novo, conta descartável, Velocity, MySQL e SQLite em rede privada. Nenhuma alteração foi instalada no servidor em uso.
+Em 30/12/2026, a réplica usou os 104 mods do servidor e os 92 JARs do cliente Technic 1.0.25, com Minecraft 1.21.1, Fabric Loader 0.20.1 e Cobblemon 1.8.4. Para testar o BigBangSkills, o único JAR substituído foi o do próprio mod. Uma rodada posterior trocou também o Gyms para testar a correção de acesso às raids. O teste usou mundo novo, conta descartável, Velocity, MySQL e SQLite em rede privada. A implantação ocorreu na parada regular do dia seguinte.
 
 ## O que foi reproduzido
 
@@ -76,4 +76,13 @@ O candidato final do BigBangSkills é `bigbangskills-fabric-0.1.0-hml.26-retro.p
 - As rodadas de recarga e de estados dos provedores usaram uma ferramenta adicional de laboratório. A segunda também carregou o módulo Parkour. Os testes finais com inscrição genérica e cristal usaram os mods do manifesto sem esses auxiliares.
 - A pesquisa e a captura foram verificadas por amostragem. A montagem com os provedores não foi usada para capturar cada espécie ou forma. O ginásio teve o estado de combate preparado. O torneio foi verificado por perímetro. Restam o duelo completo de ginásio, o torneio completo com vários jogadores e a vitória sobre o chefe da raid.
 - O registro do pacote contém avisos de dados de entidades e erros na leitura de dois avanços, `toms_storage:unlock_redstone` e `cobblemonextrastructures:sprout_tower`. A rede isolada não alcança a autenticação externa. Os cenários descritos conseguiram iniciar e concluir nas condições indicadas.
-- Os dois JARs foram avaliados em laboratório. Para ativação, conferir os hashes, preservar a configuração e o banco e reiniciar o servidor com os candidatos aprovados. A publicação e a instalação em produção continuam separadas desta validação.
+
+## Ativação em produção em 31/12/2026
+
+Na parada regular das 00h05 de Brasília, com o servidor vazio e o salvamento confirmado, foram instalados os dois JARs identificados pelos hashes deste relatório. O backup incluiu os binários anteriores, configurações, dados de jogadores, dados do Cobblemon e os bancos de Skills e Gyms. A ativação preservou as regras de chaves e as opções existentes.
+
+O perfil de produção mantém as quatro skills originais e ativa `evolutionist`, `pokeangler` e `bond`. Também habilita `fossils`, `battle-capture`, `snack-encounters`, `restore-wild` e `fishing-encounters`. A amostra de configuração para os primeiros ensaios continua com opções mais conservadoras.
+
+O Fabric iniciou com `mode=ACTIVE adapter=1.8.4 activeContext=true`. O Gyms confirmou os 54 treinadores da série. O backend respondeu ao protocolo do jogo pelo host do proxy e o diagnóstico de Skills indicou zero falhas e zero operações pendentes. Os três bancos passaram na verificação de integridade. A comparação com o backup confirmou a preservação dos 455 recibos anteriores.
+
+O mod cria as novas tabelas na primeira operação Pokémon. O ensaio de criação foi repetido duas vezes em uma cópia em memória do backup, sem alterar os recibos. Os testes com jogador e as interações pelo celular foram feitos na réplica. A verificação em produção cobriu a inicialização, a rede e a integridade dos dados.
